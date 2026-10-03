@@ -1,0 +1,105 @@
+# AGENTS.md — golden rules
+
+Rules for anyone (human or AI) working in this repo. Read before touching
+anything.
+
+## 1. CONTEXT.md is the source of truth
+
+**Read [CONTEXT.md](CONTEXT.md) first**, every session, before writing
+code. If code and CONTEXT.md disagree, stop and ask which one is wrong.
+When a decision is made or a slice ships, update CONTEXT.md in the same
+change (including the Decisions table at the bottom). Design rationale
+lives in the predecessor project's notes (outside this repo); the
+slice-by-slice build plan lives in `.scratch/TASKS.md` (uncommitted —
+if missing, ask the maintainer).
+
+## 2. Review-sized slices — the working agreement
+
+Code lands **slowly, one review-sized slice at a time**. One slice — or
+one piece of one slice — per change. Every change must leave the repo
+working: typecheck + lint + tests green, existing features unbroken.
+**Tests ship with the code.** The maintainer reviews every change and gives
+feedback; fixing and refactoring on feedback is part of the loop. The
+maintainer reviews every change; nothing counts as landed until
+reviewed. Prefer small rewrites over growing abstractions early.
+
+**Note for outside readers:** the working agreement (slice reviews, the
+predecessor notes) describes how this repo's maintainer develops; the
+rules below apply to any contribution regardless.
+
+## 3. "Very very simple" is a requirement, not a mood
+
+- No new dependency without a one-line justification (in the change
+  summary or CONTEXT.md).
+- **Use the standard, battle-tested tool, not a handmade one.** Fewer
+  maintained lines beats fewer dependencies. Codecs, crypto, auth,
+  protocol plumbing, bundling: libraries. Hand-written code is for
+  product logic only — and **never hand-roll auth/security**.
+- **The workspace boundary is mechanical**: packages import each other
+  only via `@amphi/shared` (`workspace:*`); pnpm's strict `node_modules`
+  must stay strict (no phantom deps). Tooling lives at the root — no
+  duplicate per-folder config; additions need a reason.
+- pnpm 10 default-denies dependency build scripts; anything needing one
+  goes in `onlyBuiltDependencies` deliberately.
+- In-memory state by default. Only users/sessions persist. No features
+  from CONTEXT.md's non-goals list until the maintainer explicitly moves them
+  into scope. If a feature isn't in the plan, it doesn't get built
+  "while we're here".
+
+## 4. Ask, don't assume
+
+If something is unspecified, ask the maintainer. If proceeding anyway is
+genuinely low-risk, take the simplest option, note it in CONTEXT.md under
+Decisions, and flag it in the summary. Treating your own recommendation
+as a shared commitment is the classic failure — ask.
+
+## 5. Third-party code hygiene (Relay-derived modules)
+
+- Anything derived from the upstream Relay project lives in its own
+  module directory — never mixed into core server/client code.
+- The Relay-derived audio/display-capture/ingest modules are upstream
+  work: keep attribution (credit + upstream license notice) intact
+  wherever used or vendored.
+- Core code talks to Relay-derived modules through a narrow, documented
+  interface.
+- **Upstream is UNLICENSED** — private use is fine, but nothing
+  containing the vendored code may be publicly released (packages,
+  repos, installers) until licensing is resolved with the upstream
+  author. Development is unaffected.
+
+## 6. Always observable
+
+- Everything logs to stdout (pino on the server) with sensible levels —
+  this project exists partly because a predecessor tool was
+  undebuggable for lack of logs; never repeat that.
+- A join/leave/share/stop/state-change event that isn't logged didn't
+  happen.
+
+## 7. Deployment conventions
+
+- The reference deployment is Docker behind a TLS reverse proxy
+  (Caddy): the app binds to loopback and the proxy terminates TLS; RTC
+  media rides a UDP port range the proxy never touches. On SELinux
+  hosts, bind mounts need the `:Z` label. IPv6-only hosts are a known
+  (and supported) case.
+- Secrets live only in `.env` (gitignored). Ports: pick an unused high
+  port (check with `ss` first); dev and deployed ports stay split so a
+  running dev server can't be mistaken for (or poison) the deployed
+  instance.
+- Local dev runs with plain `pnpm dev`-style commands, no containers.
+
+## 8. Git etiquette
+
+- No commits, pushes, branch creation, or history edits unless the maintainer
+  asks.
+- Keep diffs reviewable: one topic per change.
+
+## 9. Hard limits
+
+- **Microphone audio: never.** The only audio this app ever carries is
+  screen audio (tab/system) captured as part of a screen share. Never
+  call `getUserMedia` for audio, and keep mic paths in borrowed Relay
+  code unwired.
+- No p2p mesh, no chat/recording/TURN, no multi-server, no default
+  desktop instance, no public release of Relay-derived builds (rule 5)
+  — CONTEXT.md's non-goals list is binding, no matter how tempting.

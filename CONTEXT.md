@@ -1,0 +1,151 @@
+# CONTEXT.md — everything this app is and does
+
+This is the repo's single source of truth: what Amphitheater is, how it's
+built, how it's deployed, and every decision worth remembering. Read it at
+the start of every session (AGENTS.md rule 1 sends you here). When code
+and this file disagree, stop and ask which one is wrong. When a decision
+is made or a slice ships, update this file in the same change — including
+the Decisions table at the bottom.
+
+**Status: pre-build.** Nothing has shipped from this repo yet — only the
+`client/` Vite scaffold exists. Full design rationale lives in the
+predecessor project's notes (outside this repo); the slice-by-slice
+build plan and architecture diagrams live in local, uncommitted
+scratch (`.scratch/` — if missing, ask the maintainer). This file is
+deliberately small and grows with each shipped slice.
+
+## What this is
+
+**Amphitheater** — a very small, self-hosted screen sharing app; the
+production-grade, clean-room rewrite of `simple-central-screenshare`
+(a private Screego replacement). Two inherited values:
+**observability** (every join/leave/share/stop/state change logs to
+stdout — an event that isn't logged didn't happen) and **simplicity**
+("very very simple" is a requirement, not a mood).
+
+The shape: a **sharer** publishes their screen (+ screen audio only) to
+the server; a centralized **SFU** (mediasoup) fans it out to everyone on
+the room page (`/r/<id>`). Rooms are ephemeral and in-memory. Accounts
+gate room *creation*; joining needs only the link — the room id is the
+capability. A React SPA serves both browsers and the Electron desktop
+shell (Jellyfin model: the shell is the same client plus native powers —
+portal capture and per-app audio on Linux).
+
+## Hard limits and non-goals
+
+- **Microphone audio: never.** The only audio this app ever carries is
+  screen audio (tab/system) captured as part of a screen share. No mic
+  capture anywhere, browser or desktop; mic paths in borrowed Relay code
+  stay unwired.
+- **No p2p mesh in v1** — centralized SFU only (may return post-v1 with
+  its own room-id prefix).
+- No chat, recording, reactions, mobile native apps, TURN.
+- No multi-server scaling. Rooms/identities in-memory; only
+  users/sessions persist (node:sqlite).
+- Closed registration: the first user is admin; the only way in
+  afterwards is admin-created accounts.
+- Desktop has **no default instance** — it ships generic and asks where
+  to connect.
+- Anything derived from the upstream Relay project lives in its own
+  module directory with attribution intact; core code talks to it
+  through narrow, documented interfaces (AGENTS.md rule 5).
+
+## Concepts
+
+- **Room** — a page at `/r/<id>`, ephemeral, in-memory, deleted on TTL
+  (default 1 h, carried over from the prototype) after the last peer
+  leaves.
+- **Room id** — prefix-less 16-hex (64 random bits), minted server-side
+  via `POST /api/rooms`. Future modes (e.g. p2p) get their own prefix
+  without ever breaking these ids.
+- **Sharer / viewer** — any peer may share (multiple simultaneous
+  sharers); everyone else watches tiles.
+- **Guest identity** — adjective-noun anonymous display names, persisted
+  per instance in localStorage, renameable.
+- **Account** — username (synthetic email) + password via Better Auth;
+  the username IS the display name. **First user to register on a fresh
+  install becomes admin**; later users need admin-created accounts
+  (one-time password hand-off).
+- **Instance** — a server the desktop app knows about (URL + stored
+  auth + per-instance identity). First-run asks; none is default.
+- **Host mode** (backlog) — the desktop app running its own sidecar
+  server + reverse proxy (Caddy + DuckDNS) to serve viewers on its
+  network.
+
+## Architecture (planned — built slice by slice)
+
+pnpm workspace at the root, tooling deduped to the root
+(`tsconfig.base.json`, oxlint, prettier, `.editorconfig`, vitest base):
+
+| Package | What |
+|---|---|
+| `client/` | React 19 + Vite + Tailwind v4 SPA (exists as scaffold; npm lockfile dies in Task 1) |
+| `server/` | Fastify: REST (`/api/*`, TypeBox validation), ws room signaling, `@fastify/static` + SPA fallback serving `client/dist` (deploy-time unity: one Docker image = version-matched client+server), pino logging, `@fastify/helmet`, `@fastify/rate-limit` |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines |
+| `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
+
+Data & realtime: Better Auth (username plugin, closed registration) on
+Drizzle + `node:sqlite` (users, sessions — the only persistence);
+mediasoup v3 SFU with plain `ws` JSON signaling (protocol version in
+`welcome` — skew gets a clean "upgrade your client" error).
+`GET /api/health` carries instance identity (name + version) for the
+desktop's instance/version handshake.
+
+Testing: vitest (unit + integration incl. `app.inject()`) at the root,
+Playwright web e2e against the served build; Playwright-Electron for the
+desktop. `getDisplayMedia` stays out of CI (manual capture checklist).
+
+Diagrams: `.scratch/ARCHITECTURE.md`.
+
+## Dependency philosophy & working agreement
+
+- Battle-tested libraries over hand-rolled code; fewer maintained lines
+  beats fewer dependencies; **never hand-roll auth/security/crypto**.
+  Hand-written code is for product logic only. Every new dependency
+  needs a one-line justification.
+- pnpm pinned via `packageManager`; strict `node_modules` (no phantom
+  deps — the shared/-boundary is enforced mechanically); pnpm 10
+  default-deny build scripts with an explicit `onlyBuiltDependencies`
+  allowlist.
+- Every slice: review-sized, one topic, tests ship with the code,
+  typecheck + lint + tests green before review, the maintainer reviews
+  everything before it counts as landed.
+
+## Attribution & licensing situation
+
+- Repo license: **deferred** (decided; revisit before any public
+  release).
+- The vendored Relay-derived code is upstream-**UNLICENSED** at copy
+  time — used with the upstream author's knowledge for private
+  deployments. This **gates public release** of the desktop builds
+  (Tasks 5c/6/7), not development. Resolving upstream licensing is on
+  the maintainer's queue.
+- Attribution design (BRAINSTORM §4.11): build-time generated license
+  files (rollup-plugin-license / generate-license-file + CI
+  regenerate-and-fail-on-diff), hand-curated `credits.json` (Relay
+  modules, pinned ffmpeg BtbN build + SHA + license, Space Grotesk
+  OFL.txt), and an in-app Settings → "About & open-source licenses"
+  page. Ship target: Task 6.
+
+## Decisions
+
+| Date | Decision |
+|---|---|
+| 2026-10-02 | Name: **Amphitheater**. |
+| 2026-10-02 | Clean-room rewrite in a fresh repo (this one); prototype stays as reference + behavior oracle (~146 tests). |
+| 2026-10-02 | Client: React 19 + Vite SPA (no Next/meta-framework); scaffolded. |
+| 2026-10-02 | Signaling: plain `ws`, JSON messages — no Socket.IO (re-examined twice, held). |
+| 2026-10-02 | Desktop stays Electron (Jellyfin model: shell loads the same client; no default instance). |
+| 2026-10-02 | Server stack: Fastify + helmet + rate-limit + TypeBox; libraries for security/plumbing, hand-written only product logic. |
+| 2026-10-02 | Auth: Better Auth (username plugin, synthetic emails, closed registration) — never hand-roll. Storage: Drizzle ORM on `node:sqlite`. |
+| 2026-10-02 | SFU: mediasoup v3 (centralized only). |
+| 2026-10-02 | Testing: vitest + Playwright (four tiers; standard tools, semantic selectors). |
+| 2026-10-02 | Admin: first-user-is-admin + admin-created accounts with one-time password hand-off (prototype's `/scs-admin` pattern, no env admin). |
+| 2026-10-02 | Attribution design §4.11 (three layers); Relay upstream found UNLICENSED; repo license deferred. |
+| 2026-10-03 | **pnpm workspaces** (`client`/`server`/`shared`, `desktop` later) — supersedes "plain shared/ dir"; tooling deduped to root; `@amphi/shared` as `workspace:*`. |
+| 2026-10-03 | Styling: TailwindCSS v4 (`@tailwindcss/vite`) — functional classes now, visual polish is a later dedicated pass. |
+| 2026-10-03 | **p2p mesh cut from v1** (biggest scope closure); centralized SFU only. |
+| 2026-10-03 | Room ids: prefix-less 16-hex (64 random bits); future modes get their own prefixes. |
+| 2026-10-03 | Windows v1 = shell + native Chromium capture (`getDisplayMedia` system/tab audio); **no relay-audio on Windows in v1**; export = portable `.exe`. Linux export = AppImage. |
+| 2026-10-03 | Build plan frozen in `.scratch/TASKS.md` (review-sized slices). |
+| 2026-10-03 | Per-app audio picker naming: stream names are app self-reports (Discord's voice = "WebRTC…" — Chromium's WebRTC module names it); resolve real app names via the addon's PID (`/proc/<pid>/comm`) and group per-process — in our wrapper layer, vendored addon untouched. |
