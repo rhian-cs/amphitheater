@@ -7,12 +7,13 @@ and this file disagree, stop and ask which one is wrong. When a decision
 is made or a slice ships, update this file in the same change — including
 the Decisions table at the bottom.
 
-**Status: pre-build.** Nothing has shipped from this repo yet — only the
-`client/` Vite scaffold exists. Full design rationale lives in the
-predecessor project's notes (outside this repo); the slice-by-slice
-build plan and architecture diagrams live in local, uncommitted
-scratch (`.scratch/` — if missing, ask the maintainer). This file is
-deliberately small and grows with each shipped slice.
+**Status: skeleton (Tasks 0–1 done).** The pnpm workspace, root tooling,
+and the Fastify server skeleton (`GET /api/health`) exist; everything
+else is planned. Full design rationale lives in the predecessor
+project's notes (outside this repo); the slice-by-slice build plan and
+architecture diagrams live in local, uncommitted scratch (`.scratch/` —
+if missing, ask the maintainer). This file is deliberately small and
+grows with each shipped slice.
 
 ## What this is
 
@@ -72,16 +73,16 @@ portal capture and per-app audio on Linux).
   server + reverse proxy (Caddy + DuckDNS) to serve viewers on its
   network.
 
-## Architecture (planned — built slice by slice)
+## Architecture (built slice by slice)
 
 pnpm workspace at the root, tooling deduped to the root
-(`tsconfig.base.json`, oxlint, prettier, `.editorconfig`, vitest base):
+(`tsconfig.base.json`, oxlint, prettier, `.editorconfig`):
 
 | Package | What |
 |---|---|
-| `client/` | React 19 + Vite + Tailwind v4 SPA (exists as scaffold; npm lockfile dies in Task 1) |
-| `server/` | Fastify: REST (`/api/*`, TypeBox validation), ws room signaling, `@fastify/static` + SPA fallback serving `client/dist` (deploy-time unity: one Docker image = version-matched client+server), pino logging, `@fastify/helmet`, `@fastify/rate-limit` |
-| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines |
+| `client/` | React 19 + Vite SPA — scaffold in the workspace (Task 1); Tailwind + real UI land with later slices |
+| `server/` | Fastify + `@fastify/helmet` + pino logging — skeleton live (Task 1: `GET /api/health`); planned: REST rooms (TypeBox), ws room signaling, `@fastify/static` + SPA fallback serving `client/dist` (deploy-time unity) |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, `HealthResponse`) |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
 Data & realtime: Better Auth (username plugin, closed registration) on
@@ -91,11 +92,28 @@ mediasoup v3 SFU with plain `ws` JSON signaling (protocol version in
 `GET /api/health` carries instance identity (name + version) for the
 desktop's instance/version handshake.
 
-Testing: vitest (unit + integration incl. `app.inject()`) at the root,
+Testing: vitest (unit + integration incl. `app.inject()`) per package,
 Playwright web e2e against the served build; Playwright-Electron for the
 desktop. `getDisplayMedia` stays out of CI (manual capture checklist).
 
 Diagrams: `.scratch/ARCHITECTURE.md`.
+
+## Running & developing
+
+Prerequisites: Node.js ≥ 24 and pnpm (e.g. `corepack enable`).
+
+```bash
+pnpm install          # workspace install; only esbuild runs a build script
+pnpm dev:server       # tsx watch → http://127.0.0.1:3000
+pnpm test             # pnpm -r test (server: vitest, app.inject())
+pnpm typecheck        # builds @amphi/shared, then tsc per package
+pnpm lint             # oxlint at the root
+pnpm build            # all packages (client → vite dist, server → tsc dist)
+```
+
+Server env knobs: `PORT` (default 3000), `HOST` (default `127.0.0.1` —
+loopback-behind-proxy is the reference deployment; override for
+containers), `LOG_LEVEL` (default `info`; logs are pino JSON on stdout).
 
 ## Dependency philosophy & working agreement
 
@@ -149,3 +167,4 @@ Diagrams: `.scratch/ARCHITECTURE.md`.
 | 2026-10-03 | Windows v1 = shell + native Chromium capture (`getDisplayMedia` system/tab audio); **no relay-audio on Windows in v1**; export = portable `.exe`. Linux export = AppImage. |
 | 2026-10-03 | Build plan frozen in `.scratch/TASKS.md` (review-sized slices). |
 | 2026-10-03 | Per-app audio picker naming: stream names are app self-reports (Discord's voice = "WebRTC…" — Chromium's WebRTC module names it); resolve real app names via the addon's PID (`/proc/<pid>/comm`) and group per-process — in our wrapper layer, vendored addon untouched. |
+| 2026-10-03 | Task 1 shipped: pnpm workspace (`client`/`server`/`shared`), tooling deduped to root, `@amphi/shared` = `workspace:*`; server skeleton = Fastify + helmet + pino + `GET /api/health` → `{ok, name, version, uptimeSec}` + first `app.inject()` tests. Notables: pnpm 12's allowlist field is `allowBuilds` (not `onlyBuiltDependencies`); server binds `127.0.0.1` by default; client keeps its scaffold tsconfigs (bundler mode) while server/shared extend `tsconfig.base.json`. |
