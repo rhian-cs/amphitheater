@@ -31,7 +31,10 @@ export async function buildApp(
   const app = Fastify({
     logger: { level: process.env.LOG_LEVEL ?? "info" },
   });
-  const rooms = createRegistry(opts);
+  const rooms = createRegistry({
+    ...opts,
+    onReap: (room) => app.log.info({ roomId: room.id }, "room reaped"),
+  });
 
   await app.register(helmet);
   // `options` lands in the ws server constructor: oversized frames are

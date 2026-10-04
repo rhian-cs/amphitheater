@@ -252,3 +252,24 @@ it ships when 2d introduces sustained post-join messages. Tests +6
 timeout, joined-peer-outlives-timeout); ws test helper now defaults to
 a same-origin header. Note: your own `tsx watch` dev server picks
 these changes up on reload — nothing to restart.
+
+## 2026-10-03 · Task 2c-3 shipped: room TTL reaping — Task 2c complete
+
+Task 2c-3 shipped: rooms now die. Semantics (matches the Concepts
+entry): a room's `expiresAt` is `createdAt + ttl` at mint, and **every
+transition to empty re-arms it** — leaving restarts the countdown from
+the last-peer-left moment, so an actively-used room can never be
+reaped and a never-joined room lives exactly its TTL. The reaper is a
+30 s `setInterval` inside the registry (`unref`'d so tests and shutdown
+never hang), skipping occupied rooms even past expiry — the late-joiner
+edge: peer joins a room whose expiry passed between sweeps → room
+survives, and its eventual leave re-arms the clock. **Zero ws-layer
+changes**: `removePeer` was already the single choke point for leaves,
+which is the narrow-interface design paying off. The registry stays
+logger-free via an `onReap` callback the app wires to a `room reaped`
+pino log (rule 6). Tests +6: injected-`now` boundary checks (reap at
+ttl−1 vs ttl), occupied-room safety, re-arm-from-leave, `onReap` hook,
+fake-timer interval test (`vi.useFakeTimers` covers both the interval
+and `Date.now`), and a REST-level poll proving a reaped room 404s.
+`RegistryOptions` grew `reapIntervalMs` and `onReap`; `reap()` is also
+public for manual sweeps. Task 2c (ws room core) is complete.

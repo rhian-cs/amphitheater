@@ -12,6 +12,9 @@ import type { WebSocket } from "ws";
 /** Peer id entropy: same 16-hex shape as room ids, scoped to one room. */
 const PEER_ID_BYTES = 8;
 
+/** Reaper sweep cadence — coarse by design; rooms live for an hour. */
+const REAP_INTERVAL_MS = 30_000;
+
 /** A peer is its socket: membership and fan-out share one source of truth. */
 export type RoomPeer = { id: PeerId; socket: WebSocket };
 
@@ -20,6 +23,8 @@ export type Room = {
   id: string;
   createdAt: number;
   ttlMs: number;
+  /** Re-armed every time the room empties; the reaper only takes empty rooms. */
+  expiresAt: number;
   peers: Map<PeerId, RoomPeer>;
 };
 
@@ -34,7 +39,11 @@ export type RegistryOptions = {
   maxRooms?: number;
   maxPeers?: number;
   ttlMs?: number;
-  /** Injectable clock for fake-timer tests (task 2c TTL). */
+  /** How often the background reaper sweeps (tests shrink it). */
+  reapIntervalMs?: number;
+  /** Called once per reaped room — the wiring layer's logging hook. */
+  onReap?: (room: Room) => void;
+  /** Injectable clock for fake-timer tests. */
   now?: () => number;
 };
 
@@ -42,8 +51,36 @@ export function createRegistry(opts: RegistryOptions = {}) {
   const maxRooms = opts.maxRooms ?? MAX_ROOMS;
   const maxPeers = opts.maxPeers ?? MAX_PEERS_PER_ROOM;
   const ttlMs = opts.ttlMs ?? ROOM_TTL_MS;
+  const reapIntervalMs = opts.reapIntervalMs ?? REAP_INTERVAL_MS;
+  const onReap = opts.onReap;
   const now = opts.now ?? Date.now;
   const rooms = new Map<string, Room>();
+
+  // Background sweep: unref'd so tests and app shutdown never hang on it.
+  const reaper = setInterval(reapExpired, reapIntervalMs);
+
+  reaper.unref();
+
+  /** Deletes expired empty rooms; returns what it took. */
+  function reapExpired(): Room[] {
+    const reaped: Room[] = [];
+    const time = now();
+
+    for (const room of rooms.values()) {
+      // Occupied rooms are never taken, even past expiresAt — a late
+      // joiner must outlive a stale expiry; leaving re-arms the clock.
+      if (time < room.expiresAt || room.peers.size > 0) continue;
+
+      rooms.delete(room.id);
+      reaped.push(room);
+    }
+
+    for (const room of reaped) {
+      onReap?.(room);
+    }
+
+    return reaped;
+  }
 
   return {
     /** Mints a fresh 16-hex id (collision-checked) and registers the room. */
@@ -55,7 +92,13 @@ export function createRegistry(opts: RegistryOptions = {}) {
         id = randomBytes(ROOM_ID_BYTES).toString("hex");
       } while (rooms.has(id));
 
-      const room: Room = { id, createdAt: now(), ttlMs, peers: new Map() };
+      const room: Room = {
+        id,
+        createdAt: now(),
+        ttlMs,
+        expiresAt: now() + ttlMs,
+        peers: new Map(),
+      };
 
       rooms.set(id, room);
       return { ok: true, room };
@@ -90,7 +133,19 @@ export function createRegistry(opts: RegistryOptions = {}) {
 
     /** True iff the peer was in the room (idempotent for double-close races). */
     removePeer(roomId: string, peerId: PeerId): boolean {
-      return rooms.get(roomId)?.peers.delete(peerId) ?? false;
+      const room = rooms.get(roomId);
+
+      if (!room) return false;
+
+      const wasInRoom = room.peers.delete(peerId);
+
+      // Empty again → the TTL countdown restarts from now (concept: rooms
+      // die an hour after the *last peer* leaves, not an hour after birth).
+      if (wasInRoom && room.peers.size === 0) {
+        room.expiresAt = now() + room.ttlMs;
+      }
+
+      return wasInRoom;
     },
 
     /** All peers of a room; empty for unknown rooms. */
@@ -100,6 +155,11 @@ export function createRegistry(opts: RegistryOptions = {}) {
       if (!room) return [];
 
       return [...room.peers.values()];
+    },
+
+    /** Manual sweep — same as the background one; returns what it took. */
+    reap(): Room[] {
+      return reapExpired();
     },
 
     get size(): number {

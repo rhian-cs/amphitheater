@@ -1,7 +1,13 @@
 import { isRoomId, ROOM_ID_PATTERN, ROOM_TTL_MS } from "@amphi/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { WebSocket } from "ws";
 import { buildApp } from "../src/app.js";
 import { createRegistry } from "../src/rooms.js";
+
+/** The registry only stores and forwards sockets — never calls them. */
+function stubSocket(): WebSocket {
+  return {} as unknown as WebSocket;
+}
 
 describe("room registry (unit)", () => {
   it("mints well-formed lowercase 16-hex ids", () => {
@@ -115,6 +121,120 @@ describe("GET /api/rooms/:id", () => {
     }
 
     await app.close();
+  });
+
+  it("404s a room once the reaper takes it", async () => {
+    const clock = { now: 1_000 };
+    const app = await buildApp({
+      ttlMs: 100,
+      reapIntervalMs: 20,
+      now: () => clock.now,
+    });
+    const roomId = (await app.inject({ method: "POST", url: "/api/rooms" })).json().id;
+
+    clock.now = 2_000; // everything expired
+
+    // Real interval fires within a few sweeps; poll generously.
+    const deadline = Date.now() + 2_000;
+    let statusCode = 0;
+
+    while (Date.now() < deadline) {
+      statusCode = (
+        await app.inject({ method: "GET", url: `/api/rooms/${roomId}` })
+      ).statusCode;
+
+      if (statusCode === 404) break;
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+
+    expect(statusCode).toBe(404);
+
+    await app.close();
+  });
+});
+
+describe("room TTL reaping (2c-3)", () => {
+  it("reaps an empty room only once expiresAt passes", () => {
+    let fakeNow = 1_000;
+    const reg = createRegistry({ ttlMs: 100, now: () => fakeNow });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    fakeNow = 1_099;
+    expect(reg.reap()).toEqual([]);
+    expect(reg.size).toBe(1);
+
+    fakeNow = 1_100;
+    expect(reg.reap().map((room) => room.id)).toEqual([created.room.id]);
+    expect(reg.get(created.room.id)).toBeUndefined();
+  });
+
+  it("never reaps an occupied room, even past expiry", () => {
+    let fakeNow = 0;
+    const reg = createRegistry({ ttlMs: 100, now: () => fakeNow });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    reg.addPeer(created.room.id, stubSocket());
+
+    fakeNow = 1_000_000;
+    expect(reg.reap()).toEqual([]);
+    expect(reg.size).toBe(1);
+  });
+
+  it("re-arms the TTL when the last peer leaves", () => {
+    let fakeNow = 0;
+    const reg = createRegistry({ ttlMs: 100, now: () => fakeNow });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const added = reg.addPeer(created.room.id, stubSocket());
+    if (!added.ok) throw new Error("addPeer failed");
+
+    fakeNow = 50;
+    reg.removePeer(created.room.id, added.peer.id);
+
+    fakeNow = 149; // one tick before the re-armed expiry
+    expect(reg.reap()).toEqual([]);
+
+    fakeNow = 150;
+    expect(reg.reap()).toHaveLength(1);
+  });
+
+  it("reports reaped rooms through onReap", () => {
+    let fakeNow = 0;
+    const reapedIds: string[] = [];
+    const reg = createRegistry({
+      ttlMs: 10,
+      now: () => fakeNow,
+      onReap: (room) => reapedIds.push(room.id),
+    });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    fakeNow = 10;
+    reg.reap();
+
+    expect(reapedIds).toEqual([created.room.id]);
+  });
+
+  it("reaps on the background interval (fake timers)", () => {
+    vi.useFakeTimers();
+
+    try {
+      vi.setSystemTime(1_000);
+      const reg = createRegistry({ ttlMs: 100, reapIntervalMs: 1_000 });
+      const created = reg.create();
+      if (!created.ok) throw new Error("create failed");
+
+      vi.setSystemTime(1_100);
+      vi.advanceTimersByTime(1_000);
+
+      expect(reg.get(created.room.id)).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
