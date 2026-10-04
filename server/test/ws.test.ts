@@ -8,8 +8,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { buildApp } from "../src/app.js";
-import type { RegistryOptions } from "../src/rooms.js";
+import { buildApp, type AppOptions } from "../src/app.js";
 
 /**
  * Real sockets against a listening server: light-my-request cannot
@@ -21,7 +20,7 @@ const apps: FastifyInstance[] = [];
 const clients: WebSocket[] = [];
 let baseUrl = "";
 
-async function startServer(opts: RegistryOptions = {}): Promise<FastifyInstance> {
+async function startServer(opts: AppOptions = {}): Promise<FastifyInstance> {
   const app = await buildApp(opts);
 
   await app.listen({ host: "127.0.0.1", port: 0 });
@@ -41,8 +40,12 @@ async function createRoom(app: FastifyInstance): Promise<string> {
   return response.json().id;
 }
 
-function connect(roomId: string): WebSocket {
-  const socket = new WebSocket(`${baseUrl}/api/rooms/${roomId}/ws`);
+function connect(roomId: string, headers?: Record<string, string>): WebSocket {
+  // Same-origin by default (the legit path); rejection tests override.
+  const origin = `http://${baseUrl.slice("ws://".length)}`;
+  const socket = new WebSocket(`${baseUrl}/api/rooms/${roomId}/ws`, {
+    headers: { origin, ...headers },
+  });
 
   clients.push(socket);
 
@@ -252,5 +255,84 @@ describe("ws room core (2c-1)", () => {
     const after = await app.inject({ method: "GET", url: `/api/rooms/${roomId}` });
 
     expect(after.json().peerCount).toBe(1);
+  });
+
+  it("closes cross-origin upgrades before any room state is touched", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const socket = connect(roomId, { origin: "http://evil.example" });
+
+    // Rejection is immediate — listeners must exist before `open` (same-tick burst).
+    const closeCode = nextClose(socket);
+
+    await opened(socket);
+
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("closes origin-less (non-browser) upgrades", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    // `ws` sends no Origin unless told to — exactly the non-browser case.
+    const socket = new WebSocket(`${baseUrl}/api/rooms/${roomId}/ws`);
+
+    clients.push(socket);
+
+    const closeCode = nextClose(socket);
+
+    await opened(socket);
+
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("admits the configured dev origin (Vite on :5173) despite the host mismatch", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const socket = connect(roomId, { origin: "http://localhost:5173" });
+
+    await opened(socket);
+    socket.send(
+      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+    );
+
+    const welcome = await nextMessage<WelcomeMessage>(socket);
+
+    expect(welcome.type).toBe("welcome");
+    expect(welcome.peers).toEqual([]);
+  });
+
+  it("admits extra origins from the allowlist option", async () => {
+    const app = await startServer({ allowedOrigins: ["http://desktop.local"] });
+    const roomId = await createRoom(app);
+    const socket = connect(roomId, { origin: "http://desktop.local" });
+
+    await opened(socket);
+    socket.send(
+      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+    );
+
+    const welcome = await nextMessage<WelcomeMessage>(socket);
+
+    expect(welcome.type).toBe("welcome");
+  });
+
+  it("closes sockets that never complete the join handshake", async () => {
+    const app = await startServer({ joinTimeoutMs: 60 });
+    const roomId = await createRoom(app);
+    const socket = connect(roomId);
+
+    await opened(socket);
+
+    expect(await nextClose(socket)).toBe(1008);
+  });
+
+  it("lets a joined peer outlive the join timeout", async () => {
+    const app = await startServer({ joinTimeoutMs: 80 });
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(socket.readyState).toBe(WebSocket.OPEN);
   });
 });

@@ -8,7 +8,7 @@ import {
   type RoomView,
 } from "@amphi/shared";
 import { createRegistry, type Room, type RegistryOptions } from "./rooms.js";
-import { registerRoomWebSocket } from "./roomWs.js";
+import { registerRoomWebSocket, type WsOptions } from "./roomWs.js";
 
 const pkg = createRequire(import.meta.url)("../package.json") as {
   name: string;
@@ -18,7 +18,7 @@ const pkg = createRequire(import.meta.url)("../package.json") as {
 /** Product name reported by /api/health (instance identity). */
 export const INSTANCE_NAME = "amphitheater";
 
-export type AppOptions = RegistryOptions;
+export type AppOptions = RegistryOptions & WsOptions;
 
 /**
  * Builds the Fastify app without listening — what app.inject() tests use.
@@ -40,7 +40,10 @@ export async function buildApp(
     options: { maxPayload: MAX_MESSAGE_BYTES },
   });
 
-  registerRoomWebSocket(app, rooms);
+  registerRoomWebSocket(app, rooms, {
+    allowedOrigins: opts.allowedOrigins,
+    joinTimeoutMs: opts.joinTimeoutMs,
+  });
 
   app.get("/api/health", async (): Promise<HealthResponse> => {
     return {

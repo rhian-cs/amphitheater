@@ -228,3 +228,27 @@ message listener misses its event (a 5 s test hang, not a server bug;
 reproduced clean outside vitest first). Deferred to 2c-2/2c-3:
 origin check, per-peer message rate limit, join timeout, room TTL
 reaping (registry's injectable `now` hook is waiting for it).
+
+## 2026-10-03 · Task 2c-2 shipped: ws hardening — origin gate, join timeout
+
+Task 2c-2 shipped: **origin gate** — the ws upgrade's `Origin` must be
+same-host under either scheme (`https://host` behind Caddy, plain
+`http://host` in dev/containers) or in the allowlist: the built-in Vite
+dev origin (`http://localhost:5173`, harmless in prod — nothing else
+can claim localhost) plus `AMPHI_ALLOWED_ORIGINS` (comma-separated env,
+assembled in index.ts like PORT/HOST). Browsers always send Origin on
+ws upgrades, so a missing header = non-browser client we didn't invite
+→ close 1008 with no error frame (browsers can't read it cross-origin
+anyway; the pino log carries the why). Rejection happens post-upgrade
+but before any room state is touched — participation is what matters,
+not handshake aesthetics. **Join timeout** (10 s default,
+`joinTimeoutMs` app option for tests): a socket that never completes
+the handshake is closed; the timer is `unref`ed so it never holds the
+process open. **Rate limit deferred to 2d, deliberately**: with
+close-on-first-invalid semantics a peer tops out at two frames in its
+lifetime, so a per-peer limiter is unreachable and untestable today —
+it ships when 2d introduces sustained post-join messages. Tests +6
+(cross-origin, origin-less, dev-origin, allowlist option, join
+timeout, joined-peer-outlives-timeout); ws test helper now defaults to
+a same-origin header. Note: your own `tsx watch` dev server picks
+these changes up on reload — nothing to restart.
