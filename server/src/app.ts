@@ -7,6 +7,7 @@ import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import { type RoomView } from "@amphi/shared/rooms";
 import { createRegistry, type Room, type RegistryOptions } from "./rooms.js";
 import { registerRoomWebSocket, type WsOptions } from "./roomWs.js";
+import { registerStaticSpa } from "./static.js";
 
 const pkg = createRequire(import.meta.url)("../package.json") as {
   name: string;
@@ -16,7 +17,11 @@ const pkg = createRequire(import.meta.url)("../package.json") as {
 /** Product name reported by /api/health (instance identity). */
 export const INSTANCE_NAME = "amphitheater";
 
-export type AppOptions = RegistryOptions & WsOptions;
+export type AppOptions = RegistryOptions &
+  WsOptions & {
+    /** Built-SPA directory to serve; a missing dir means API-only mode. */
+    clientDist?: string;
+  };
 
 /**
  * Builds the Fastify app without listening — what app.inject() tests use.
@@ -82,6 +87,11 @@ export async function buildApp(
 
     return roomView(room);
   });
+
+  // Static SPA serving (task 2e): on exactly when a built client exists —
+  // the container/prod shape (one process, one port). Dev runs Vite for
+  // the client and never needs a dist.
+  await registerStaticSpa(app, opts.clientDist);
 
   return app;
 }

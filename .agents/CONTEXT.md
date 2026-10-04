@@ -12,14 +12,15 @@ load wholesale. When a decision is made or a slice ships, append one
 entry there in the same change; if it changes current reality, also
 update the relevant section here.
 
-**Status: through task 2d (guest identity); 2e (static serving + web
-e2e) next.** pnpm workspace, root tooling, Fastify server (health, room
-minting/slim view, ws room core: join/leave with `welcome` handshake,
-live `peerCount`, origin gate, join timeout, payload cap, empty-room TTL
-reaping, per-connection rename with fan-out and a sliding-window rate
-limit), landing + room page UI with i18n and **live room presence**
-(anonymous adjective-noun identity persisted in localStorage, named
-roster with rename). Everything else is planned. Full design rationale
+**Status: Task 2 complete (through 2e: static serving + web e2e);
+Task 3 (users + admin) next.** pnpm workspace, root tooling, Fastify
+server (health, room minting/slim view, ws room core: join/leave with
+`welcome` handshake, live `peerCount`, origin gate, join timeout,
+payload cap, empty-room TTL reaping, per-connection rename with fan-out
+and a sliding-window rate limit, plus static SPA serving + fallback),
+landing + room page UI with i18n and **live room presence** (anonymous
+adjective-noun identity persisted in localStorage, named roster with
+rename), Playwright e2e against the served build. Full design rationale
 lives in the predecessor project's notes (outside this repo); the
 slice-by-slice build plan and architecture diagrams live in local,
 uncommitted scratch (`.scratch/` — if missing, ask the maintainer).
@@ -90,8 +91,9 @@ pnpm workspace at the root, tooling deduped to the root
 | Package | What |
 |---|---|
 | `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states, all copy via i18next (EN-only, typed keys), ws room client (`roomSocket` handshake + `useRoomSocket` state machine + `RoomLive`/`RoomStatus`: named roster with rename form, per-reason ended copy, no auto-reconnect — explicit reload prompt), guest identity (`ensureDisplayName`: adjective-noun name persisted in `localStorage`); planned: video tiles + share controls (Task 4) |
-| `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (2c: strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate — same-host plus the Vite dev origin plus `AMPHI_ALLOWED_ORIGINS` —, 10 s join timeout; 2d: `rename` handling with `peer-renamed` fan-out including the renamer, per-connection sliding-window rate limit — 20 msgs/10 s → `rate-limited` + close), room TTL reaping (2c-3: `expiresAt` re-armed on last leave, occupied rooms never reaped, 30 s unref'd sweep, `room reaped` log); planned: `@fastify/static` + SPA fallback (2e), auth (Task 3) |
+| `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (2c: strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate — same-host plus the Vite dev origin plus `AMPHI_ALLOWED_ORIGINS` —, 10 s join timeout; 2d: `rename` handling with `peer-renamed` fan-out including the renamer, per-connection sliding-window rate limit — 20 msgs/10 s → `rate-limited` + close), room TTL reaping (2c-3: `expiresAt` re-armed on last leave, occupied rooms never reaped, 30 s unref'd sweep, `room reaped` log), static SPA serving (2e: `@fastify/static` on `client/dist` when present — SPA fallback serves the uncached shell for non-api GET/HEAD, JSON 404s otherwise; `clientDist` option injects a fixture dir for tests); planned: auth (Task 3) |
 | `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION` = 2, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair, `RoomView`, display-name rules `isValidDisplayName`/`MAX_DISPLAY_NAME_LENGTH` + `generateDisplayName` (old-app word lists), ws message unions incl. `rename`/`peer-renamed` + `parseClientMessage`/`parseServerMessage`) |
+| `e2e/` | `@amphi/e2e` — Playwright web e2e (2e): real Chromium against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving); guest flow (create → deep-link join → rosters → rename → part) + bad-link page |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
 Data & realtime: Better Auth (username plugin, closed registration) on
@@ -116,6 +118,9 @@ pnpm install          # workspace install; only esbuild runs a build script
 pnpm dev:server       # tsx watch → http://127.0.0.1:3000
 pnpm dev:client       # vite dev → http://localhost:5173 (proxies /api to the server)
 pnpm test             # pnpm -r test (server: vitest + app.inject; client: vitest)
+pnpm test:e2e         # builds shared+server+client, then Playwright Chromium
+                      # against the built server on :4318 (needs playwright
+                      # install chromium once)
 pnpm typecheck        # builds @amphi/shared, then tsc per package
 pnpm lint             # oxlint at the root
 pnpm build            # all packages (client → vite dist, server → tsc dist)

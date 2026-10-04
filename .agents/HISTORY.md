@@ -351,3 +351,42 @@ module it needs; the RoomLive monolith split into `pages/room/`
 numbers replaced with a spec-named `READY_STATE` const (WHATWG values,
 CONNECTING/OPEN/CLOSING/CLOSED) plus a static OPEN for constructor
 parity.
+
+## 2026-10-04 · Task 2e shipped: static serving + web e2e — Task 2 complete
+
+`@fastify/static` (dep justification: the official Fastify file server,
+same `send` core as express.static — rule 3's "standard tool") serves
+`client/dist` **when it exists**: one process, one port — the
+container/prod shape. Dev never builds dist, so dev servers and unit
+tests stay two-process/Vite. SPA fallback via `setNotFoundHandler`:
+non-api GET/HEAD gets `index.html` (`cache-control: no-cache` — the
+shell must stay fresh; hashed assets carry their own keys; sendFile's
+own cache header disabled because it clobbers), unknown `/api/*` and
+non-GET keep JSON 404s. `AppOptions.clientDist` injects a fixture dir
+so the 4 static tests are deterministic regardless of whether a real
+build sits at the default path. New workspace package `@amphi/e2e`:
+Playwright Chromium against the **served build** — root `test:e2e`
+builds shared → server → client, config boots the *built* server
+(`node dist/index.js`, not tsx) on :4318 (3000/5173 belong to dev),
+`/api/health` readiness. Tests: two browser contexts (= two separate
+localStorage identities, like two real people) — create room → deep
+link (exercises the SPA fallback cold) → both rosters "(2)" with one
+"(you)" each → rename propagates to both → one leaves → "(1)"; plus
+the bad-id page. e2e's script is named `e2e` (not `test`) so `pnpm -r
+test` never pulls browser tests into the unit gate. Lesson: Playwright
+matches `*.test.ts`/`*.spec.ts`, not `*.e2e.ts`. `.gitignore` grew
+`test-results/`/`playwright-report/`. **Task 2 (rooms, ws, identity,
+serving) is complete; Task 3 (users + admin) is next.**
+
+**Review feedback folded in (same change):** e2e tsconfig gained
+`@types/node` (playwright.config's `process` was untyped); the static
+block moved out of app.ts into `server/src/static.ts`
+(`registerStaticSpa`) and now follows the @fastify/static README's SPA
+recipe exactly — hashed assets get `maxAge: "30d", immutable: true`
+(previously plain etag revalidation), the shell stays uncached at both
+`/` (explicit route, since the plugin would otherwise apply the asset
+policy to index.html) and the fallback (`no-cache` header with
+sendFile's own cache header off). The existsSync conditional remains a
+deliberate, logged deviation from plain boilerplate: dev servers and
+unit tests run without building the client; a container that forgets
+the build logs "API-only mode" instead of crashing.
