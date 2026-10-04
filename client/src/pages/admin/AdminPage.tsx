@@ -17,7 +17,9 @@ import type { CreateAccountResponse } from "@amphi/shared/admin";
 export function AdminPage() {
   const { t } = useTranslation();
   const { isPending, user } = useSessionUser();
-  const { snapshot, loadFailed } = useAdminSnapshot(user?.role === "admin");
+  const { snapshot, loadFailed, refresh } = useAdminSnapshot(
+    user?.role === "admin",
+  );
   const [handOff, setHandOff] = useState<CreateAccountResponse | null>(null);
 
   if (isPending) {
@@ -49,7 +51,16 @@ export function AdminPage() {
         </p>
       )}
 
-      <CreateAccountForm onCreated={setHandOff} className="mt-6" />
+      <CreateAccountForm
+        onCreated={(response) => {
+          setHandOff(response);
+
+          // The new account should be in the table now, not at the
+          // next poll tick.
+          void refresh();
+        }}
+        className="mt-6"
+      />
 
       {handOff && (
         <OneTimePasswordCard
@@ -60,7 +71,11 @@ export function AdminPage() {
       )}
 
       <RoomsTable rooms={snapshot?.rooms ?? null} className="mt-10" />
-      <UsersTable users={snapshot?.users ?? null} className="mt-10" />
+      <UsersTable
+        users={snapshot?.users ?? null}
+        onChanged={refresh}
+        className="mt-10"
+      />
     </main>
   );
 }

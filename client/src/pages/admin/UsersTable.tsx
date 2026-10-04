@@ -6,19 +6,32 @@ import {
   LastAdminError,
   setAdminAccountRole,
 } from "../../api";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { UserRow } from "./UserRow";
+
+/**
+ * What the confirmation dialog is asking about; role changes and
+ * deletion are both too consequential to fire off a single misclick.
+ */
+type PendingWrite =
+  | { kind: "role"; user: AdminUserView; role: "admin" | "user" }
+  | { kind: "delete"; user: AdminUserView };
 
 /** Accounts with the two guarded writes: role changes and deletion. */
 export function UsersTable({
   users,
+  onChanged,
   className = "",
 }: {
   users: AdminUserView[] | null;
+  /** Repaint fetch the pane runs right after a write lands. */
+  onChanged: () => Promise<void> | void;
   className?: string;
 }) {
   const { t } = useTranslation();
   const [error, setError] = useState<"last-admin" | "unexpected" | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [pending, setPending] = useState<PendingWrite | null>(null);
 
   async function guarded(run: () => Promise<void>) {
     setError(null);
@@ -28,10 +41,51 @@ export function UsersTable({
       await run();
     } catch (err) {
       setError(err instanceof LastAdminError ? "last-admin" : "unexpected");
-    } finally {
       setIsBusy(false);
+
+      return;
     }
+
+    // isBusy spans write + repaint, so the controls stay locked until
+    // the fresh rows are on screen — that locked state is the write's
+    // loading state. `refresh` swallows its own errors (loadFailed
+    // flag); a failed repaint must not read as a failed write.
+    await onChanged();
+    setIsBusy(false);
   }
+
+  function confirmPending() {
+    if (!pending) return;
+
+    const write = pending;
+    setPending(null);
+    void guarded(() =>
+      write.kind === "role"
+        ? setAdminAccountRole(write.user.id, write.role)
+        : deleteAdminAccount(write.user.id),
+    );
+  }
+
+  // Dialog copy for the pending write; username is interpolated so the
+  // admin always sees exactly who they are about to change.
+  const username = pending?.user.username ?? "";
+  const isDelete = pending?.kind === "delete";
+  const isPromote = pending?.kind === "role" && pending.role === "admin";
+  const title = isDelete
+    ? t("admin.confirm.deleteTitle", { username })
+    : isPromote
+      ? t("admin.confirm.promoteTitle", { username })
+      : t("admin.confirm.demoteTitle", { username });
+  const body = isDelete
+    ? t("admin.confirm.deleteBody")
+    : isPromote
+      ? t("admin.confirm.promoteBody")
+      : t("admin.confirm.demoteBody");
+  const confirmLabel = isDelete
+    ? t("admin.confirm.deleteConfirm")
+    : isPromote
+      ? t("admin.promote")
+      : t("admin.demote");
 
   return (
     <section aria-label={t("admin.accounts")} className={className}>
@@ -74,15 +128,27 @@ export function UsersTable({
                 user={user}
                 isBusy={isBusy}
                 onSetRole={(target, role) =>
-                  void guarded(() => setAdminAccountRole(target.id, role))
+                  setPending({ kind: "role", user: target, role })
                 }
                 onDelete={(target) =>
-                  void guarded(() => deleteAdminAccount(target.id))
+                  setPending({ kind: "delete", user: target })
                 }
               />
             ))}
           </tbody>
         </table>
+      )}
+
+      {pending && (
+        <ConfirmDialog
+          title={title}
+          body={body}
+          confirmLabel={confirmLabel}
+          cancelLabel={t("admin.confirm.cancel")}
+          isDanger={isDelete}
+          onConfirm={confirmPending}
+          onCancel={() => setPending(null)}
+        />
       )}
     </section>
   );

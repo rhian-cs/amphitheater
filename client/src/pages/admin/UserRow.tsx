@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { AdminUserView } from "@amphi/shared/admin";
+import { KebabMenu } from "../../components/KebabMenu";
 import { formatTimestamp } from "./format";
 
-/** One account; the guarded writes are callbacks, errors surface above. */
+/** One account; writes are intents until the table confirms them. */
 export function UserRow({
   user,
   isBusy,
@@ -25,22 +26,21 @@ export function UserRow({
       </td>
       <td className="py-1.5 pr-4">{formatTimestamp(user.createdAt)}</td>
       <td className="py-1.5">
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => onSetRole(user, isAdmin ? "user" : "admin")}
-          className="mr-3 text-amber-300 underline disabled:opacity-50"
-        >
-          {t(isAdmin ? "admin.demote" : "admin.promote")}
-        </button>
-        <button
-          type="button"
-          disabled={isBusy}
-          onClick={() => onDelete(user)}
-          className="text-red-400 underline disabled:opacity-50"
-        >
-          {t("admin.delete")}
-        </button>
+        <KebabMenu
+          ariaLabel={t("admin.userMenu", { username: user.username })}
+          isDisabled={isBusy}
+          items={[
+            {
+              key: "role",
+              label: t(isAdmin ? "admin.demote" : "admin.promote"),
+            },
+            { key: "delete", label: t("admin.delete"), isDanger: true },
+          ]}
+          onSelect={(key) => {
+            if (key === "role") onSetRole(user, isAdmin ? "user" : "admin");
+            if (key === "delete") onDelete(user);
+          }}
+        />
       </td>
     </tr>
   );

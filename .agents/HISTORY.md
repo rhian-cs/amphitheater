@@ -532,3 +532,46 @@ Business logic stays in `src/rooms.ts` (registry), `src/auth.ts`
 `origins`/`rooms`/`db` gain one too.
 
 Gates after: server 65 (was 64), client 39, e2e 4/4, typecheck, lint.
+
+## 2026-10-05 · Admin writes: three-dots menu + in-app confirmation
+
+Per-row "Make administrator/Make user" and "Delete" buttons were one
+misclick away from irreversible writes. Now they sit in a kebab menu
+and both go through a confirmation that names the account.
+
+- **Kebab menu** = `@radix-ui/react-dropdown-menu` (the client's first
+  UI dependency, justified in CONTEXT). The alternative — hand-rolling
+  outside-click, Escape, arrow-key focus and ARIA menu semantics — is
+  precisely the fiddly behavior the library is battle-tested for, and
+  Task 4c tile controls will reuse it. Component: `components/KebabMenu.tsx`.
+- **Confirmation** = native `<dialog>` + `showModal()` in
+  `components/ConfirmDialog.tsx` — platform tool, zero deps: modal
+  focus trap, Escape (the `cancel` event, prevented so parent state is
+  the single source of open/closed), and the backdrop come free.
+  **jsdom 30 implements no `<dialog>` methods at all** (long-standing
+  gap); AdminPage tests stub `showModal`/`close` in `beforeAll` —
+  prod code stays clean, and the real interaction is covered by the
+  e2e (kebab → menuitem → dialog confirm).
+- Flow lives in `UsersTable` (owner of guarded writes since Task 3):
+  rows emit intents, a `PendingWrite` discriminated union drives one
+  dialog, confirm runs the guarded write. `UserRow` props unchanged.
+- Radix in jsdom: opens on pointerdown, so the test helper fires
+  `pointerDown` + `click` together; items portal to body, so
+  `findByRole("menuitem")` after opening.
+
+Gates after: client 42 (was 39), server 65, e2e 4/4, typecheck, lint.
+
+## 2026-10-05 · Admin pane repaints immediately after writes
+
+The tables were poll-only (5 s), so every write — create, promote,
+delete — sat invisible until the next tick. Fix: `useAdminSnapshot`
+now exposes its fetch as `refresh()`; the pane calls it the moment a
+write succeeds (create callback, `UsersTable.onChanged` after each
+guarded write). The poll stays as catch-up for external changes.
+`isBusy` deliberately spans write + refetch: controls stay locked
+until fresh rows paint — that lock is the write's loading state, no
+separate spinner needed. `refresh` swallows its own failures (the
+loadFailed flag) so a failed repaint never masquerades as a failed
+write; the error copy stays reserved for the write itself.
+
+Gates after: client 44 (+2), server 65, e2e 4/4, typecheck, lint.

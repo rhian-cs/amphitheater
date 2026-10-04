@@ -55,10 +55,19 @@ test("admin pane end to end", async ({ page, browser }) => {
 
   await newcomer.close();
 
-  // The last admin can neither be demoted nor deleted (3c guard).
+  // The last admin can neither be demoted nor deleted (3c guard) —
+  // and the write is three deliberate steps deep: kebab, menu, confirm.
   const adminRow = page.getByRole("row", { name: /e2e_admin/ });
 
-  await adminRow.getByRole("button", { name: "Delete" }).click();
+  await adminRow
+    .getByRole("button", { name: "Account actions for e2e_admin" })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Delete e2e_admin?");
+
+  await dialog.getByRole("button", { name: "Delete account" }).click();
 
   await expect(page.getByRole("alert")).toContainText(
     "The last administrator can't be demoted or deleted.",

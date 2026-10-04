@@ -66,7 +66,20 @@
       "lastAdmin": "The last administrator can't be demoted or deleted.",
       "unexpected": "Something went wrong — try again."
     },
-    "link": "Admin"
+    "link": "Admin",
+    "userMenu": "Account actions for {{username}}",
+    "confirm": {
+      "cancel": "Cancel",
+      "promoteTitle": "Make {{username}} an administrator?",
+      "promoteBody": "Administrators can manage every account and room on this instance.",
+      "promoteConfirm": "Make administrator",
+      "demoteTitle": "Make {{username}} a plain user?",
+      "demoteBody": "They immediately lose access to the admin pane.",
+      "demoteConfirm": "Make user",
+      "deleteTitle": "Delete {{username}}?",
+      "deleteBody": "The account is removed permanently — there is no undo.",
+      "deleteConfirm": "Delete account"
+    }
   },
   "login": {
     "checking": "Checking this server…",

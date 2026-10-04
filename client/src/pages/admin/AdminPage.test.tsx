@@ -1,12 +1,30 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminPage } from "./AdminPage";
 import type { AdminRoomView, AdminUserView } from "@amphi/shared/admin";import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
+
+// jsdom implements neither showModal nor close on <dialog> (a
+// long-standing gap); stub the two methods ConfirmDialog touches.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  };
+});
 
 const sessionState = {
   isPending: false,
@@ -55,6 +73,12 @@ function renderAdmin() {
       <AdminPage />
     </MemoryRouter>,
   );
+}
+
+/** Radix opens its dropdown on pointerdown; fire both like a real click. */
+function openRowMenu(kebab: HTMLElement): void {
+  fireEvent.pointerDown(kebab);
+  fireEvent.click(kebab);
 }
 
 describe("AdminPage (3e)", () => {
@@ -107,13 +131,142 @@ describe("AdminPage (3e)", () => {
 
     renderAdmin();
 
-    const deleteButtons = await screen.findAllByRole("button", { name: "Delete" });
+    const kebab = await screen.findByRole("button", {
+      name: "Account actions for root",
+    });
+    openRowMenu(kebab);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete" }),
+    );
+    const dialog = screen.getByRole("dialog");
 
-    fireEvent.click(deleteButtons[0]);
+    expect(dialog.textContent).toContain("Delete root?");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete account" }),
+    );
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
       "The last administrator can't be demoted or deleted.",
+    );
+  });
+});
+
+describe("account row menu + confirmation", () => {
+  it("keeps write buttons out of sight until the kebab opens", async () => {
+    sessionState.user = { username: "root", name: "Root", role: "admin" };
+
+    renderAdmin();
+
+    await screen.findByText("watcher");
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Make administrator" }),
+    ).toBeNull();
+  });
+
+  it("promotes only after the dialog names the account and is confirmed", async () => {
+    sessionState.user = { username: "root", name: "Root", role: "admin" };
+    apiMocks.setAdminAccountRole.mockResolvedValueOnce(undefined);
+
+    renderAdmin();
+
+    openRowMenu(
+      await screen.findByRole("button", {
+        name: "Account actions for watcher",
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Make administrator" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Make watcher an administrator?");
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Make administrator" }),
+    );
+
+    await waitFor(() =>
+      expect(apiMocks.setAdminAccountRole).toHaveBeenCalledWith("u2", "admin"),
+    );
+  });
+
+  it("a cancelled delete fires nothing", async () => {
+    sessionState.user = { username: "root", name: "Root", role: "admin" };
+
+    renderAdmin();
+
+    openRowMenu(
+      await screen.findByRole("button", {
+        name: "Account actions for watcher",
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(apiMocks.deleteAdminAccount).not.toHaveBeenCalled();
+  });
+
+  it("repaints right after a confirmed delete — not at the next poll tick", async () => {
+    sessionState.user = { username: "root", name: "Root", role: "admin" };
+    apiMocks.deleteAdminAccount.mockResolvedValueOnce(undefined);
+
+    renderAdmin();
+
+    await screen.findByText("watcher");
+    const callsBefore = apiMocks.listAdminUsers.mock.calls.length;
+
+    openRowMenu(
+      screen.getByRole("button", { name: "Account actions for watcher" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete account" }),
+    );
+
+    // No timer advancement here: the refetch must follow the write.
+    await waitFor(() =>
+      expect(apiMocks.deleteAdminAccount).toHaveBeenCalledWith("u2"),
+    );
+    await waitFor(() =>
+      expect(apiMocks.listAdminUsers.mock.calls.length).toBeGreaterThan(
+        callsBefore,
+      ),
+    );
+  });
+});
+
+describe("snapshot refresh on writes", () => {
+  it("refetches when an account is created", async () => {
+    sessionState.user = { username: "root", name: "Root", role: "admin" };
+    apiMocks.createAdminAccount.mockResolvedValueOnce({
+      username: "newcomer",
+      oneTimePassword: "abc123XYZ_-9",
+    });
+
+    renderAdmin();
+
+    await screen.findByText("watcher");
+    const callsBefore = apiMocks.listAdminUsers.mock.calls.length;
+
+    fireEvent.change(await screen.findByLabelText("Username"), {
+      target: { value: "newcomer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await screen.findByText("abc123XYZ_-9");
+
+    await waitFor(() =>
+      expect(apiMocks.listAdminUsers.mock.calls.length).toBeGreaterThan(
+        callsBefore,
+      ),
     );
   });
 });
