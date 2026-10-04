@@ -1,7 +1,7 @@
 import { isRoomId, ROOM_ID_PATTERN, ROOM_TTL_MS } from "@amphi/shared/rooms";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
-import { buildApp } from "../src/app.js";
+import { bootstrapAdmin, buildTestApp } from "./helpers.js";
 import { createRegistry } from "../src/rooms.js";
 
 /** The registry only stores and forwards sockets — never calls them. */
@@ -68,8 +68,13 @@ describe("isRoomId (from @amphi/shared/rooms)", () => {
 
 describe("POST /api/rooms", () => {
   it("creates a room: 201, location header, slim body", async () => {
-    const app = await buildApp();
-    const res = await app.inject({ method: "POST", url: "/api/rooms" });
+    const { app } = await buildTestApp();
+    const cookie = await bootstrapAdmin(app);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/rooms",
+      headers: { cookie },
+    });
 
     expect(res.statusCode).toBe(201);
     expect(res.headers["location"]).toMatch(/^\/r\/[0-9a-f]{16}$/);
@@ -82,12 +87,34 @@ describe("POST /api/rooms", () => {
     await app.close();
   });
 
-  it("answers 503 when the room cap is reached", async () => {
-    const app = await buildApp({ maxRooms: 1 });
-    expect(
-      (await app.inject({ method: "POST", url: "/api/rooms" })).statusCode,
-    ).toBe(201);
+  it("401s anonymous room creation (3d gate)", async () => {
+    const { app } = await buildTestApp();
     const res = await app.inject({ method: "POST", url: "/api/rooms" });
+
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe("sign in to create rooms");
+
+    await app.close();
+  });
+
+  it("answers 503 when the room cap is reached", async () => {
+    const { app } = await buildTestApp({ maxRooms: 1 });
+    const cookie = await bootstrapAdmin(app);
+
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/rooms",
+          headers: { cookie },
+        })
+      ).statusCode,
+    ).toBe(201);
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/rooms",
+      headers: { cookie },
+    });
     expect(res.statusCode).toBe(503);
     expect(res.json().error).toBe("room capacity reached");
 
@@ -97,9 +124,10 @@ describe("POST /api/rooms", () => {
 
 describe("GET /api/rooms/:id", () => {
   it("returns the slim view of an existing room", async () => {
-    const app = await buildApp();
+    const { app } = await buildTestApp();
+    const cookie = await bootstrapAdmin(app);
     const created = (
-      await app.inject({ method: "POST", url: "/api/rooms" })
+      await app.inject({ method: "POST", url: "/api/rooms", headers: { cookie } })
     ).json();
     const res = await app.inject({
       method: "GET",
@@ -113,7 +141,7 @@ describe("GET /api/rooms/:id", () => {
   });
 
   it("404s malformed and unknown ids alike", async () => {
-    const app = await buildApp();
+    const { app } = await buildTestApp();
     for (const id of ["nope", "c-0123456789abcdef", "0123456789abcdef"]) {
       const res = await app.inject({ method: "GET", url: `/api/rooms/${id}` });
       expect(res.statusCode).toBe(404);
@@ -125,12 +153,19 @@ describe("GET /api/rooms/:id", () => {
 
   it("404s a room once the reaper takes it", async () => {
     const clock = { now: 1_000 };
-    const app = await buildApp({
+    const { app } = await buildTestApp({
       ttlMs: 100,
       reapIntervalMs: 20,
       now: () => clock.now,
     });
-    const roomId = (await app.inject({ method: "POST", url: "/api/rooms" })).json().id;
+    const cookie = await bootstrapAdmin(app);
+    const roomId = (
+      await app.inject({
+        method: "POST",
+        url: "/api/rooms",
+        headers: { cookie },
+      })
+    ).json().id;
 
     clock.now = 2_000; // everything expired
 
@@ -240,19 +275,24 @@ describe("room TTL reaping (2c-3)", () => {
 
 describe("registry isolation", () => {
   it("separate app instances never share rooms", async () => {
-    const app1 = await buildApp();
-    const app2 = await buildApp();
+    const first = await buildTestApp();
+    const second = await buildTestApp();
+    const cookie = await bootstrapAdmin(first.app);
     const created = (
-      await app1.inject({ method: "POST", url: "/api/rooms" })
+      await first.app.inject({
+        method: "POST",
+        url: "/api/rooms",
+        headers: { cookie },
+      })
     ).json();
-    const res = await app2.inject({
+    const res = await second.app.inject({
       method: "GET",
       url: `/api/rooms/${created.id}`,
     });
     expect(res.statusCode).toBe(404);
 
-    await app1.close();
-    await app2.close();
+    await first.app.close();
+    await second.app.close();
   });
 });
 

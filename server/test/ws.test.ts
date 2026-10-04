@@ -10,7 +10,8 @@ import {
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { buildApp, type AppOptions } from "../src/app.js";
+import type { AppOptions } from "../src/app.js";
+import { bootstrapAdmin, buildTestApp } from "./helpers.js";
 
 /**
  * Real sockets against a listening server: light-my-request cannot
@@ -21,9 +22,11 @@ import { buildApp, type AppOptions } from "../src/app.js";
 const apps: FastifyInstance[] = [];
 const clients: WebSocket[] = [];
 let baseUrl = "";
+let sessionCookie = "";
 
-async function startServer(opts: AppOptions = {}): Promise<FastifyInstance> {
-  const app = await buildApp(opts);
+async function startServer(opts: Partial<AppOptions> = {}): Promise<FastifyInstance> {
+  const { app } = await buildTestApp(opts);
+  sessionCookie = await bootstrapAdmin(app);
 
   await app.listen({ host: "127.0.0.1", port: 0 });
   const [address] = app.addresses();
@@ -37,7 +40,11 @@ async function startServer(opts: AppOptions = {}): Promise<FastifyInstance> {
 }
 
 async function createRoom(app: FastifyInstance): Promise<string> {
-  const response = await app.inject({ method: "POST", url: "/api/rooms" });
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/rooms",
+    headers: { cookie: sessionCookie },
+  });
 
   return response.json().id;
 }

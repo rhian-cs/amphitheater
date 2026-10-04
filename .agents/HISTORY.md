@@ -495,3 +495,40 @@ client setupAccount) with the domain constant duplicated server-side —
 extracted to `syntheticEmail()` + `SYNTHETIC_EMAIL_DOMAIN` in
 `@amphi/shared/names` (identity rules live there); all three call
 sites now share it.
+
+## 2026-10-05 · Refactor before Task 4: one app shape + routes/ directory
+
+Two structural debts from Task 3, paid down before the SFU lands.
+
+**One app shape.** `buildApp` no longer conditionally wires subsystems:
+`auth` and `db` are *required* options. Previously rooms/ws/static/health
+tests built apps without them, which meant the test suite ran a
+different app than production — and a forgotten wire-up in index.ts
+would have booted a server with room creation ungated (a silent,
+security-relevant degradation). Tests now share
+`server/test/helpers.ts`: `buildTestApp()` (fresh `:memory:` database,
+auth, full app — the production shape) and `bootstrapAdmin(app)`
+(first-user sign-up + sign-in → session cookie). Database lifecycle:
+every `buildTestApp()` call opens a private in-RAM sqlite (~1 ms incl.
+migrations), nothing touches disk, it dies with its handle when the
+test closes it — each app starts virgin, so nothing ever needs
+"clearing". Cost is linear in tests, not exponential: suites that
+don't assert identity just skip `bootstrapAdmin` (the only heavy part
+is scrypt, ~100 ms per bootstrap, paid where it already was paid).
+New test pinning the gate: POST /api/rooms 401s anonymous. `clientDist`
+stays an optional probe — it gates on the *filesystem* (was the client
+built?), not on wiring that could be forgotten.
+
+**routes/ directory.** `server/src/` had route handlers spread across
+`app.ts`/`admin.ts`/`roomWs.ts`/`static.ts` at the top level. Now
+`src/routes/` holds one file per route family — `health`, `setup`,
+`auth` (the Fastify↔Fetch mount), `rooms` (mint + slim view, the 3d
+gate), `admin`, `roomWs`, `static` — and `app.ts` shrank to a ~60-line
+composition root. Session lookup deduplicated into `src/session.ts`
+(`readSession`: the Fastify→Better Auth bridge both gates share).
+Business logic stays in `src/rooms.ts` (registry), `src/auth.ts`
+(factory), `src/db/`. Watch the relative-path traps when moving:
+`createRequire`/`new URL` specifiers gain a `../`, import paths to
+`origins`/`rooms`/`db` gain one too.
+
+Gates after: server 65 (was 64), client 39, e2e 4/4, typecheck, lint.

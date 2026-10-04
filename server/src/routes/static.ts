@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 /** Where the built SPA lives in a full checkout. */
 const DEFAULT_CLIENT_DIST = fileURLToPath(
-  new URL("../../client/dist", import.meta.url),
+  new URL("../../../client/dist", import.meta.url),
 );
 
 /**

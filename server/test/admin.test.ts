@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAuth } from "../src/auth.js";
-import { buildApp } from "../src/app.js";
-import { openDatabase, type Db } from "../src/db/connection.js";
+import { bootstrapAdmin, buildTestApp } from "./helpers.js";
+import type { Db } from "../src/db/connection.js";
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
-
-const ADMIN_PASSWORD = "correct horse battery staple";
 
 let app: FastifyInstance;
 let db: Db;
@@ -13,36 +10,14 @@ let sqlite: DatabaseSync;
 let adminCookie: string;
 
 beforeAll(async () => {
-  ({ db, sqlite } = openDatabase(":memory:"));
-  app = await buildApp({ auth: createAuth(db), db });
-
-  // The instance's administrator (first account, per 3c).
-  await app.inject({
-    method: "POST",
-    url: "/api/auth/sign-up/email",
-    payload: { username: "root", password: ADMIN_PASSWORD, name: "Root" },
-  });
-
-  const signIn = await app.inject({
-    method: "POST",
-    url: "/api/auth/sign-in/username",
-    payload: { username: "root", password: ADMIN_PASSWORD },
-  });
-
-  adminCookie = cookieFrom(signIn);
+  ({ app, db, sqlite } = await buildTestApp());
+  adminCookie = await bootstrapAdmin(app);
 });
 
 afterAll(async () => {
   await app.close();
   sqlite.close();
 });
-
-function cookieFrom(response: { headers: Record<string, unknown> }): string {
-  const setCookie = response.headers["set-cookie"] as string | string[] | undefined;
-  const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
-
-  return (first ?? "").split(";")[0] ?? "";
-}
 
 describe("admin pane API (3e)", () => {
   it("keeps anonymous and non-admin sessions out", async () => {
@@ -87,10 +62,16 @@ describe("admin pane API (3e)", () => {
     expect(signIn.statusCode).toBe(200);
 
     // Plain accounts can mint rooms (3d gates on *an* account).
+    const setCookie = signIn.headers["set-cookie"] as
+      | string
+      | string[];
+    const watcherCookie = (Array.isArray(setCookie) ? setCookie[0] : setCookie)
+      ?.split(";")[0];
+
     const room = await app.inject({
       method: "POST",
       url: "/api/rooms",
-      headers: { cookie: cookieFrom(signIn) },
+      headers: { cookie: watcherCookie },
     });
 
     expect(room.statusCode).toBe(201);

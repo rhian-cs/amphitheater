@@ -3,10 +3,11 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { fromNodeHeaders } from "better-auth/node";
 import { and, eq, ne } from "drizzle-orm";
 import { syntheticEmail } from "@amphi/shared/names";
-import type { Auth } from "./auth.js";
-import type { Db } from "./db/connection.js";
-import { user as userTable } from "./db/schema.js";
-import type { RoomRegistry } from "./rooms.js";
+import type { Auth } from "../auth.js";
+import type { Db } from "../db/connection.js";
+import { user as userTable } from "../db/schema.js";
+import type { RoomRegistry } from "../rooms.js";
+import { readSession } from "../session.js";
 import {
   type AdminRoomView,
   type AdminUserView,
@@ -32,9 +33,7 @@ export function registerAdminApi(
 
   /** Admin session behind this request, or null (401/403 candidate). */
   async function requireAdmin(request: FastifyRequest) {
-    const session = await auth.api.getSession({
-      headers: fromNodeHeaders(request.headers),
-    });
+    const session = await readSession(auth, request);
 
     if (!session || session.user.role !== "admin") {
       return null;

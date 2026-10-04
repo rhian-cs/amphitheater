@@ -8,8 +8,8 @@ import {
   type ServerMessage,
 } from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
-import { DEV_ALLOWED_ORIGINS } from "./origins.js";
-import type { RoomRegistry } from "./rooms.js";
+import { DEV_ALLOWED_ORIGINS } from "../origins.js";
+import type { RoomRegistry } from "../rooms.js";
 
 /**
  * The ws room core (tasks 2c/2d). One endpoint, an origin gate, a strict

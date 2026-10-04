@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAuth } from "../src/auth.js";
-import { buildApp } from "../src/app.js";
-import { openDatabase, type Db } from "../src/db/connection.js";
+import { buildTestApp } from "./helpers.js";
+import type { Db } from "../src/db/connection.js";
 import { user as userTable } from "../src/db/schema.js";
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
@@ -14,8 +13,7 @@ let db: Db;
 let sqlite: DatabaseSync;
 
 beforeAll(async () => {
-  ({ db, sqlite } = openDatabase(":memory:"));
-  app = await buildApp({ auth: createAuth(db), db });
+  ({ app, db, sqlite } = await buildTestApp());
 });
 
 afterAll(async () => {

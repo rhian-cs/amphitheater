@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildApp } from "../src/app.js";
+import { buildTestApp } from "./helpers.js";
 
 describe("GET /api/health", () => {
   it("returns instance identity (name + version)", async () => {
-    const app = await buildApp();
+    const { app } = await buildTestApp();
     const res = await app.inject({ method: "GET", url: "/api/health" });
 
     expect(res.statusCode).toBe(200);
@@ -18,7 +18,7 @@ describe("GET /api/health", () => {
   });
 
   it("carries security headers on every response", async () => {
-    const app = await buildApp();
+    const { app } = await buildTestApp();
     const res = await app.inject({ method: "GET", url: "/api/health" });
 
     expect(res.headers["x-content-type-options"]).toBe("nosniff");

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildApp } from "../src/app.js";
+import { buildTestApp } from "./helpers.js";
 
 /** A stand-in built SPA: shell + one hashed asset, like client/dist. */
 const dist = mkdtempSync(join(tmpdir(), "amphi-dist-"));
@@ -20,7 +20,7 @@ afterAll(() => {
 
 describe("static serving + SPA fallback (2e)", () => {
   it("serves the shell at / and hashed assets with the recipe's caching", async () => {
-    const app = await buildApp({ clientDist: dist });
+    const { app } = await buildTestApp({ clientDist: dist });
 
     const root = await app.inject({ method: "GET", url: "/" });
     const asset = await app.inject({ method: "GET", url: "/assets/app-abc123.js" });
@@ -38,7 +38,7 @@ describe("static serving + SPA fallback (2e)", () => {
   });
 
   it("falls back to the shell — uncached — for client-side routes", async () => {
-    const app = await buildApp({ clientDist: dist });
+    const { app } = await buildTestApp({ clientDist: dist });
 
     const deepLink = await app.inject({
       method: "GET",
@@ -52,7 +52,7 @@ describe("static serving + SPA fallback (2e)", () => {
   });
 
   it("keeps JSON 404s for unknown API routes and non-GET page paths", async () => {
-    const app = await buildApp({ clientDist: dist });
+    const { app } = await buildTestApp({ clientDist: dist });
 
     const api = await app.inject({ method: "GET", url: "/api/definitely-not-a-route" });
     const post = await app.inject({ method: "POST", url: "/r/0123456789abcdef" });
@@ -65,7 +65,7 @@ describe("static serving + SPA fallback (2e)", () => {
   });
 
   it("stays API-only when no client build exists", async () => {
-    const app = await buildApp({
+    const { app } = await buildTestApp({
       clientDist: join(tmpdir(), "amphi-no-such-dist"),
     });
 
