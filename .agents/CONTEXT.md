@@ -12,11 +12,13 @@ load wholesale. When a decision is made or a slice ships, append one
 entry there in the same change; if it changes current reality, also
 update the relevant section here.
 
-**Status: Task 2c complete (Tasks 0–2c done).** pnpm workspace, root
-tooling, Fastify server (health, room minting/slim view, ws room core:
-join/leave with `welcome` handshake, live `peerCount`, origin gate,
-join timeout, payload cap, empty-room TTL reaping), landing + room page
-UI with i18n; everything else is planned. Full design rationale lives in the predecessor project's
+**Status: ws core complete on both sides; identity (2d) next.** pnpm
+workspace, root tooling, Fastify server (health, room minting/slim view,
+ws room core: join/leave with `welcome` handshake, live `peerCount`,
+origin gate, join timeout, payload cap, empty-room TTL reaping), landing
++ room page UI with i18n and **live room presence** (the browser joins
+over ws and reacts to peers arriving/leaving). Everything else is
+planned. Full design rationale lives in the predecessor project's
 notes (outside this repo); the slice-by-slice build plan and
 architecture diagrams live in local, uncommitted scratch (`.scratch/` —
 if missing, ask the maintainer).
@@ -86,9 +88,9 @@ pnpm workspace at the root, tooling deduped to the root
 
 | Package | What |
 |---|---|
-| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`, Task 2b) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states, all copy via i18next (EN-only, typed keys); planned: ws client + video tiles (2c/2d), admin auth |
+| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states, all copy via i18next (EN-only, typed keys), ws room client (`roomSocket` handshake + `useRoomSocket` state machine + `RoomLive`/`RoomStatus`: presence count, per-reason ended copy, no auto-reconnect — explicit reload prompt); planned: guest identity names sent with join (2d), video tiles + share controls (Task 4) |
 | `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (2c: strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate — same-host plus the Vite dev origin plus `AMPHI_ALLOWED_ORIGINS` —, 10 s join timeout), room TTL reaping (2c-3: `expiresAt` re-armed on last leave, occupied rooms never reaped, 30 s unref'd sweep, `room reaped` log); planned: message rate limit (moves to 2d — unreachable while every bad frame already closes), `@fastify/static` + SPA fallback (2e), auth (Task 3) |
-| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`, `RoomView`, ws message unions + `parseClientMessage`) |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`, `RoomView`, ws message unions + `parseClientMessage`/`parseServerMessage`) |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
 Data & realtime: Better Auth (username plugin, closed registration) on
@@ -119,7 +121,7 @@ pnpm build            # all packages (client → vite dist, server → tsc dist)
 ```
 
 Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
-`/api` (and later ws) to the server so the browser sees one origin. The
+`/api` **and room ws** to the server so the browser sees one origin. The
 proxy target honors `AMPHI_DEV_SERVER` (default `http://127.0.0.1:3000`)
 when something else occupies 3000. Note Vite's dev server binds
 `localhost` as IPv6-only (`[::1]`) by default.

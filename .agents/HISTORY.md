@@ -273,3 +273,34 @@ fake-timer interval test (`vi.useFakeTimers` covers both the interval
 and `Date.now`), and a REST-level poll proving a reaped room 404s.
 `RegistryOptions` grew `reapIntervalMs` and `onReap`; `reap()` is also
 public for manual sweeps. Task 2c (ws room core) is complete.
+
+## 2026-10-04 · Client ws shipped: live room presence
+
+The browser now speaks the 2c protocol (a bridge slice the frozen plan
+implicitly assumed before its 2d identity work). Client shape:
+`roomSocket.ts` — `connectToRoom(roomId, handlers, SocketCtor?)`, a thin
+handshake walker (join with `PROTOCOL_VERSION` on open, frames →
+handler calls, unknown frames **ignored not fatal** for forward
+compat); the SocketCtor parameter is dependency injection so tests
+drive a `FakeWebSocket` double instead of the network. `useRoomSocket`
+— React state machine `connecting → joined{you, peers} →
+ended{reason}`; membership updates via functional setState guarded by
+an `isJoined` predicate; a close after a server error keeps the code,
+any other close is `connection-lost`; **no auto-reconnect in v1** (short-
+lived room page — an explicit reload prompt is the honest UI; revisit
+if it annoys). `RoomLive`/`RoomStatus` — RoomPage's `ready` phase now
+renders live presence ("In the room: N", waiting copy kept); ended
+copy via `ENDED_COPY_KEYS` map (codes → typed i18n keys, never prose
+in logic). Shared grew `parseServerMessage` (mirror of the client
+parser, per-case validators). Vite proxy gained `ws: true`. Test stack
+grew up: **RTL + jsdom entered** (`@testing-library/react` +
+`@testing-library/dom` + `jsdom`, devDeps — the standard React testing
+stack) — per-file `// @vitest-environment jsdom` pragmas keep `api.test`
+node-fast. Lessons: vitest `include` needed `{ts,tsx}` for `.test.tsx`;
+RTL auto-cleanup never registers without vitest `globals`, so tests
+call `afterEach(cleanup)`; oxlint's `set-state-in-effect` warn is
+wrong for reset-on-dep-change (socket IS an external system — targeted
+disable with why-comment). Verified end-to-end against the running dev
+stack: REST mint → Vite ws proxy → origin gate → two joins →
+welcome/peer-joined/peer-left round trip. Next: 2d identity (names
+with join, PeerView grows, rename).

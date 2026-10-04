@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { isRoomId } from "@amphi/shared";
 import type { RoomView } from "@amphi/shared";
 import { getRoom, RoomNotFoundError } from "../api";
+import { RoomLive } from "./RoomLive";
 
 type State =
   | { phase: "loading" }
@@ -64,7 +65,7 @@ export function RoomPage() {
         />
       );
     case "ready":
-      return <WaitingRoom room={state.room} />;
+      return <RoomLive room={state.room} />;
   }
 }
 
@@ -107,21 +108,6 @@ function FailedRoom({ onRetry }: { onRetry: () => void }) {
       >
         {t("room.retry")}
       </button>
-    </main>
-  );
-}
-
-function WaitingRoom({ room }: { room: RoomView }) {
-  const { t } = useTranslation();
-
-  return (
-    <main className="w-full max-w-3xl text-center">
-      <p className="font-mono text-sm text-neutral-500">{room.id}</p>
-      <h1 className="mt-2 flex items-center justify-center gap-3 text-xl font-semibold">
-        <span className="size-2.5 animate-pulse rounded-full bg-amber-400" />
-        {t("room.waiting.title")}
-      </h1>
-      <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
     </main>
   );
 }

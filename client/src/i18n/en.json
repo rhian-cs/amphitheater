@@ -27,6 +27,17 @@
     },
     "retry": "Try again",
     "errorUnreachable": "Could not reach the server.",
+    "live": {
+      "connecting": "Connecting to the room…",
+      "presence": "In the room: {{count}}",
+      "ended": {
+        "connectionLost": "Connection lost — reload the page to rejoin.",
+        "protocolMismatch": "This page is older than the server. Reload it to pick up the new version.",
+        "roomFull": "This room is full.",
+        "roomNotFound": "This room is gone.",
+        "invalidMessage": "The room dropped this connection."
+      }
+    },
     "waiting": {
       "title": "Nobody is sharing yet",
       "body": "When a screen share starts, it shows up here — and anybody in the room can start one."

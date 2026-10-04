@@ -144,6 +144,75 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   return { type: "join", protocolVersion };
 }
 
+/** Every valid RoomErrorCode — proves the parser's set is exhaustive. */
+const ROOM_ERROR_CODES = [
+  "protocol-mismatch",
+  "room-full",
+  "room-not-found",
+  "invalid-message",
+] as const satisfies readonly RoomErrorCode[];
+
+const ROOM_ERROR_CODE_SET = new Set<string>(ROOM_ERROR_CODES);
+
+function isPeerView(value: unknown): value is PeerView {
+  if (typeof value !== "object" || value === null) return false;
+
+  return typeof (value as { id?: unknown }).id === "string";
+}
+
+/**
+ * Parses one server frame as a ServerMessage, or null for anything
+ * malformed. Unknown-but-well-formed future message types also parse to
+ * null — clients ignore what they do not recognize instead of crashing.
+ */
+export function parseServerMessage(raw: string): ServerMessage | null {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+
+  if (typeof parsed !== "object" || parsed === null) return null;
+
+  const candidate = parsed as Record<string, unknown>;
+
+  switch (candidate.type) {
+    case "welcome":
+      return parseWelcome(candidate);
+    case "peer-joined":
+      return isPeerView(candidate.peer)
+        ? { type: "peer-joined", peer: candidate.peer }
+        : null;
+    case "peer-left":
+      return typeof candidate.peerId === "string"
+        ? { type: "peer-left", peerId: candidate.peerId }
+        : null;
+    case "error":
+      return typeof candidate.code === "string" &&
+        ROOM_ERROR_CODE_SET.has(candidate.code)
+        ? { type: "error", code: candidate.code as RoomErrorCode }
+        : null;
+    default:
+      return null;
+  }
+}
+
+function parseWelcome(candidate: Record<string, unknown>): WelcomeMessage | null {
+  const { protocolVersion, you, peers } = candidate;
+
+  if (typeof protocolVersion !== "number" || !Number.isInteger(protocolVersion)) {
+    return null;
+  }
+
+  if (typeof you !== "string") return null;
+
+  if (!Array.isArray(peers) || !peers.every(isPeerView)) return null;
+
+  return { type: "welcome", protocolVersion, you, peers };
+}
+
 /** GET /api/health — instance identity used by the desktop handshake. */
 export type HealthResponse = {
   ok: true;
