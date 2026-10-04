@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
+import { useTranslation } from "react-i18next";
 import { isRoomId } from "@amphi/shared";
 import type { RoomView } from "@amphi/shared";
 import { getRoom, RoomNotFoundError } from "../api";
@@ -8,7 +9,7 @@ type State =
   | { phase: "loading" }
   | { phase: "ready"; room: RoomView }
   | { phase: "missing" }
-  | { phase: "error"; message: string };
+  | { phase: "error" };
 
 /** The shared action-button look (one style token, used by several states). */
 const PILL =
@@ -37,7 +38,7 @@ export function RoomPage() {
         setState(
           err instanceof RoomNotFoundError
             ? { phase: "missing" }
-            : { phase: "error", message: "Could not reach the server." },
+            : { phase: "error" },
         );
       });
 
@@ -56,7 +57,6 @@ export function RoomPage() {
     case "error":
       return (
         <FailedRoom
-          message={state.message}
           onRetry={() => {
             setState({ phase: "loading" });
             setAttempt((n) => n + 1);
@@ -69,76 +69,72 @@ export function RoomPage() {
 }
 
 function LoadingRoom() {
+  const { t } = useTranslation();
+
   return (
     <main className="text-center">
-      <p className="animate-pulse text-neutral-400">Checking the room…</p>
+      <p className="animate-pulse text-neutral-400">{t("room.checking")}</p>
     </main>
   );
 }
 
 function MissingRoom() {
+  const { t } = useTranslation();
+
   return (
     <main className="w-full max-w-md text-center">
-      <h1 className="text-xl font-semibold">This room is gone</h1>
-      <p className="mt-2 text-neutral-400">
-        It never existed, or it sat empty long enough to be cleaned up.
-      </p>
+      <h1 className="text-xl font-semibold">{t("room.gone.title")}</h1>
+      <p className="mt-2 text-neutral-400">{t("room.gone.body")}</p>
       <Link to="/" className={PILL}>
-        Create your own
+        {t("room.gone.create")}
       </Link>
     </main>
   );
 }
 
-function FailedRoom({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry: () => void;
-}) {
+function FailedRoom({ onRetry }: { onRetry: () => void }) {
+  const { t } = useTranslation();
+
   return (
     <main className="w-full max-w-md text-center">
       <p role="alert" className="text-red-400">
-        {message}
+        {t("room.errorUnreachable")}
       </p>
       <button
         type="button"
         onClick={onRetry}
         className="mt-4 rounded-full border border-neutral-700 px-5 py-2 text-sm transition hover:border-neutral-500"
       >
-        Try again
+        {t("room.retry")}
       </button>
     </main>
   );
 }
 
 function WaitingRoom({ room }: { room: RoomView }) {
+  const { t } = useTranslation();
+
   return (
     <main className="w-full max-w-3xl text-center">
       <p className="font-mono text-sm text-neutral-500">{room.id}</p>
       <h1 className="mt-2 flex items-center justify-center gap-3 text-xl font-semibold">
         <span className="size-2.5 animate-pulse rounded-full bg-amber-400" />
-        Nobody is sharing yet
+        {t("room.waiting.title")}
       </h1>
-      <p className="mt-3 text-neutral-400">
-        When a screen share starts, it shows up here — and anybody in the room
-        can start one.
-      </p>
+      <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
     </main>
   );
 }
 
 function BadLinkPanel() {
+  const { t } = useTranslation();
+
   return (
     <main className="w-full max-w-md text-center">
-      <h1 className="text-xl font-semibold">This link looks off</h1>
-      <p className="mt-2 text-neutral-400">
-        A room id is 16 characters of letters and numbers — double-check the
-        link you were sent.
-      </p>
+      <h1 className="text-xl font-semibold">{t("room.badLink.title")}</h1>
+      <p className="mt-2 text-neutral-400">{t("room.badLink.body")}</p>
       <Link to="/" className={PILL}>
-        Back to the lobby
+        {t("room.badLink.back")}
       </Link>
     </main>
   );

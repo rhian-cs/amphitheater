@@ -80,7 +80,7 @@ pnpm workspace at the root, tooling deduped to the root
 
 | Package | What |
 |---|---|
-| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`, Task 2b) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states; planned: ws client + video tiles (2c/2d), admin auth |
+| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`, Task 2b) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states, all copy via i18next (EN-only, typed keys); planned: ws client + video tiles (2c/2d), admin auth |
 | `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown); planned: ws room signaling (2c), `@fastify/static` + SPA fallback (2e), auth (Task 3) |
 | `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`, `RoomView`) |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
@@ -117,6 +117,18 @@ Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
 proxy target honors `AMPHI_DEV_SERVER` (default `http://127.0.0.1:3000`)
 when something else occupies 3000. Note Vite's dev server binds
 `localhost` as IPv6-only (`[::1]`) by default.
+
+**Editor TypeScript must be the workspace one** (`typescript` is a root
+devDependency for exactly this reason). i18next v26's typed-key `t`
+types are TS-version-sensitive: on TS 5.9 every `t()` call errors with
+`translation:`-prefixed key unions even though TS 6 passes — reproduced
+with `npx -p typescript@5.9.3 tsc -b`. If the editor shows key errors
+that `pnpm typecheck` doesn't, restart its TS server so it picks up the
+workspace TypeScript. A root `tsconfig.json` (solution file referencing
+all three packages) exists so language servers starting at the repo
+root associate every file with its real project — without it, editors
+can check `client/src/*.tsx` outside `tsconfig.app.json` and lose the
+`jsx` setting (symptom: `Cannot find name 'h1'`).
 
 Server env knobs: `PORT` (default 3000), `HOST` (default `127.0.0.1` —
 loopback-behind-proxy is the reference deployment; override for
@@ -179,3 +191,6 @@ containers), `LOG_LEVEL` (default `info`; logs are pino JSON on stdout).
 | 2026-10-03 | Review feedback (2a) folded in: `ROOM_TTL_MS = 60 * 60 * 1000` (tests compare against the imported constant); vertical-spacing style rule added to AGENTS.md (rule 10 — blank lines between guards/work/return); relative imports keep explicit `.js` extensions — required by Node ESM + `moduleResolution: nodenext` (the specifier names the *emitted* file; `rewriteRelativeImportExtensions` exists but the `.js` convention is the boring ecosystem standard). |
 | 2026-10-03 | Task 2b shipped: react-router v7 (routes + deep links for `/` and `/r/:id` — the standard tool, one dep); Tailwind v4 via `@tailwindcss/vite` (no config file, `@import 'tailwindcss'`); client depends on `@amphi/shared` (first cross-package import in the browser — bundler resolves its built dist); Vite dev proxy `/api` → server, target overridable via `AMPHI_DEV_SERVER`; client tests = vitest on the api layer only (logic, no DOM — RTL/jsdom wait for real UI in 2d); scaffold cruft removed (App.css, react.svg/hero.png/vite.svg). Ops lessons: Vite binds localhost as `[::1]` only; smoke-test process hygiene — background a `setsid`ed binary directly (never `cd && setsid … &`) and never let one bad `kill` arg abort the rest. |
 | 2026-10-03 | 2b review folded in: each `RoomPage` phase is its own component (`LoadingRoom`/`MissingRoom`/`FailedRoom`/`WaitingRoom` — parent is a dumb dispatcher); AGENTS.md rule 10 gained three generalized style rules (extract-per-case to keep functions flat; booleans are `isX`-`hasX`-`canX` predicates; constant tokens are SCREAMING_SNAKE_CASE, runtime references stay camelCase); placeholder copy corrected — no host/guest roles exist, any peer may share. Deps question settled: **keep `fetch`, no axios, no TanStack Query for v1** — platform-standard fetch covers our ~2 endpoints (no interceptors, no retry-critical REST); TanStack Query's server-cache problem mostly doesn't exist here because live state is ws-driven, not polled REST — revisit if Task 3's admin UI grows real list/refetch patterns. |
+| 2026-10-03 | 2b follow-up: **i18n via i18next + react-i18next** (user-requested ahead of 2c — copy was about to multiply). All UI copy lives in `client/src/i18n/en.json` with typed keys (`CustomTypeOptions` augmentation — a bad key fails typecheck, not runtime); error states carry codes (`'full'`/`'unreachable'`), components translate at render; AGENTS rule 10 now forbids hardcoded user-facing copy. EN-only for now; a second language is one JSON file + one resources entry. Follow-up verification: cold-cache `pnpm typecheck` green and typo-probe round-trip confirms the key guard fires (TS2345); AGENTS rule 2 now says run typecheck after type-moving changes (not cosmetic ones) and always before review. |
+| 2026-10-03 | Editor showed i18n key errors the CLI didn't. Root cause found by reproduction: **i18next 26's redesigned `t` types are TS-version-sensitive** — TS 6.0.2 strips the default-ns prefix correctly, TS 5.9 leaves `translation:`-prefixed unions so every `t()` call fails TS2345. The editor's language server was using bundled TS 5.9. Fix: `typescript@~6.0.2` added as a root devDependency (workspace-wide single copy, editors starting at the repo root resolve it); no i18next downgrade — we're on latest (26.4.2/17.0.15) with nothing newer to take. Follow-up editor issue (`Cannot find name 'h1'` in App.tsx): tsserver checking a .tsx outside its `tsconfig.app.json` project loses `jsx`; added a root solution `tsconfig.json` referencing all three packages so project association is unambiguous from any root. |
+| 2026-10-03 | Root solution `tsconfig.json` added (files: [], references → client/server/shared configs). Editor-only fix — no script invokes it (`pnpm typecheck`/`build` stay per-package), `tsc -b` unaffected, verified all green after. |

@@ -1,0 +1,35 @@
+{
+  "app": {
+    "notFound": {
+      "title": "Nothing here",
+      "back": "Back to the lobby"
+    }
+  },
+  "landing": {
+    "title": "Amphitheater",
+    "tagline": "Share your screen with a link. No accounts, no installs — anything with a browser can watch.",
+    "create": "Create a room",
+    "creating": "Opening…",
+    "errorFull": "This server is full — try again in a little while.",
+    "errorUnreachable": "Could not reach the server."
+  },
+  "room": {
+    "checking": "Checking the room…",
+    "gone": {
+      "title": "This room is gone",
+      "body": "It never existed, or it sat empty long enough to be cleaned up.",
+      "create": "Create your own"
+    },
+    "badLink": {
+      "title": "This link looks off",
+      "body": "A room id is 16 characters of letters and numbers — double-check the link you were sent.",
+      "back": "Back to the lobby"
+    },
+    "retry": "Try again",
+    "errorUnreachable": "Could not reach the server.",
+    "waiting": {
+      "title": "Nobody is sharing yet",
+      "body": "When a screen share starts, it shows up here — and anybody in the room can start one."
+    }
+  }
+}

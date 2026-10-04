@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
 import { createRoom, RoomCapacityError } from "../api";
 
 export function Landing() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"full" | "unreachable" | null>(null);
 
   async function onNewRoom() {
     setBusy(true);
@@ -15,22 +17,17 @@ export function Landing() {
       const room = await createRoom();
       navigate(`/r/${room.id}`);
     } catch (err) {
-      setError(
-        err instanceof RoomCapacityError
-          ? "This server is full — try again in a little while."
-          : "Could not reach the server.",
-      );
+      setError(err instanceof RoomCapacityError ? "full" : "unreachable");
       setBusy(false);
     }
   }
 
   return (
     <main className="w-full max-w-md text-center">
-      <h1 className="text-4xl font-semibold tracking-tight">Amphitheater</h1>
-      <p className="mt-3 text-neutral-400">
-        Share your screen with a link. No accounts, no installs — anything with
-        a browser can watch.
-      </p>
+      <h1 className="text-4xl font-semibold tracking-tight">
+        {t("landing.title")}
+      </h1>
+      <p className="mt-3 text-neutral-400">{t("landing.tagline")}</p>
 
       <button
         type="button"
@@ -38,12 +35,14 @@ export function Landing() {
         disabled={busy}
         className="mt-8 rounded-full bg-amber-400 px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-amber-300 disabled:opacity-50"
       >
-        {busy ? "Opening…" : "Create a room"}
+        {busy ? t("landing.creating") : t("landing.create")}
       </button>
 
       {error && (
         <p role="alert" className="mt-4 text-sm text-red-400">
-          {error}
+          {t(
+            error === "full" ? "landing.errorFull" : "landing.errorUnreachable",
+          )}
         </p>
       )}
     </main>

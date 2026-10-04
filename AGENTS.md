@@ -23,6 +23,12 @@ feedback; fixing and refactoring on feedback is part of the loop. The
 maintainer reviews every change; nothing counts as landed until
 reviewed. Prefer small rewrites over growing abstractions early.
 
+Run `pnpm typecheck` after a change that can move types — new/renamed
+exports, cross-package edits, i18n key changes, tsconfig or dependency
+touches — and always before handing over for review. Don't run it after
+every cosmetic edit; that's wasteful. (Type errors that only show up in
+the next agent's session are the expensive kind.)
+
 **Note for outside readers:** the working agreement (slice reviews, the
 predecessor notes) describes how this repo's maintainer develops; the
 rules below apply to any contribution regardless.
@@ -126,3 +132,9 @@ as a shared commitment is the classic failure — ask.
   regexes, style/class strings — are SCREAMING_SNAKE_CASE (`PILL`,
   `MAX_ROOMS`, `ROOM_ID_PATTERN`). Values that hold runtime references
   or are computed at load stay camelCase (`app`, `pkg`, `port`).
+- No hardcoded user-facing copy: every string a human reads in the UI
+  comes from i18next — `useTranslation()` + `t('some.key')`, with the
+  text living in `client/src/i18n/en.json` (EN-only for now; new
+  languages = new JSON files, nothing else). Logic stores codes, not
+  prose — components translate at render. The typed keys make a
+  missing string a typecheck error, so don't bypass them.

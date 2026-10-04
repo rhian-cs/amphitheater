@@ -1,8 +1,11 @@
-import { Link, Route, Routes } from 'react-router'
-import { Landing } from './pages/Landing'
-import { RoomPage } from './pages/RoomPage'
+import { Link, Route, Routes } from "react-router";
+import { useTranslation } from "react-i18next";
+import { Landing } from "./pages/Landing";
+import { RoomPage } from "./pages/RoomPage";
 
 export default function App() {
+  const { t } = useTranslation();
+
   return (
     <div className="flex min-h-dvh flex-col items-center px-6 pt-24">
       <Routes>
@@ -12,10 +15,12 @@ export default function App() {
           path="*"
           element={
             <main className="text-center">
-              <h1 className="text-xl font-semibold">Nothing here</h1>
+              <h1 className="text-xl font-semibold">
+                {t("app.notFound.title")}
+              </h1>
               <p className="mt-2 text-neutral-400">
                 <Link to="/" className="text-amber-300 underline">
-                  Back to the lobby
+                  {t("app.notFound.back")}
                 </Link>
               </p>
             </main>
@@ -23,5 +28,5 @@ export default function App() {
         />
       </Routes>
     </div>
-  )
+  );
 }
