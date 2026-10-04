@@ -103,3 +103,13 @@ as a shared commitment is the classic failure — ask.
 - No p2p mesh, no chat/recording/TURN, no multi-server, no default
   desktop instance, no public release of Relay-derived builds (rule 5)
   — CONTEXT.md's non-goals list is binding, no matter how tempting.
+
+## 10. Code style
+
+- Vertical spacing is readability: separate the logical steps of a
+  block (guards → work → return) with blank lines, not just top-level
+  blocks. Dense code reads as clever; this codebase prefers obvious.
+- Prefer self-documenting units over comments that narrate them — a
+  comment should say *why*, the code should say *what*.
+- Mechanical formatting belongs to the tools (prettier, oxlint), never
+  to prose rules here; this section is only for what tools can't judge.

@@ -81,8 +81,8 @@ pnpm workspace at the root, tooling deduped to the root
 | Package | What |
 |---|---|
 | `client/` | React 19 + Vite SPA — scaffold in the workspace (Task 1); Tailwind + real UI land with later slices |
-| `server/` | Fastify + `@fastify/helmet` + pino logging — skeleton live (Task 1: `GET /api/health`); planned: REST rooms (TypeBox), ws room signaling, `@fastify/static` + SPA fallback serving `client/dist` (deploy-time unity) |
-| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, `HealthResponse`) |
+| `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown); planned: ws room signaling (2c), `@fastify/static` + SPA fallback (2e), auth (Task 3) |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`, `RoomView`) |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
 Data & realtime: Better Auth (username plugin, closed registration) on
@@ -168,3 +168,5 @@ containers), `LOG_LEVEL` (default `info`; logs are pino JSON on stdout).
 | 2026-10-03 | Build plan frozen in `.scratch/TASKS.md` (review-sized slices). |
 | 2026-10-03 | Per-app audio picker naming: stream names are app self-reports (Discord's voice = "WebRTC…" — Chromium's WebRTC module names it); resolve real app names via the addon's PID (`/proc/<pid>/comm`) and group per-process — in our wrapper layer, vendored addon untouched. |
 | 2026-10-03 | Task 1 shipped: pnpm workspace (`client`/`server`/`shared`), tooling deduped to root, `@amphi/shared` = `workspace:*`; server skeleton = Fastify + helmet + pino + `GET /api/health` → `{ok, name, version, uptimeSec}` + first `app.inject()` tests. Notables: pnpm 12's allowlist field is `allowBuilds` (not `onlyBuiltDependencies`); server binds `127.0.0.1` by default; client keeps its scaffold tsconfigs (bundler mode) while server/shared extend `tsconfig.base.json`. |
+| 2026-10-03 | Task 2a shipped: room ids minted server-side (prefix-less 16-hex, `randomBytes(8)`, collision-checked); registry is per-app-instance (`buildApp` opts → test isolation; env knobs later with 2c policy); `POST /api/rooms` open until 3d (permissions), returns 201 + `location: /r/<id>` + `RoomView`; caps carried from prototype (50 rooms / 20 peers / 1 h TTL — reaping starts 2c); TypeBox deferred until the first body-bearing endpoint. Fastify lesson: **never `await reply.header()`** — FastifyReply is a thenable that resolves on send; awaiting it deadlocks the handler. |
+| 2026-10-03 | Review feedback (2a) folded in: `ROOM_TTL_MS = 60 * 60 * 1000` (tests compare against the imported constant); vertical-spacing style rule added to AGENTS.md (rule 10 — blank lines between guards/work/return); relative imports keep explicit `.js` extensions — required by Node ESM + `moduleResolution: nodenext` (the specifier names the *emitted* file; `rewriteRelativeImportExtensions` exists but the `.js` convention is the boring ecosystem standard). |
