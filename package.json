@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev:server": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server dev",
+    "dev:client": "pnpm --filter @amphi/client dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm --filter @amphi/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @amphi/shared build && pnpm -r test",

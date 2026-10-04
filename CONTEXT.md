@@ -80,7 +80,7 @@ pnpm workspace at the root, tooling deduped to the root
 
 | Package | What |
 |---|---|
-| `client/` | React 19 + Vite SPA — scaffold in the workspace (Task 1); Tailwind + real UI land with later slices |
+| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`, Task 2b) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states; planned: ws client + video tiles (2c/2d), admin auth |
 | `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown); planned: ws room signaling (2c), `@fastify/static` + SPA fallback (2e), auth (Task 3) |
 | `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION`, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`, `RoomView`) |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
@@ -105,11 +105,18 @@ Prerequisites: Node.js ≥ 24 and pnpm (e.g. `corepack enable`).
 ```bash
 pnpm install          # workspace install; only esbuild runs a build script
 pnpm dev:server       # tsx watch → http://127.0.0.1:3000
-pnpm test             # pnpm -r test (server: vitest, app.inject())
+pnpm dev:client       # vite dev → http://localhost:5173 (proxies /api to the server)
+pnpm test             # pnpm -r test (server: vitest + app.inject; client: vitest)
 pnpm typecheck        # builds @amphi/shared, then tsc per package
 pnpm lint             # oxlint at the root
 pnpm build            # all packages (client → vite dist, server → tsc dist)
 ```
+
+Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
+`/api` (and later ws) to the server so the browser sees one origin. The
+proxy target honors `AMPHI_DEV_SERVER` (default `http://127.0.0.1:3000`)
+when something else occupies 3000. Note Vite's dev server binds
+`localhost` as IPv6-only (`[::1]`) by default.
 
 Server env knobs: `PORT` (default 3000), `HOST` (default `127.0.0.1` —
 loopback-behind-proxy is the reference deployment; override for
@@ -170,3 +177,5 @@ containers), `LOG_LEVEL` (default `info`; logs are pino JSON on stdout).
 | 2026-10-03 | Task 1 shipped: pnpm workspace (`client`/`server`/`shared`), tooling deduped to root, `@amphi/shared` = `workspace:*`; server skeleton = Fastify + helmet + pino + `GET /api/health` → `{ok, name, version, uptimeSec}` + first `app.inject()` tests. Notables: pnpm 12's allowlist field is `allowBuilds` (not `onlyBuiltDependencies`); server binds `127.0.0.1` by default; client keeps its scaffold tsconfigs (bundler mode) while server/shared extend `tsconfig.base.json`. |
 | 2026-10-03 | Task 2a shipped: room ids minted server-side (prefix-less 16-hex, `randomBytes(8)`, collision-checked); registry is per-app-instance (`buildApp` opts → test isolation; env knobs later with 2c policy); `POST /api/rooms` open until 3d (permissions), returns 201 + `location: /r/<id>` + `RoomView`; caps carried from prototype (50 rooms / 20 peers / 1 h TTL — reaping starts 2c); TypeBox deferred until the first body-bearing endpoint. Fastify lesson: **never `await reply.header()`** — FastifyReply is a thenable that resolves on send; awaiting it deadlocks the handler. |
 | 2026-10-03 | Review feedback (2a) folded in: `ROOM_TTL_MS = 60 * 60 * 1000` (tests compare against the imported constant); vertical-spacing style rule added to AGENTS.md (rule 10 — blank lines between guards/work/return); relative imports keep explicit `.js` extensions — required by Node ESM + `moduleResolution: nodenext` (the specifier names the *emitted* file; `rewriteRelativeImportExtensions` exists but the `.js` convention is the boring ecosystem standard). |
+| 2026-10-03 | Task 2b shipped: react-router v7 (routes + deep links for `/` and `/r/:id` — the standard tool, one dep); Tailwind v4 via `@tailwindcss/vite` (no config file, `@import 'tailwindcss'`); client depends on `@amphi/shared` (first cross-package import in the browser — bundler resolves its built dist); Vite dev proxy `/api` → server, target overridable via `AMPHI_DEV_SERVER`; client tests = vitest on the api layer only (logic, no DOM — RTL/jsdom wait for real UI in 2d); scaffold cruft removed (App.css, react.svg/hero.png/vite.svg). Ops lessons: Vite binds localhost as `[::1]` only; smoke-test process hygiene — background a `setsid`ed binary directly (never `cd && setsid … &`) and never let one bad `kill` arg abort the rest. |
+| 2026-10-03 | 2b review folded in: each `RoomPage` phase is its own component (`LoadingRoom`/`MissingRoom`/`FailedRoom`/`WaitingRoom` — parent is a dumb dispatcher); AGENTS.md rule 10 gained three generalized style rules (extract-per-case to keep functions flat; booleans are `isX`-`hasX`-`canX` predicates; constant tokens are SCREAMING_SNAKE_CASE, runtime references stay camelCase); placeholder copy corrected — no host/guest roles exist, any peer may share. Deps question settled: **keep `fetch`, no axios, no TanStack Query for v1** — platform-standard fetch covers our ~2 endpoints (no interceptors, no retry-critical REST); TanStack Query's server-cache problem mostly doesn't exist here because live state is ws-driven, not polled REST — revisit if Task 3's admin UI grows real list/refetch patterns. |

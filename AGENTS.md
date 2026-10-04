@@ -113,3 +113,16 @@ as a shared commitment is the classic failure — ask.
   comment should say *why*, the code should say *what*.
 - Mechanical formatting belongs to the tools (prettier, oxlint), never
   to prose rules here; this section is only for what tools can't judge.
+- Keep functions and components flat by construction, not by
+  discipline: when one body accumulates distinct cases (switch arms,
+  early-return variants, nested conditionals), split each case into its
+  own component/function and let the parent be a dumb dispatcher.
+  Nesting and cyclomatic complexity are design smells — the fix is
+  extraction, not re-indenting.
+- Booleans are predicates: name them `isX` / `hasX` / `canX`
+  (`isBadId`, `hasPeers`), never nouns that read like values
+  (`badId` reads as an id).
+- Module-level constant tokens — config values, protocol constants,
+  regexes, style/class strings — are SCREAMING_SNAKE_CASE (`PILL`,
+  `MAX_ROOMS`, `ROOM_ID_PATTERN`). Values that hold runtime references
+  or are computed at load stay camelCase (`app`, `pkg`, `port`).
