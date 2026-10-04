@@ -1,8 +1,14 @@
 import helmet from "@fastify/helmet";
+import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createRequire } from "node:module";
-import type { HealthResponse, RoomView } from "@amphi/shared";
+import {
+  MAX_MESSAGE_BYTES,
+  type HealthResponse,
+  type RoomView,
+} from "@amphi/shared";
 import { createRegistry, type Room, type RegistryOptions } from "./rooms.js";
+import { registerRoomWebSocket } from "./roomWs.js";
 
 const pkg = createRequire(import.meta.url)("../package.json") as {
   name: string;
@@ -28,6 +34,13 @@ export async function buildApp(
   const rooms = createRegistry(opts);
 
   await app.register(helmet);
+  // `options` lands in the ws server constructor: oversized frames are
+  // dropped with 1009 before any handler runs.
+  await app.register(websocket, {
+    options: { maxPayload: MAX_MESSAGE_BYTES },
+  });
+
+  registerRoomWebSocket(app, rooms);
 
   app.get("/api/health", async (): Promise<HealthResponse> => {
     return {
@@ -73,6 +86,6 @@ function roomView(room: Room): RoomView {
     id: room.id,
     createdAt: room.createdAt,
     ttlMs: room.ttlMs,
-    peerCount: 0, // ws core arrives in task 2c
+    peerCount: room.peers.size,
   };
 }

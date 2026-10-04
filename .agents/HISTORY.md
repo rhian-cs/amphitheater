@@ -199,3 +199,32 @@ sections instead of a table for partial reads). Discipline: CONTEXT
 describes only the present and is read every session; HISTORY is
 append-only, consulted on demand (grep + read the matching section),
 never loaded wholesale. AGENTS.md rule 1 updated accordingly.
+
+## 2026-10-03 · Task 2c-1 shipped: ws room core
+
+Task 2c-1 shipped (first of three 2c sub-slices): `GET
+/api/rooms/:id/ws` via **`@fastify/websocket`** (the standard Fastify
+plugin wrapping battle-tested `ws` — rule 3's "use the standard tool");
+strict join handshake (first frame must be a valid `join` carrying the
+client's `PROTOCOL_VERSION`; mismatch → `error` frame with a code,
+then close 1008); `welcome` replies with the server's version + the
+joiner's `PeerId` + a snapshot of existing peers; `peer-joined` /
+`peer-left` fan-out; v1 has **no client messages after join**, so
+anything post-join is `invalid-message`. **Peers are their sockets**:
+the room registry's `peers` map holds `{id, socket}`, making it the
+single source of truth for both membership counts (REST `peerCount` is
+now live) and fan-out — no parallel structure to drift. Inbound frame
+cap `MAX_MESSAGE_BYTES` (64 KiB, shared) enforced by `ws`'s own
+`maxPayload` — oversized frames close with 1009 before app code runs
+(media never crosses ws, so signaling JSON is tiny). `RegistryOptions`
+grew `maxPeers` for tests. Tests: **real sockets** on an ephemeral
+listening port (light-my-request cannot upgrade, hence `ws` +
+`@types/ws` as server devDeps) — 10 tests covering welcome/join/leave,
+skew, unknown/malformed ids, full rooms, oversize frames, live
+peerCount. Lesson learned: when the server pushes immediately after
+the 101 upgrade (rejections), the client's open/message/close fire in
+one same-tick burst — **subscribe before awaiting `open`** or the
+message listener misses its event (a 5 s test hang, not a server bug;
+reproduced clean outside vitest first). Deferred to 2c-2/2c-3:
+origin check, per-peer message rate limit, join timeout, room TTL
+reaping (registry's injectable `now` hook is waiting for it).
