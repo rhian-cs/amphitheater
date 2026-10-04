@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
+import { type PeerId } from "@amphi/shared/protocol";
 import {
   isRoomId,
   MAX_PEERS_PER_ROOM,
   MAX_ROOMS,
   ROOM_ID_BYTES,
   ROOM_TTL_MS,
-  type PeerId,
-} from "@amphi/shared";
+} from "@amphi/shared/rooms";
 import type { WebSocket } from "ws";
 
 /** Peer id entropy: same 16-hex shape as room ids, scoped to one room. */
@@ -16,7 +16,7 @@ const PEER_ID_BYTES = 8;
 const REAP_INTERVAL_MS = 30_000;
 
 /** A peer is its socket: membership and fan-out share one source of truth. */
-export type RoomPeer = { id: PeerId; socket: WebSocket };
+export type RoomPeer = { id: PeerId; displayName: string; socket: WebSocket };
 
 /** Server-side room state. */
 export type Room = {
@@ -112,7 +112,7 @@ export function createRegistry(opts: RegistryOptions = {}) {
     },
 
     /** Registers a peer (and its socket) in a room, honoring the peer cap. */
-    addPeer(roomId: string, socket: WebSocket): AddPeerResult {
+    addPeer(roomId: string, socket: WebSocket, displayName: string): AddPeerResult {
       const room = rooms.get(roomId);
 
       if (!room) return { ok: false, reason: "room_not_found" };
@@ -125,10 +125,22 @@ export function createRegistry(opts: RegistryOptions = {}) {
         id = randomBytes(PEER_ID_BYTES).toString("hex");
       } while (room.peers.has(id));
 
-      const peer: RoomPeer = { id, socket };
+      const peer: RoomPeer = { id, displayName, socket };
       room.peers.set(id, peer);
 
       return { ok: true, peer, peerCount: room.peers.size };
+    },
+
+    /** Adopts a new display name; false if the peer isn't in the room. */
+    renamePeer(roomId: string, peerId: PeerId, displayName: string): boolean {
+      const room = rooms.get(roomId);
+      const peer = room?.peers.get(peerId);
+
+      if (!room || !peer) return false;
+
+      peer.displayName = displayName;
+
+      return true;
     },
 
     /** True iff the peer was in the room (idempotent for double-close races). */

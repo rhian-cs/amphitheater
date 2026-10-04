@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useTranslation } from "react-i18next";
-import { isRoomId } from "@amphi/shared";
-import type { RoomView } from "@amphi/shared";
+import { isRoomId } from "@amphi/shared/rooms";
+import type { RoomView } from "@amphi/shared/rooms";
 import { getRoom, RoomNotFoundError } from "../api";
-import { RoomLive } from "./RoomLive";
+import { RoomLive } from "./room/RoomLive";
 
 type State =
   | { phase: "loading" }

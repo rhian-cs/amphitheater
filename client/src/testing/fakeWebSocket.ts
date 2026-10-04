@@ -1,14 +1,27 @@
 /**
  * Test double for the global WebSocket: records outbound frames and
  * lets tests drive the connection (open / receive / close) by hand.
- * Only what roomSocket.ts actually touches — no buffering, no readyState.
+ * Mirrors the readyState contract roomSocket.ts checks against.
  */
+
+/** WHATWG WebSocket readyState values, by their spec names. */
+const READY_STATE = {
+  CONNECTING: 0,
+  OPEN: 1,
+  CLOSING: 2,
+  CLOSED: 3,
+} as const;
+
 export class FakeWebSocket {
+  /** Parity with the real constructor's static WebSocket.OPEN. */
+  static readonly OPEN = READY_STATE.OPEN;
+
   /** Every instance created this run, for grabbing the one under test. */
   static readonly instances: FakeWebSocket[] = [];
 
   readonly url: string;
   readonly sent: string[] = [];
+  readyState: number = READY_STATE.CONNECTING;
   isClosed = false;
 
   onopen: (() => void) | null = null;
@@ -28,12 +41,14 @@ export class FakeWebSocket {
     if (this.isClosed) return;
 
     this.isClosed = true;
+    this.readyState = READY_STATE.CLOSED;
     this.onclose?.();
   }
 
   /* Test-side drivers ---------------------------------------------- */
 
   open(): void {
+    this.readyState = READY_STATE.OPEN;
     this.onopen?.();
   }
 

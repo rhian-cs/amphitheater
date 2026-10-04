@@ -1,4 +1,4 @@
-import { isRoomId, ROOM_ID_PATTERN, ROOM_TTL_MS } from "@amphi/shared";
+import { isRoomId, ROOM_ID_PATTERN, ROOM_TTL_MS } from "@amphi/shared/rooms";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { buildApp } from "../src/app.js";
@@ -55,7 +55,7 @@ describe("room registry (unit)", () => {
   });
 });
 
-describe("isRoomId (from @amphi/shared)", () => {
+describe("isRoomId (from @amphi/shared/rooms)", () => {
   it("accepts lowercase 16-hex only", () => {
     expect(isRoomId("0123456789abcdef")).toBe(true);
     expect(isRoomId("ffffffffffffffff")).toBe(true);
@@ -176,7 +176,7 @@ describe("room TTL reaping (2c-3)", () => {
     const created = reg.create();
     if (!created.ok) throw new Error("create failed");
 
-    reg.addPeer(created.room.id, stubSocket());
+    reg.addPeer(created.room.id, stubSocket(), "quiet-falcon");
 
     fakeNow = 1_000_000;
     expect(reg.reap()).toEqual([]);
@@ -189,7 +189,7 @@ describe("room TTL reaping (2c-3)", () => {
     const created = reg.create();
     if (!created.ok) throw new Error("create failed");
 
-    const added = reg.addPeer(created.room.id, stubSocket());
+    const added = reg.addPeer(created.room.id, stubSocket(), "quiet-falcon");
     if (!added.ok) throw new Error("addPeer failed");
 
     fakeNow = 50;
@@ -253,5 +253,40 @@ describe("registry isolation", () => {
 
     await app1.close();
     await app2.close();
+  });
+});
+
+describe("registry renamePeer (unit, 2d)", () => {
+  it("adopts the new name where listPeers can see it", () => {
+    const reg = createRegistry();
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const added = reg.addPeer(created.room.id, stubSocket(), "amber-otter");
+    if (!added.ok) throw new Error("addPeer failed");
+
+    const renamed = reg.renamePeer(
+      created.room.id,
+      added.peer.id,
+      "swift-heron",
+    );
+
+    expect(renamed).toBe(true);
+    expect(reg.listPeers(created.room.id)).toEqual([
+      { id: added.peer.id, displayName: "swift-heron", socket: stubSocket() },
+    ]);
+  });
+
+  it("returns false for unknown peers and rooms", () => {
+    const reg = createRegistry();
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    expect(reg.renamePeer(created.room.id, "0000000000000000", "x")).toBe(
+      false,
+    );
+    expect(reg.renamePeer("ffffffffffffffff", "0000000000000000", "x")).toBe(
+      false,
+    );
   });
 });

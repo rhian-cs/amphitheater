@@ -1,4 +1,4 @@
-import type { RoomView } from "@amphi/shared";
+import type { RoomView } from "@amphi/shared/rooms";
 
 /** The server forgot this room: bad id, expired, or never existed. */
 export class RoomNotFoundError extends Error {

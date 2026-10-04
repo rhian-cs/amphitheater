@@ -29,13 +29,17 @@
     "errorUnreachable": "Could not reach the server.",
     "live": {
       "connecting": "Connecting to the room…",
-      "presence": "In the room: {{count}}",
+      "roster": "In the room",
+      "you": "(you)",
+      "displayName": "Display name",
+      "rename": "Rename",
       "ended": {
         "connectionLost": "Connection lost — reload the page to rejoin.",
-        "protocolMismatch": "This page is older than the server. Reload it to pick up the new version.",
+        "protocolMismatch": "This page and the server are out of sync — reload to pick up the new version.",
         "roomFull": "This room is full.",
         "roomNotFound": "This room is gone.",
-        "invalidMessage": "The room dropped this connection."
+        "invalidMessage": "The room dropped this connection.",
+        "rateLimited": "Too many messages — the room dropped this connection."
       }
     },
     "waiting": {

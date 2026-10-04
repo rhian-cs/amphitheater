@@ -1,115 +1,158 @@
 // @vitest-environment jsdom
-import { act, renderHook } from "@testing-library/react";
-import { PROTOCOL_VERSION } from "@amphi/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, renderHook, type RenderHookResult } from "@testing-library/react";
+import { PROTOCOL_VERSION } from "@amphi/shared/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { forgetDisplayName } from "./displayName";
 import { FAKE_WEBSOCKET, FakeWebSocket } from "./testing/fakeWebSocket";
-import { useRoomSocket } from "./useRoomSocket";
+import { useRoomSocket, type RoomSession } from "./useRoomSocket";
 
 const ROOM_ID = "0123456789abcdef";
 
-afterEach(() => {
-  FakeWebSocket.instances.length = 0;
+beforeEach(() => {
+  forgetDisplayName();
+  localStorage.setItem("amphi.displayName", "amber-otter");
 });
 
-function renderRoomHook(): { current: ReturnType<typeof useRoomSocket> } {
-  const rendered = renderHook(() => useRoomSocket(ROOM_ID, FAKE_WEBSOCKET));
+afterEach(() => {
+  FakeWebSocket.instances.length = 0;
+  forgetDisplayName();
+});
 
-  return rendered.result;
+function renderRoomHook(): RenderHookResult<RoomSession, undefined> {
+  return renderHook(() => useRoomSocket(ROOM_ID, FAKE_WEBSOCKET));
+}
+
+function lastSocket(): FakeWebSocket {
+  const socket = FakeWebSocket.instances.at(-1);
+
+  if (!socket) throw new Error("no socket was created");
+
+  return socket;
+}
+
+/** Drives the fake socket through join and returns the welcome-d state. */
+function join(socket: FakeWebSocket): void {
+  socket.open();
+  socket.receive({
+    type: "welcome",
+    protocolVersion: PROTOCOL_VERSION,
+    you: "aaaa",
+    peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+  });
 }
 
 describe("useRoomSocket", () => {
-  it("walks connecting → joined on welcome, tracking peers", () => {
-    const result = renderRoomHook();
+  it("joins under the stored identity and tracks the roster", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
 
-    expect(result.current).toEqual({ phase: "connecting" });
+    act(() => join(socket));
 
-    const socket = FakeWebSocket.instances.at(-1);
-
-    if (!socket) throw new Error("no socket was created");
-
-    act(() => {
-      socket.open();
-      socket.receive({
-        type: "welcome",
+    expect(socket.sent[0]).toBe(
+      JSON.stringify({
+        type: "join",
         protocolVersion: PROTOCOL_VERSION,
-        you: "aaaa",
-        peers: [{ id: "bbbb" }],
-      });
-    });
-
-    expect(result.current).toEqual({
+        displayName: "amber-otter",
+      }),
+    );
+    expect(result.current.connection).toEqual({
       phase: "joined",
       you: "aaaa",
-      peers: [{ id: "bbbb" }],
+      yourName: "amber-otter",
+      peers: [{ id: "bbbb", displayName: "bold-lynx" }],
     });
 
-    act(() => socket.receive({ type: "peer-joined", peer: { id: "cccc" } }));
+    act(() => socket.receive({ type: "peer-joined", peer: { id: "cccc", displayName: "swift-heron" } }));
 
-    expect(result.current).toEqual({
-      phase: "joined",
-      you: "aaaa",
-      peers: [{ id: "bbbb" }, { id: "cccc" }],
+    expect(result.current.connection).toMatchObject({
+      peers: [
+        { id: "bbbb", displayName: "bold-lynx" },
+        { id: "cccc", displayName: "swift-heron" },
+      ],
     });
 
     act(() => socket.receive({ type: "peer-left", peerId: "bbbb" }));
 
-    expect(result.current).toEqual({
-      phase: "joined",
-      you: "aaaa",
-      peers: [{ id: "cccc" }],
+    expect(result.current.connection).toMatchObject({
+      peers: [{ id: "cccc", displayName: "swift-heron" }],
     });
+  });
+
+  it("applies renames to others and to you", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => join(socket));
+
+    act(() =>
+      socket.receive({ type: "peer-renamed", peerId: "bbbb", displayName: "swift-heron" }),
+    );
+    expect(result.current.connection).toMatchObject({
+      peers: [{ id: "bbbb", displayName: "swift-heron" }],
+    });
+
+    act(() =>
+      socket.receive({ type: "peer-renamed", peerId: "aaaa", displayName: "renamed-self" }),
+    );
+    expect(result.current.connection).toMatchObject({
+      you: "aaaa",
+      yourName: "renamed-self",
+    });
+  });
+
+  it("sends renames over the socket when joined", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => join(socket));
+    act(() => result.current.rename("bold-lynx"));
+
+    expect(socket.sent.at(-1)).toBe(
+      JSON.stringify({ type: "rename", displayName: "bold-lynx" }),
+    );
   });
 
   it("ends with the server's code on error, and a later close does not overwrite it", () => {
-    const result = renderRoomHook();
-    const socket = FakeWebSocket.instances.at(-1);
-
-    if (!socket) throw new Error("no socket was created");
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
 
     act(() => {
-      socket.open();
-      socket.receive({
-        type: "welcome",
-        protocolVersion: PROTOCOL_VERSION,
-        you: "aaaa",
-        peers: [],
-      });
-      socket.receive({ type: "error", code: "room-full" });
+      join(socket);
+      socket.receive({ type: "error", code: "rate-limited" });
       socket.close();
     });
 
-    expect(result.current).toEqual({ phase: "ended", reason: "room-full" });
+    expect(result.current.connection).toEqual({
+      phase: "ended",
+      reason: "rate-limited",
+    });
   });
 
   it("ends with connection-lost when the socket closes without a server error", () => {
-    const result = renderRoomHook();
-    const socket = FakeWebSocket.instances.at(-1);
-
-    if (!socket) throw new Error("no socket was created");
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
 
     act(() => {
       socket.open();
       socket.close(); // e.g. network drop mid-handshake
     });
 
-    expect(result.current).toEqual({
+    expect(result.current.connection).toEqual({
       phase: "ended",
       reason: "connection-lost",
     });
   });
 
   it("hangs up on unmount and ignores late frames afterwards", () => {
-    const rendered = renderHook(() => useRoomSocket(ROOM_ID, FAKE_WEBSOCKET));
-    const socket = FakeWebSocket.instances.at(-1);
-
-    if (!socket) throw new Error("no socket was created");
+    const rendered = renderRoomHook();
+    const socket = lastSocket();
 
     rendered.unmount();
 
     expect(socket.isClosed).toBe(true);
 
-    act(() => socket.receive({ type: "peer-joined", peer: { id: "zzzz" } }));
+    act(() => socket.receive({ type: "peer-joined", peer: { id: "zzzz", displayName: "x" } }));
 
-    expect(rendered.result.current).toEqual({ phase: "connecting" });
+    expect(rendered.result.current.connection).toEqual({ phase: "connecting" });
   });
 });

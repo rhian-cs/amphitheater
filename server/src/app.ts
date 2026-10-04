@@ -2,11 +2,9 @@ import helmet from "@fastify/helmet";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createRequire } from "node:module";
-import {
-  MAX_MESSAGE_BYTES,
-  type HealthResponse,
-  type RoomView,
-} from "@amphi/shared";
+import { type HealthResponse } from "@amphi/shared/health";
+import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
+import { type RoomView } from "@amphi/shared/rooms";
 import { createRegistry, type Room, type RegistryOptions } from "./rooms.js";
 import { registerRoomWebSocket, type WsOptions } from "./roomWs.js";
 
@@ -46,6 +44,7 @@ export async function buildApp(
   registerRoomWebSocket(app, rooms, {
     allowedOrigins: opts.allowedOrigins,
     joinTimeoutMs: opts.joinTimeoutMs,
+    now: opts.now,
   });
 
   app.get("/api/health", async (): Promise<HealthResponse> => {

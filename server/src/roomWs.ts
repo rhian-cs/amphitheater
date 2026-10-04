@@ -2,21 +2,20 @@ import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import {
   parseClientMessage,
   PROTOCOL_VERSION,
+  RATE_LIMIT_MAX_MESSAGES,
+  RATE_LIMIT_WINDOW_MS,
   type RoomErrorCode,
   type ServerMessage,
-} from "@amphi/shared";
+} from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
 import type { RoomRegistry } from "./rooms.js";
 
 /**
- * The ws room core (task 2c). One endpoint, an origin gate, a strict
- * join handshake, membership fan-out — and nothing else: v1 has no
- * client messages after `join`, so anything post-join is a policy
- * violation. (That same strictness makes a per-peer message rate limit
- * unreachable today — every peer tops out at two frames in its life —
- * so the limiter waits for 2d, when real post-join messages exist.)
- * Media signaling arrives in tasks 2d/4 by extending the union in
- * @amphi/shared.
+ * The ws room core (tasks 2c/2d). One endpoint, an origin gate, a strict
+ * join handshake, membership fan-out — and, since 2d gave peers names,
+ * one sustained post-join message (`rename`) behind a sliding-window
+ * rate limit. Media signaling arrives in task 4 by extending the union
+ * in @amphi/shared/protocol.
  */
 
 /** Close code for policy rejections; the error frame before it says why. */
@@ -40,6 +39,8 @@ export type WsOptions = {
   allowedOrigins?: readonly string[];
   /** Join-handshake timeout; tests shrink it. */
   joinTimeoutMs?: number;
+  /** Injectable clock for rate-limit tests. */
+  now?: () => number;
 };
 
 /**
@@ -73,6 +74,7 @@ export function registerRoomWebSocket(
     ...(opts.allowedOrigins ?? []),
   ];
   const joinTimeoutMs = opts.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
+  const now = opts.now ?? Date.now;
 
   app.get(
     "/api/rooms/:id/ws",
@@ -86,6 +88,7 @@ export function registerRoomWebSocket(
         host,
         extraOrigins,
         joinTimeoutMs,
+        now,
         log: app.log,
       });
     },
@@ -97,6 +100,7 @@ type ConnectionGate = {
   host: string | undefined;
   extraOrigins: readonly string[];
   joinTimeoutMs: number;
+  now: () => number;
   log: FastifyBaseLogger;
 };
 
@@ -127,6 +131,11 @@ function handleConnection(
 
   let session: Session | null = null;
 
+  // Sliding-window rate limiter, scoped to this connection (it dies with
+  // the socket — nothing to clean up). Reachable since 2d: `rename` is the
+  // first message a peer can send more than once.
+  const sendTimes: number[] = [];
+
   // Squatting guard: no join within the window, no socket.
   const joinTimer = setTimeout(() => {
     gate.log.info({ roomId }, "ws closed: join timeout");
@@ -143,7 +152,7 @@ function handleConnection(
       return;
     }
 
-    rejectConnection(socket, "invalid-message");
+    handleMessage(socket, rooms, roomId, session, sendTimes, data, gate);
   });
 
   socket.on("close", () => {
@@ -165,7 +174,7 @@ function completeJoinHandshake(
 ): Session | null {
   const message = parseClientMessage(data.toString());
 
-  if (!message) {
+  if (!message || message.type !== "join") {
     rejectConnection(socket, "invalid-message");
     return null;
   }
@@ -175,7 +184,7 @@ function completeJoinHandshake(
     return null;
   }
 
-  const joined = rooms.addPeer(roomId, socket);
+  const joined = rooms.addPeer(roomId, socket, message.displayName);
 
   if (!joined.ok) {
     rejectConnection(socket, "room-full");
@@ -189,20 +198,85 @@ function completeJoinHandshake(
     peers: rooms
       .listPeers(roomId)
       .filter((peer) => peer.id !== joined.peer.id)
-      .map((peer) => ({ id: peer.id })),
+      .map((peer) => ({ id: peer.id, displayName: peer.displayName })),
   });
 
   broadcastToOthers(rooms, roomId, joined.peer.id, {
     type: "peer-joined",
-    peer: { id: joined.peer.id },
+    peer: { id: joined.peer.id, displayName: joined.peer.displayName },
   });
 
   log.info(
-    { roomId, peerId: joined.peer.id, peerCount: joined.peerCount },
+    {
+      roomId,
+      peerId: joined.peer.id,
+      displayName: joined.peer.displayName,
+      peerCount: joined.peerCount,
+    },
     "peer joined",
   );
 
   return { peerId: joined.peer.id };
+}
+
+/** One post-join inbound frame: rate-checked, then applied or rejected. */
+function handleMessage(
+  socket: WebSocket,
+  rooms: RoomRegistry,
+  roomId: string,
+  session: Session,
+  sendTimes: number[],
+  data: Buffer,
+  gate: ConnectionGate,
+): void {
+  const message = parseClientMessage(data.toString());
+
+  // Garbage self-terminates on the first frame; the limiter exists for
+  // floods of *valid* messages.
+  if (!message || message.type !== "rename") {
+    rejectConnection(socket, "invalid-message");
+
+    return;
+  }
+
+  const time = gate.now();
+
+  while (sendTimes.length > 0) {
+    const oldest = sendTimes[0];
+
+    if (oldest === undefined || time - oldest < RATE_LIMIT_WINDOW_MS) {
+      break;
+    }
+
+    sendTimes.shift();
+  }
+
+  if (sendTimes.length >= RATE_LIMIT_MAX_MESSAGES) {
+    gate.log.info(
+      { roomId, peerId: session.peerId },
+      "ws closed: rate limited",
+    );
+    rejectConnection(socket, "rate-limited");
+
+    return;
+  }
+
+  sendTimes.push(time);
+
+  rooms.renamePeer(roomId, session.peerId, message.displayName);
+
+  // Echoed to the renamer too: the server is the source of truth, so the
+  // UI updates on confirmation rather than optimistic local state.
+  broadcastToAll(rooms, roomId, {
+    type: "peer-renamed",
+    peerId: session.peerId,
+    displayName: message.displayName,
+  });
+
+  gate.log.info(
+    { roomId, peerId: session.peerId, displayName: message.displayName },
+    "peer renamed",
+  );
 }
 
 function removePeerAndAnnounce(
@@ -241,6 +315,16 @@ function broadcastToOthers(
   for (const peer of rooms.listPeers(roomId)) {
     if (peer.id === exceptPeerId) continue;
 
+    peer.socket.send(JSON.stringify(message));
+  }
+}
+
+function broadcastToAll(
+  rooms: RoomRegistry,
+  roomId: string,
+  message: ServerMessage,
+): void {
+  for (const peer of rooms.listPeers(roomId)) {
     peer.socket.send(JSON.stringify(message));
   }
 }

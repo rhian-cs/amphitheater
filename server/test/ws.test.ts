@@ -3,8 +3,10 @@ import {
   type ErrorMessage,
   type PeerJoinedMessage,
   type PeerLeftMessage,
+  type PeerRenamedMessage,
+  type ServerMessage,
   type WelcomeMessage,
-} from "@amphi/shared";
+} from "@amphi/shared/protocol";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
@@ -80,18 +82,25 @@ function closed(socket: WebSocket): Promise<void> {
   });
 }
 
-async function joinRoom(roomId: string): Promise<{ socket: WebSocket; welcome: WelcomeMessage }> {
+async function joinRoom(
+  roomId: string,
+  displayName = "quiet-falcon",
+): Promise<{ socket: WebSocket; welcome: WelcomeMessage }> {
   const socket = connect(roomId);
 
   await opened(socket);
   socket.send(
-    JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+    JSON.stringify({
+      type: "join",
+      protocolVersion: PROTOCOL_VERSION,
+      displayName,
+    }),
   );
 
   return { socket, welcome: await nextMessage<WelcomeMessage>(socket) };
 }
 
-type ServerFrame = WelcomeMessage | PeerJoinedMessage | PeerLeftMessage | ErrorMessage;
+type ServerFrame = ServerMessage;
 
 afterEach(async () => {
   await Promise.allSettled(clients.splice(0).map(closed));
@@ -113,15 +122,18 @@ describe("ws room core (2c-1)", () => {
   it("tells newcomers who is here and tells everyone who arrives", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
-    const first = await joinRoom(roomId);
-    const second = await joinRoom(roomId);
+    const first = await joinRoom(roomId, "amber-otter");
+    const second = await joinRoom(roomId, "bold-lynx");
 
-    expect(second.welcome.peers).toEqual([{ id: first.welcome.you }]);
+    expect(second.welcome.peers).toEqual([
+      { id: first.welcome.you, displayName: "amber-otter" },
+    ]);
 
     const announced = await nextMessage<PeerJoinedMessage>(first.socket);
 
     expect(announced.type).toBe("peer-joined");
     expect(announced.peer.id).toBe(second.welcome.you);
+    expect(announced.peer.displayName).toBe("bold-lynx");
   });
 
   it("announces a peer leaving when its socket closes", async () => {
@@ -164,7 +176,11 @@ describe("ws room core (2c-1)", () => {
 
     await opened(socket);
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION + 1 }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION + 1,
+        displayName: "quiet-falcon",
+      }),
     );
 
     const error = await nextMessage<ErrorMessage>(socket);
@@ -177,7 +193,18 @@ describe("ws room core (2c-1)", () => {
     const app = await startServer();
     const roomId = await createRoom(app);
 
-    for (const garbage of ["hello there", '{"type":"nope"}', '{"type":"join"}']) {
+    const badJoins = [
+      "hello there",
+      '{"type":"nope"}',
+      '{"type":"join"}',
+      '{"type":"join","protocolVersion":2}',
+      '{"type":"join","protocolVersion":2,"displayName":""}',
+      `{"type":"join","protocolVersion":2,"displayName":"${"a".repeat(33)}"}`,
+      '{"type":"join","protocolVersion":2,"displayName":" padded "}',
+      '{"type":"join","protocolVersion":2,"displayName":"bad\\u0000name"}',
+    ];
+
+    for (const garbage of badJoins) {
       const socket = connect(roomId);
       const closeCode = nextClose(socket);
 
@@ -191,14 +218,18 @@ describe("ws room core (2c-1)", () => {
     }
   });
 
-  it("rejects any frame after join in v1", async () => {
+  it("rejects a post-join join (only rename may follow join)", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
     const { socket } = await joinRoom(roomId);
     const closeCode = nextClose(socket);
 
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
     );
 
     const error = await nextMessage<ErrorMessage>(socket);
@@ -219,7 +250,11 @@ describe("ws room core (2c-1)", () => {
 
     await opened(socket);
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
     );
 
     const error = await nextMessage<ErrorMessage>(socket);
@@ -292,7 +327,11 @@ describe("ws room core (2c-1)", () => {
 
     await opened(socket);
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
     );
 
     const welcome = await nextMessage<WelcomeMessage>(socket);
@@ -308,7 +347,11 @@ describe("ws room core (2c-1)", () => {
 
     await opened(socket);
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
     );
 
     const welcome = await nextMessage<WelcomeMessage>(socket);
@@ -334,5 +377,95 @@ describe("ws room core (2c-1)", () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+});
+
+describe("identity: display names + rename (2d)", () => {
+  it("echoes a rename to its author and announces it to everyone else", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const second = await joinRoom(roomId, "bold-lynx");
+
+    // Drain the peer-joined that second's join queued on first's socket.
+    await nextMessage<PeerJoinedMessage>(first.socket);
+
+    first.socket.send(
+      JSON.stringify({ type: "rename", displayName: "swift-heron" }),
+    );
+
+    const selfEcho = await nextMessage<PeerRenamedMessage>(first.socket);
+    const told = await nextMessage<PeerRenamedMessage>(second.socket);
+
+    expect(selfEcho).toEqual({
+      type: "peer-renamed",
+      peerId: first.welcome.you,
+      displayName: "swift-heron",
+    });
+    expect(told).toEqual(selfEcho);
+  });
+
+  it("shows later joiners the renamed peer", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+
+    first.socket.send(
+      JSON.stringify({ type: "rename", displayName: "swift-heron" }),
+    );
+    await nextMessage<PeerRenamedMessage>(first.socket); // drain the echo
+
+    const latecomer = await joinRoom(roomId);
+
+    expect(latecomer.welcome.peers).toEqual([
+      { id: first.welcome.you, displayName: "swift-heron" },
+    ]);
+  });
+
+  it("rejects a rename with an invalid name", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+    const closeCode = nextClose(socket);
+
+    socket.send(JSON.stringify({ type: "rename", displayName: "" }));
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-message" });
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("rate-limits a flood of valid renames", async () => {
+    // Frozen clock: the 10 s window never slides, so the count alone
+    // decides — deterministic without fake timers.
+    const app = await startServer({ now: () => 1_000 });
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+    const closeCode = nextClose(socket);
+
+    for (let i = 0; i < 20; i++) {
+      socket.send(
+        JSON.stringify({ type: "rename", displayName: `bold-lynx-${i}` }),
+      );
+    }
+
+    socket.send(JSON.stringify({ type: "rename", displayName: "one-too-many" }));
+
+    // The whole burst can land in one event-loop turn (2c lesson): a
+    // standing collector, not once-per-await, or frames get dropped.
+    const frames: ServerFrame[] = [];
+    socket.on("message", (data: Buffer) => {
+      frames.push(JSON.parse(data.toString()));
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(frames.filter((f) => f.type === "peer-renamed")).toHaveLength(20);
+    expect(frames.at(-1)).toEqual({
+      type: "error",
+      code: "rate-limited",
+    });
+    expect(await closeCode).toBe(1008);
   });
 });

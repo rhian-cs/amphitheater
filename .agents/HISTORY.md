@@ -304,3 +304,50 @@ disable with why-comment). Verified end-to-end against the running dev
 stack: REST mint → Vite ws proxy → origin gate → two joins →
 welcome/peer-joined/peer-left round trip. Next: 2d identity (names
 with join, PeerView grows, rename).
+
+## 2026-10-04 · Task 2d shipped: guest identity
+
+Anonymous adjective-noun names (old-app carryover — word lists moved
+verbatim into shared, `quiet-falcon` style, hyphenated lowercase).
+**`PROTOCOL_VERSION` bumped 1 → 2**: join now carries `displayName`,
+`PeerView` grew `displayName`, and `rename`/`peer-renamed` joined the
+unions — breaking enough to justify the bump, and the mismatch
+machinery from 2c paid for itself immediately (old tabs get the clean
+"out of sync — reload" error; copy made direction-neutral). Name rule:
+`isValidDisplayName` — 1–32 chars, trimmed, no control chars — shared
+by both parsers, so a name is valid everywhere or rejected at the
+border; the server stores exactly what parsed (no silent rewriting).
+Client identity: `ensureDisplayName()` — localStorage-backed
+(`amphi.displayName`), regenerates over stored garbage rather than
+trusting it. Rename UX: server **echoes `peer-renamed` to the renamer**
+(single source of truth — the UI updates on confirmation, never
+optimistically); the hook applies self-renames to `yourName`, everyone
+else's to the roster. Roster renders names with a `(you)` marker;
+rename form validates with the shared rule and trims on submit.
+**The deferred rate limit landed**: per-connection sliding window
+(20 msgs / 10 s, constants in shared; `rate-limited` joined
+`RoomErrorCode`) — a closure array per socket, so it dies with the
+connection; injectable `now` in `WsOptions` (threaded via `AppOptions`,
+already carrying the registry's `now`) makes the flood test
+deterministic with a frozen clock. Garbage still self-terminates on
+its first frame — the limiter only counts valid post-join traffic.
+Two lessons re-learned the hard way: (1) `@amphi/shared` resolves to
+`dist/` — **rebuild shared before running server tests** after protocol
+changes (stale-dist symptoms: parsers accept old shapes, version
+checks misfire); (2) the 2c same-tick burst bites test harnesses too —
+a 21-frame rename flood arrives in one event-loop turn, and
+`once`-per-await drains drop everything after the first frame; collect
+with a standing listener. Verified end-to-end against the running dev
+stack: named joins, rename echo + fan-out. Next: 2e (`@fastify/static`
++ SPA fallback + Playwright web e2e).
+
+**Review feedback folded in (same change):** `shared/src` split by
+concern into `rooms.ts` / `names.ts` / `protocol.ts` / `health.ts`,
+exposed as **subpath exports** (`@amphi/shared/rooms`, …/names,
+…/protocol, …/health) — no barrel file, each consumer imports the
+module it needs; the RoomLive monolith split into `pages/room/`
+(`RoomLive` wiring, `RoomStatus` phase dispatcher, `Roster`,
+`RenameForm`, test moved to match); FakeWebSocket's readyState magic
+numbers replaced with a spec-named `READY_STATE` const (WHATWG values,
+CONNECTING/OPEN/CLOSING/CLOSED) plus a static OPEN for constructor
+parity.

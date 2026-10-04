@@ -5,19 +5,23 @@ import {
   type PeerView,
   type RoomErrorCode,
   type WelcomeMessage,
-} from "@amphi/shared";
+} from "@amphi/shared/protocol";
 
 /** Events the room UI reacts to; the socket layer translates frames into these. */
 export type RoomSocketHandlers = {
-  onJoined: (welcome: WelcomeMessage) => void;
+  onJoined: (welcome: WelcomeMessage, displayName: string) => void;
   onPeerJoined: (peer: PeerView) => void;
   onPeerLeft: (peerId: PeerId) => void;
+  onPeerRenamed: (peerId: PeerId, displayName: string) => void;
   onRejected: (code: RoomErrorCode) => void;
   onClosed: () => void;
 };
 
-/** Everything the UI ever needs to do with the socket: hang up. */
-export type RoomSocket = { close: () => void };
+/** Everything the UI ever needs to do with the socket: rename, hang up. */
+export type RoomSocket = {
+  rename: (displayName: string) => void;
+  close: () => void;
+};
 
 /** ws/wss mirrors the page's own origin (dev: Vite proxies ws too). */
 function roomSocketUrl(roomId: string): string {
@@ -27,12 +31,13 @@ function roomSocketUrl(roomId: string): string {
 }
 
 /**
- * Opens a room socket and walks the join handshake. The SocketCtor
- * parameter exists so tests can drive the state machine with a double —
- * production always gets the global WebSocket.
+ * Opens a room socket and walks the join handshake under the peer's
+ * identity. The SocketCtor parameter exists so tests can drive the state
+ * machine with a double — production always gets the global WebSocket.
  */
 export function connectToRoom(
   roomId: string,
+  displayName: string,
   handlers: RoomSocketHandlers,
   SocketCtor: typeof WebSocket = WebSocket,
 ): RoomSocket {
@@ -40,7 +45,11 @@ export function connectToRoom(
 
   socket.onopen = () => {
     socket.send(
-      JSON.stringify({ type: "join", protocolVersion: PROTOCOL_VERSION }),
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName,
+      }),
     );
   };
 
@@ -53,13 +62,16 @@ export function connectToRoom(
 
     switch (message.type) {
       case "welcome":
-        handlers.onJoined(message);
+        handlers.onJoined(message, displayName);
         return;
       case "peer-joined":
         handlers.onPeerJoined(message.peer);
         return;
       case "peer-left":
         handlers.onPeerLeft(message.peerId);
+        return;
+      case "peer-renamed":
+        handlers.onPeerRenamed(message.peerId, message.displayName);
         return;
       case "error":
         handlers.onRejected(message.code);
@@ -69,5 +81,15 @@ export function connectToRoom(
 
   socket.onclose = () => handlers.onClosed();
 
-  return { close: () => socket.close() };
+  return {
+    // Mid-handshake or after a hang-up, renames have nowhere to go; the
+    // UI's rename affordance only exists while joined, so this is belt
+    // and braces.
+    rename: (newName: string) => {
+      if (socket.readyState !== SocketCtor.OPEN) return;
+
+      socket.send(JSON.stringify({ type: "rename", displayName: newName }));
+    },
+    close: () => socket.close(),
+  };
 }
