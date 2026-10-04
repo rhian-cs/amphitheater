@@ -1,0 +1,201 @@
+# HISTORY.md — append-only decision & change log
+
+Every dated decision and shipped-slice note lives here, oldest first.
+This file grows without bound by design; **do not read it wholesale into
+a session**. Consult it on demand: grep for a keyword, task number, or
+date (`grep -n "Task 2b" .agents/HISTORY.md`) and read only the matching
+section. When a decision is made or a slice ships, append one entry here
+in the same change — and if it changes *current reality*, also update
+`.agents/CONTEXT.md`, which describes only the present.
+
+---
+
+## 2026-10-02 · Name: Amphitheater
+
+Name: **Amphitheater**.
+
+## 2026-10-02 · Clean-room rewrite in a fresh repo
+
+Clean-room rewrite in a fresh repo (this one); prototype stays as
+reference + behavior oracle (~146 tests).
+
+## 2026-10-02 · Client: React 19 + Vite SPA
+
+Client: React 19 + Vite SPA (no Next/meta-framework); scaffolded.
+
+## 2026-10-02 · Signaling: plain `ws`, JSON messages
+
+Signaling: plain `ws`, JSON messages — no Socket.IO (re-examined twice,
+held).
+
+## 2026-10-02 · Desktop stays Electron
+
+Desktop stays Electron (Jellyfin model: shell loads the same client; no
+default instance).
+
+## 2026-10-02 · Server stack: Fastify + helmet + rate-limit + TypeBox
+
+Server stack: Fastify + helmet + rate-limit + TypeBox; libraries for
+security/plumbing, hand-written only product logic.
+
+## 2026-10-02 · Auth: Better Auth · Storage: Drizzle on node:sqlite
+
+Auth: Better Auth (username plugin, synthetic emails, closed
+registration) — never hand-roll. Storage: Drizzle ORM on `node:sqlite`.
+
+## 2026-10-02 · SFU: mediasoup v3
+
+SFU: mediasoup v3 (centralized only).
+
+## 2026-10-02 · Testing: vitest + Playwright
+
+Testing: vitest + Playwright (four tiers; standard tools, semantic
+selectors).
+
+## 2026-10-02 · Admin: first-user-is-admin
+
+Admin: first-user-is-admin + admin-created accounts with one-time
+password hand-off (prototype's `/scs-admin` pattern, no env admin).
+
+## 2026-10-02 · Attribution design §4.11 · Relay UNLICENSED · license deferred
+
+Attribution design §4.11 (three layers); Relay upstream found UNLICENSED;
+repo license deferred.
+
+## 2026-10-03 · pnpm workspaces
+
+**pnpm workspaces** (`client`/`server`/`shared`, `desktop` later) —
+supersedes "plain shared/ dir"; tooling deduped to root; `@amphi/shared`
+as `workspace:*`.
+
+## 2026-10-03 · Styling: Tailwind v4
+
+Styling: TailwindCSS v4 (`@tailwindcss/vite`) — functional classes now,
+visual polish is a later dedicated pass.
+
+## 2026-10-03 · p2p mesh cut from v1
+
+**p2p mesh cut from v1** (biggest scope closure); centralized SFU only.
+
+## 2026-10-03 · Room ids: prefix-less 16-hex
+
+Room ids: prefix-less 16-hex (64 random bits); future modes get their
+own prefixes.
+
+## 2026-10-03 · Windows v1 scope
+
+Windows v1 = shell + native Chromium capture (`getDisplayMedia`
+system/tab audio); **no relay-audio on Windows in v1**; export = portable
+`.exe`. Linux export = AppImage.
+
+## 2026-10-03 · Build plan frozen
+
+Build plan frozen in `.scratch/TASKS.md` (review-sized slices).
+
+## 2026-10-03 · Per-app audio picker naming
+
+Per-app audio picker naming: stream names are app self-reports
+(Discord's voice = "WebRTC…" — Chromium's WebRTC module names it);
+resolve real app names via the addon's PID (`/proc/<pid>/comm`) and
+group per-process — in our wrapper layer, vendored addon untouched.
+
+## 2026-10-03 · Task 1 shipped: pnpm workspace + Fastify skeleton
+
+Task 1 shipped: pnpm workspace (`client`/`server`/`shared`), tooling
+deduped to root, `@amphi/shared` = `workspace:*`; server skeleton =
+Fastify + helmet + pino + `GET /api/health` → `{ok, name, version,
+uptimeSec}` + first `app.inject()` tests. Notables: pnpm 12's allowlist
+field is `allowBuilds` (not `onlyBuiltDependencies`); server binds
+`127.0.0.1` by default; client keeps its scaffold tsconfigs (bundler
+mode) while server/shared extend `tsconfig.base.json`.
+
+## 2026-10-03 · Task 2a shipped: room minting + slim view
+
+Task 2a shipped: room ids minted server-side (prefix-less 16-hex,
+`randomBytes(8)`, collision-checked); registry is per-app-instance
+(`buildApp` opts → test isolation; env knobs later with 2c policy);
+`POST /api/rooms` open until 3d (permissions), returns 201 + `location:
+/r/<id>` + `RoomView`; caps carried from prototype (50 rooms / 20 peers /
+1 h TTL — reaping starts 2c); TypeBox deferred until the first
+body-bearing endpoint. Fastify lesson: **never `await reply.header()`** —
+FastifyReply is a thenable that resolves on send; awaiting it deadlocks
+the handler.
+
+## 2026-10-03 · 2a review folded in
+
+Review feedback (2a) folded in: `ROOM_TTL_MS = 60 * 60 * 1000` (tests
+compare against the imported constant); vertical-spacing style rule
+added to AGENTS.md (rule 10 — blank lines between guards/work/return);
+relative imports keep explicit `.js` extensions — required by Node ESM +
+`moduleResolution: nodenext` (the specifier names the *emitted* file;
+`rewriteRelativeImportExtensions` exists but the `.js` convention is the
+boring ecosystem standard).
+
+## 2026-10-03 · Task 2b shipped: room page + landing
+
+Task 2b shipped: react-router v7 (routes + deep links for `/` and
+`/r/:id` — the standard tool, one dep); Tailwind v4 via
+`@tailwindcss/vite` (no config file, `@import 'tailwindcss'`); client
+depends on `@amphi/shared` (first cross-package import in the browser —
+bundler resolves its built dist); Vite dev proxy `/api` → server, target
+overridable via `AMPHI_DEV_SERVER`; client tests = vitest on the api
+layer only (logic, no DOM — RTL/jsdom wait for real UI in 2d); scaffold
+cruft removed (App.css, react.svg/hero.png/vite.svg). Ops lessons: Vite
+binds localhost as `[::1]` only; smoke-test process hygiene — background
+a `setsid`ed binary directly (never `cd && setsid … &`) and never let
+one bad `kill` arg abort the rest.
+
+## 2026-10-03 · 2b review folded in
+
+2b review folded in: each `RoomPage` phase is its own component
+(`LoadingRoom`/`MissingRoom`/`FailedRoom`/`WaitingRoom` — parent is a
+dumb dispatcher); AGENTS.md rule 10 gained three generalized style rules
+(extract-per-case to keep functions flat; booleans are
+`isX`-`hasX`-`canX` predicates; constant tokens are SCREAMING_SNAKE_CASE,
+runtime references stay camelCase); placeholder copy corrected — no
+host/guest roles exist, any peer may share. Deps question settled:
+**keep `fetch`, no axios, no TanStack Query for v1** — platform-standard
+fetch covers our ~2 endpoints (no interceptors, no retry-critical REST);
+TanStack Query's server-cache problem mostly doesn't exist here because
+live state is ws-driven, not polled REST — revisit if Task 3's admin UI
+grows real list/refetch patterns.
+
+## 2026-10-03 · 2b follow-up: i18n (i18next, typed keys)
+
+2b follow-up: **i18n via i18next + react-i18next** (user-requested ahead
+of 2c — copy was about to multiply). All UI copy lives in
+`client/src/i18n/en.json` with typed keys (`CustomTypeOptions`
+augmentation — a bad key fails typecheck, not runtime); error states
+carry codes (`'full'`/`'unreachable'`), components translate at render;
+AGENTS rule 10 now forbids hardcoded user-facing copy. EN-only for now;
+a second language is one JSON file + one resources entry. Follow-up
+verification: cold-cache `pnpm typecheck` green and typo-probe
+round-trip confirms the key guard fires (TS2345); AGENTS rule 2 now says
+run typecheck after type-moving changes (not cosmetic ones) and always
+before review.
+
+## 2026-10-03 · Editor incidents: TS-5.9/i18next skew, then lost `jsx`
+
+Editor showed i18n key errors the CLI didn't. Root cause found by
+reproduction: **i18next 26's redesigned `t` types are
+TS-version-sensitive** — TS 6.0.2 strips the default-ns prefix
+correctly, TS 5.9 leaves `translation:`-prefixed unions so every `t()`
+call fails TS2345. The editor's language server was using bundled TS
+5.9. Fix: `typescript@~6.0.2` added as a root devDependency
+(workspace-wide single copy, editors starting at the repo root resolve
+it); no i18next downgrade — we're on latest (26.4.2/17.0.15) with
+nothing newer to take. Follow-up editor issue (`Cannot find name 'h1'` in
+App.tsx): tsserver checking a .tsx outside its `tsconfig.app.json`
+project loses `jsx`; added a root solution `tsconfig.json` referencing
+all three packages so project association is unambiguous from any root.
+No script invokes it (`pnpm typecheck`/`build` stay per-package), `tsc
+-b` unaffected, verified all green after.
+
+## 2026-10-03 · Docs reorganized: `.agents/`, CONTEXT/HISTORY split
+
+CONTEXT.md moved to `.agents/CONTEXT.md`; the ever-growing dated
+decisions table moved out into this file (`.agents/HISTORY.md`, dated
+sections instead of a table for partial reads). Discipline: CONTEXT
+describes only the present and is read every session; HISTORY is
+append-only, consulted on demand (grep + read the matching section),
+never loaded wholesale. AGENTS.md rule 1 updated accordingly.

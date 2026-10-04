@@ -5,13 +5,19 @@ anything.
 
 ## 1. CONTEXT.md is the source of truth
 
-**Read [CONTEXT.md](CONTEXT.md) first**, every session, before writing
-code. If code and CONTEXT.md disagree, stop and ask which one is wrong.
-When a decision is made or a slice ships, update CONTEXT.md in the same
-change (including the Decisions table at the bottom). Design rationale
-lives in the predecessor project's notes (outside this repo); the
-slice-by-slice build plan lives in `.scratch/TASKS.md` (uncommitted —
-if missing, ask the maintainer).
+**Read [`.agents/CONTEXT.md`](.agents/CONTEXT.md) first**, every session,
+before writing code. If code and CONTEXT.md disagree, stop and ask
+which one is wrong. When a decision is made or a slice ships, append a
+dated entry to [`.agents/HISTORY.md`](.agents/HISTORY.md) in the same
+change — and update CONTEXT.md whenever it changes current reality.
+Design rationale lives in the predecessor project's notes (outside this
+repo); the slice-by-slice build plan lives in `.scratch/TASKS.md`
+(uncommitted — if missing, ask the maintainer).
+
+**HISTORY.md is consult-on-demand, not session reading.** It grows
+forever, so never load it wholesale: grep it for a keyword, task number,
+or date and read only the matching section
+(`grep -n "Task 2b" .agents/HISTORY.md`).
 
 ## 2. Review-sized slices — the working agreement
 
