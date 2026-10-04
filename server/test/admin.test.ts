@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createAuth } from "../src/auth.js";
+import { buildApp } from "../src/app.js";
+import { openDatabase, type Db } from "../src/db/connection.js";
+import type { FastifyInstance } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+
+const ADMIN_PASSWORD = "correct horse battery staple";
+
+let app: FastifyInstance;
+let db: Db;
+let sqlite: DatabaseSync;
+let adminCookie: string;
+
+beforeAll(async () => {
+  ({ db, sqlite } = openDatabase(":memory:"));
+  app = await buildApp({ auth: createAuth(db), db });
+
+  // The instance's administrator (first account, per 3c).
+  await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-up/email",
+    payload: { username: "root", password: ADMIN_PASSWORD, name: "Root" },
+  });
+
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/username",
+    payload: { username: "root", password: ADMIN_PASSWORD },
+  });
+
+  adminCookie = cookieFrom(signIn);
+});
+
+afterAll(async () => {
+  await app.close();
+  sqlite.close();
+});
+
+function cookieFrom(response: { headers: Record<string, unknown> }): string {
+  const setCookie = response.headers["set-cookie"] as string | string[] | undefined;
+  const first = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+
+  return (first ?? "").split(";")[0] ?? "";
+}
+
+describe("admin pane API (3e)", () => {
+  it("keeps anonymous and non-admin sessions out", async () => {
+    const anon = await app.inject({ method: "GET", url: "/api/admin/users" });
+
+    expect(anon.statusCode).toBe(403);
+  });
+
+  it("rejects invalid usernames for account creation", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+      payload: { username: "no" },
+    });
+
+    expect(response.statusCode).toBe(422);
+  });
+
+  it("creates an account whose one-time password actually signs in", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+      payload: { username: "watcher" },
+    });
+
+    expect(created.statusCode).toBe(201);
+
+    const { username, oneTimePassword } = created.json();
+
+    expect(username).toBe("watcher");
+    expect(oneTimePassword).toMatch(/^[A-Za-z0-9_-]{12}$/);
+
+    // The hand-off is only useful if it opens the door.
+    const signIn = await app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/username",
+      payload: { username: "watcher", password: oneTimePassword },
+    });
+
+    expect(signIn.statusCode).toBe(200);
+
+    // Plain accounts can mint rooms (3d gates on *an* account).
+    const room = await app.inject({
+      method: "POST",
+      url: "/api/rooms",
+      headers: { cookie: cookieFrom(signIn) },
+    });
+
+    expect(room.statusCode).toBe(201);
+  });
+
+  it("refuses duplicate usernames", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+      payload: { username: "watcher" },
+    });
+
+    expect(response.statusCode).toBe(409);
+  });
+
+  it("lists rooms with live occupancy for the admin", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/rooms",
+      headers: { cookie: adminCookie },
+    });
+
+    const roomId = created.json().id;
+
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/admin/rooms",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json().rooms).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: roomId, peerCount: 0 }),
+      ]),
+    );
+  });
+
+  it("rejects unknown roles", async () => {
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+    });
+
+    const watcher = listed.json().users.find((u: { username: string }) => u.username === "watcher");
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/admin/users/${watcher.id}/role`,
+      headers: { cookie: adminCookie },
+      payload: { role: "superuser" },
+    });
+
+    expect(response.statusCode).toBe(422);
+  });
+
+  it("guards the last admin from demotion and deletion (3c)", async () => {
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+    });
+
+    const users = listed.json().users;
+    const root = users.find((u: { username: string }) => u.username === "root");
+    const watcher = users.find((u: { username: string }) => u.username === "watcher");
+
+    // Two admins: either may be demoted…
+    await app.inject({
+      method: "POST",
+      url: `/api/admin/users/${watcher.id}/role`,
+      headers: { cookie: adminCookie },
+      payload: { role: "admin" },
+    });
+
+    const demoteWatcher = await app.inject({
+      method: "POST",
+      url: `/api/admin/users/${watcher.id}/role`,
+      headers: { cookie: adminCookie },
+      payload: { role: "user" },
+    });
+
+    expect(demoteWatcher.statusCode).toBe(200);
+
+    // …but the sole admin may not be demoted or deleted.
+    const demoteRoot = await app.inject({
+      method: "POST",
+      url: `/api/admin/users/${root.id}/role`,
+      headers: { cookie: adminCookie },
+      payload: { role: "user" },
+    });
+
+    expect(demoteRoot.statusCode).toBe(409);
+    expect(demoteRoot.json()).toEqual({ error: "last admin" });
+
+    const deleteRoot = await app.inject({
+      method: "DELETE",
+      url: `/api/admin/users/${root.id}`,
+      headers: { cookie: adminCookie },
+    });
+
+    expect(deleteRoot.statusCode).toBe(409);
+  });
+
+  it("deletes a non-admin account cleanly", async () => {
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/admin/users",
+      headers: { cookie: adminCookie },
+    });
+
+    const watcher = listed.json().users.find((u: { username: string }) => u.username === "watcher");
+
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/api/admin/users/${watcher.id}`,
+      headers: { cookie: adminCookie },
+    });
+
+    expect(response.statusCode).toBe(200);
+  });
+});

@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "default": "./dist/admin.js"
+    },
     "./health": {
       "types": "./dist/health.d.ts",
       "default": "./dist/health.js"

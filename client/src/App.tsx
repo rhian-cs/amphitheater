@@ -1,6 +1,8 @@
 import { Link, Route, Routes } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Landing } from "./pages/Landing";
+import { AdminPage } from "./pages/admin/AdminPage";
+import { LoginPage } from "./pages/login/LoginPage";
 import { RoomPage } from "./pages/RoomPage";
 
 export default function App() {
@@ -10,6 +12,8 @@ export default function App() {
     <div className="flex min-h-dvh flex-col items-center px-6 pt-24">
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/admin" element={<AdminPage />} />
         <Route path="/r/:id" element={<RoomPage />} />
         <Route
           path="*"

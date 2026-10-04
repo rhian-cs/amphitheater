@@ -143,6 +143,18 @@ export function createRegistry(opts: RegistryOptions = {}) {
       return true;
     },
 
+    /** Snapshot for the admin pane (3e): creation, TTL, live occupancy. */
+    listRooms(): { id: string; createdAt: number; expiresAt: number; peerCount: number }[] {
+      return [...rooms.values()]
+        .map(({ id, createdAt, expiresAt, peers }) => ({
+          id,
+          createdAt,
+          expiresAt,
+          peerCount: peers.size,
+        }))
+        .sort((a, b) => b.createdAt - a.createdAt);
+    },
+
     /** True iff the peer was in the room (idempotent for double-close races). */
     removePeer(roomId: string, peerId: PeerId): boolean {
       const room = rooms.get(roomId);

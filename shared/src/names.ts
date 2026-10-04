@@ -1,7 +1,20 @@
-/** Guest display names: the shared validity rule and the name minter. */
+/** Guest display names + account emails: shared rules and minters. */
 
 /** Longest name a peer may wear. Rosters must stay scannable. */
 export const MAX_DISPLAY_NAME_LENGTH = 32;
+
+/**
+ * The app has no mail domain: usernames are the only login handle, and
+ * Better Auth's email column is NOT NULL, so it gets a synthetic value.
+ * Lowercasing matches the username plugin's normalization, keeping
+ * emails 1:1 with handles. Server and client build these identically.
+ */
+export const SYNTHETIC_EMAIL_DOMAIN = "users.amphi.internal";
+
+/** The synthetic email for a username: `<handle>@users.amphi.internal`. */
+export function syntheticEmail(username: string): string {
+  return `${username.toLowerCase()}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
 
 /**
  * True iff `name` may cross the wire: 1–32 chars, trimmed, no control

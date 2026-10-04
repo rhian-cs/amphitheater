@@ -1,46 +1,46 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * Guest flow e2e against the served build. Two browser contexts get
- * two separate localStorage stores — i.e. two independently minted
- * identities, exactly like two real people.
+ * The sharing loop across the served build: an account mints the room
+ * (3d), an anonymous guest deep-links in (SPA fallback + open join),
+ * presence and rename fan out, and a parting shrinks the roster.
  */
+test("an account creates, a guest joins, they see each other", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
-test("two guests meet, rename, and part", async ({ browser }) => {
-  const sharer = await browser.newContext();
-  const pageA = await sharer.newPage();
+  const roomUrl = page.url();
 
-  await pageA.goto("/");
-  await pageA.getByRole("button", { name: "Create a room" }).click();
-  await pageA.waitForURL(/\/r\/[0-9a-f]{16}$/);
-
-  const roomUrl = pageA.url();
-
-  // Deep link straight into a client-side route — exercises the SPA
-  // fallback on a cold load, not just in-app navigation.
+  // Fresh context = fresh localStorage = a second, anonymous person.
   const guest = await browser.newContext();
-  const pageB = await guest.newPage();
+  const guestPage = await guest.newPage();
 
-  await pageB.goto(roomUrl);
+  await guestPage.goto(roomUrl);
 
-  const rosterA = pageA.getByRole("region", { name: "In the room" });
-  const rosterB = pageB.getByRole("region", { name: "In the room" });
+  const rosterA = page.getByRole("region", { name: "In the room" });
+  const rosterB = guestPage.getByRole("region", { name: "In the room" });
 
   await expect(rosterA).toContainText("(2)");
   await expect(rosterB).toContainText("(2)");
+  await expect(
+    rosterA.getByRole("listitem").filter({ hasText: "(you)" }),
+  ).toHaveCount(1);
+  await expect(
+    rosterB.getByRole("listitem").filter({ hasText: "(you)" }),
+  ).toHaveCount(1);
 
-  // Each page is "you" to itself, and a stranger to the other.
-  await expect(rosterA.getByRole("listitem").filter({ hasText: "(you)" })).toHaveCount(1);
-  await expect(rosterB.getByRole("listitem").filter({ hasText: "(you)" })).toHaveCount(1);
-
-  // A renames; both pages see the server-confirmed name.
-  await pageA.getByLabel("Display name").fill("e2e-renamed");
-  await pageA.getByRole("button", { name: "Rename" }).click();
+  // Rename fans out to both pages.
+  await page.getByLabel("Display name").fill("e2e-renamed");
+  await page.getByRole("button", { name: "Rename" }).click();
 
   await expect(rosterA).toContainText("e2e-renamed (you)");
   await expect(rosterB).toContainText("e2e-renamed");
 
-  // B leaves; A's roster shrinks.
+  // A parting shrinks the roster.
   await guest.close();
 
   await expect(rosterA).toContainText("(1)");

@@ -7,11 +7,85 @@
   },
   "landing": {
     "title": "Amphitheater",
-    "tagline": "Share your screen with a link. No accounts, no installs — anything with a browser can watch.",
+    "tagline": "Share your screen with a link — anything with a browser can watch.",
     "create": "Create a room",
     "creating": "Opening…",
+    "loading": "Checking…",
+    "authRequired": "Creating a room needs an account — ask this server's administrator for one.",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as {{name}}.",
     "errorFull": "This server is full — try again in a little while.",
     "errorUnreachable": "Could not reach the server."
+  },
+  "admin": {
+    "title": "Administration",
+    "notAuthorized": "This page is for the server's administrator.",
+    "back": "Back to the lobby",
+    "checking": "Checking…",
+    "loading": "Loading…",
+    "refreshes": "Refreshes every 5 seconds.",
+    "rooms": "Rooms",
+    "roomsEmpty": "No rooms right now.",
+    "room": {
+      "id": "Room",
+      "created": "Created",
+      "expires": "Empty after",
+      "peers": "Peers"
+    },
+    "accounts": "Accounts",
+    "account": {
+      "username": "Username",
+      "role": "Role",
+      "created": "Created",
+      "actions": "Actions"
+    },
+    "role": {
+      "admin": "Administrator",
+      "user": "User"
+    },
+    "promote": "Make administrator",
+    "demote": "Make user",
+    "delete": "Delete",
+    "createTitle": "Create an account",
+    "createUsername": "Username",
+    "createAccount": "Create account",
+    "working": "Working…",
+    "oneTime": {
+      "title": "Account created",
+      "body": "Hand these credentials over once — the password will not be shown again.",
+      "username": "Username",
+      "password": "One-time password",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "Done"
+    },
+    "errors": {
+      "loadFailed": "Could not load — retrying automatically.",
+      "taken": "That username is already taken.",
+      "lastAdmin": "The last administrator can't be demoted or deleted.",
+      "unexpected": "Something went wrong — try again."
+    },
+    "link": "Admin"
+  },
+  "login": {
+    "checking": "Checking this server…",
+    "signInTitle": "Sign in",
+    "setupTitle": "Set up Amphitheater",
+    "setupBlurb": "This first account administers the server — every later account is created by it, so choose its username and password well.",
+    "username": "Username",
+    "password": "Password",
+    "name": "Display name (optional)",
+    "signIn": "Sign in",
+    "createAdmin": "Create administrator account",
+    "working": "Working…",
+    "back": "Back to the lobby",
+    "errors": {
+      "invalidCredentials": "Wrong username or password.",
+      "usernameTaken": "That username is already taken.",
+      "invalidUsername": "Usernames are 3–30 characters: letters, numbers, dots, or underscores.",
+      "unexpected": "Something went wrong — try again."
+    }
   },
   "room": {
     "checking": "Checking the room…",

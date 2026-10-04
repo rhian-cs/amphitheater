@@ -12,18 +12,22 @@ load wholesale. When a decision is made or a slice ships, append one
 entry there in the same change; if it changes current reality, also
 update the relevant section here.
 
-**Status: Task 2 complete (through 2e: static serving + web e2e);
-Task 3 (users + admin) next.** pnpm workspace, root tooling, Fastify
-server (health, room minting/slim view, ws room core: join/leave with
-`welcome` handshake, live `peerCount`, origin gate, join timeout,
-payload cap, empty-room TTL reaping, per-connection rename with fan-out
-and a sliding-window rate limit, plus static SPA serving + fallback),
-landing + room page UI with i18n and **live room presence** (anonymous
+**Status: Task 3 complete (through 3e: users + admin); Task 3f
+(desktop token auth — decision pending) and Task 4 (mediasoup SFU)
+next.** pnpm workspace, root tooling, Fastify server (health, room
+minting/slim view, ws room core: join/leave with `welcome` handshake,
+live `peerCount`, origin gate, join timeout, payload cap, empty-room TTL
+reaping, per-connection rename with fan-out and a sliding-window rate
+limit, static SPA serving + fallback, Better Auth login + sessions +
+closed registration + first-user-is-admin + last-admin guard + admin
+API on `node:sqlite` via Drizzle with boot-time migrations), landing +
+room page UI with i18n and **live room presence** (anonymous
 adjective-noun identity persisted in localStorage, named roster with
-rename), Playwright e2e against the served build. Full design rationale
-lives in the predecessor project's notes (outside this repo); the
-slice-by-slice build plan and architecture diagrams live in local,
-uncommitted scratch (`.scratch/` — if missing, ask the maintainer).
+rename), login/setup + admin pane pages, Playwright e2e against the
+served build. Full design rationale lives in the predecessor project's
+notes (outside this repo); the slice-by-slice build plan and
+architecture diagrams live in local, uncommitted scratch (`.scratch/`
+— if missing, ask the maintainer).
 
 ## What this is
 
@@ -90,10 +94,10 @@ pnpm workspace at the root, tooling deduped to the root
 
 | Package | What |
 |---|---|
-| `client/` | React 19 + Vite SPA — live: landing (`/`) + room page (`/r/:id`) with react-router, Tailwind v4, friendly bad-id / room-gone / server-error states, all copy via i18next (EN-only, typed keys), ws room client (`roomSocket` handshake + `useRoomSocket` state machine + `RoomLive`/`RoomStatus`: named roster with rename form, per-reason ended copy, no auto-reconnect — explicit reload prompt), guest identity (`ensureDisplayName`: adjective-noun name persisted in `localStorage`); planned: video tiles + share controls (Task 4) |
-| `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (2c: strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate — same-host plus the Vite dev origin plus `AMPHI_ALLOWED_ORIGINS` —, 10 s join timeout; 2d: `rename` handling with `peer-renamed` fan-out including the renamer, per-connection sliding-window rate limit — 20 msgs/10 s → `rate-limited` + close), room TTL reaping (2c-3: `expiresAt` re-armed on last leave, occupied rooms never reaped, 30 s unref'd sweep, `room reaped` log), static SPA serving (2e: `@fastify/static` on `client/dist` when present — SPA fallback serves the uncached shell for non-api GET/HEAD, JSON 404s otherwise; `clientDist` option injects a fixture dir for tests); planned: auth (Task 3) |
-| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION` = 2, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair, `RoomView`, display-name rules `isValidDisplayName`/`MAX_DISPLAY_NAME_LENGTH` + `generateDisplayName` (old-app word lists), ws message unions incl. `rename`/`peer-renamed` + `parseClientMessage`/`parseServerMessage`) |
-| `e2e/` | `@amphi/e2e` — Playwright web e2e (2e): real Chromium against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving); guest flow (create → deep-link join → rosters → rename → part) + bad-link page |
+| `client/` | React 19 + Vite SPA — live: landing (`/`: session flip — signed-in create / anonymous join-only with sign-in link) + room page (`/r/:id`: friendly bad-id / room-gone / server-error states, ws room client, named roster with rename, per-reason ended copy, no auto-reconnect), login page (`/login`: first-run administrator setup vs sign-in, error codes → typed copy), admin pane (`/admin`: 5 s-polled rooms + accounts tables, account creation with once-only one-time-password hand-off card, role change/delete with last-admin copy), guest identity (`localStorage` adjective-noun names), all copy via i18next (typed keys); planned: video tiles + share controls (Task 4) |
+| `server/` | Fastify + `@fastify/helmet` + pino logging — live: `GET /api/health`, `POST /api/rooms` (3d: session required; mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate, 10 s join timeout, per-connection rename + `peer-renamed` fan-out, sliding-window rate limit), room TTL reaping (re-armed on last leave), static SPA serving (`@fastify/static` on `client/dist` when present; SPA fallback for non-api GET/HEAD; JSON 404s otherwise), Better Auth (3b: `/api/auth/*` mounted the documented Fastify way — username plugin + synthetic emails, closed registration, sessions; 3c: first-user-is-admin via databaseHooks, last-admin guard), `GET /api/setup`, admin API (3e: `GET /api/admin/rooms|users`, `POST /api/admin/users` with 12-char one-time password, role change + delete with last-admin guard), database: `node:sqlite` via Drizzle (`src/db/`: schema mirroring Better Auth's contract + `connection.ts` — open, FK pragma, boot-time `migrate()` from committed `drizzle/`); env: `PORT`/`HOST`/`LOG_LEVEL`/`AMPHI_ALLOWED_ORIGINS`/`AMPHI_DB_PATH` (default `data/amphi.db`, gitignored)/`BETTER_AUTH_SECRET` (required in production); planned: desktop token auth (3f, decision pending), mediasoup signaling (Task 4) |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION` = 2, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair, `RoomView`, admin API shapes (`/admin` subpath: `AdminRoomView`/`AdminUserView`/`CreateAccountResponse`), display-name rules `isValidDisplayName`/`MAX_DISPLAY_NAME_LENGTH` + `generateDisplayName` (old-app word lists), ws message unions incl. `rename`/`peer-renamed` + `parseClientMessage`/`parseServerMessage`) |
+| `e2e/` | `@amphi/e2e` — Playwright web e2e: real Chromium against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving and a **throwaway database** — the wipe lives in the webServer command, NOT config top level, because Playwright loads the config module in every worker); setup project bootstraps the administrator via the real setup screen and saves `storageState`; tests: admin+guest room flow (create → deep-link join → rosters → rename → part), admin pane end-to-end (create account → one-time password signs in → not-admin → last-admin guard), bad-link page |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
 Data & realtime: Better Auth (username plugin, closed registration) on
@@ -115,12 +119,12 @@ Prerequisites: Node.js ≥ 24 and pnpm (e.g. `corepack enable`).
 
 ```bash
 pnpm install          # workspace install; only esbuild runs a build script
-pnpm dev:server       # tsx watch → http://127.0.0.1:3000
+pnpm dev:server       # tsx watch → http://127.0.0.1:3000 (loads .env if present)
 pnpm dev:client       # vite dev → http://localhost:5173 (proxies /api to the server)
 pnpm test             # pnpm -r test (server: vitest + app.inject; client: vitest)
 pnpm test:e2e         # builds shared+server+client, then Playwright Chromium
-                      # against the built server on :4318 (needs playwright
-                      # install chromium once)
+                      # against the built server on :4318 (fresh throwaway DB;
+                      # needs `playwright install chromium` once)
 pnpm typecheck        # builds @amphi/shared, then tsc per package
 pnpm lint             # oxlint at the root
 pnpm build            # all packages (client → vite dist, server → tsc dist)
@@ -131,6 +135,16 @@ Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
 proxy target honors `AMPHI_DEV_SERVER` (default `http://127.0.0.1:3000`)
 when something else occupies 3000. Note Vite's dev server binds
 `localhost` as IPv6-only (`[::1]`) by default.
+
+**Database + secrets (Task 3):** users/sessions live in SQLite
+(`data/amphi.db` by default, gitignored; `AMPHI_DB_PATH` to move it).
+Migrations in `server/drizzle/` are generated with
+`pnpm --filter @amphi/server db:generate` (edit `src/db/schema.ts`
+first) and applied automatically on every boot. Copy `.env.example` to
+`.env` and set `BETTER_AUTH_SECRET` (`openssl rand -base64 32`) — dev
+boots without one (ephemeral sessions), production refuses to.
+First-ever visit to `/login` offers creating the administrator
+account; after that, accounts are admin-created only.
 
 **Editor TypeScript must be the workspace one** (`typescript` is a root
 devDependency for exactly this reason). i18next v26's typed-key `t`

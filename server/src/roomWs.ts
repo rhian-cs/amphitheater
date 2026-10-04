@@ -8,6 +8,7 @@ import {
   type ServerMessage,
 } from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
+import { DEV_ALLOWED_ORIGINS } from "./origins.js";
 import type { RoomRegistry } from "./rooms.js";
 
 /**
@@ -20,13 +21,6 @@ import type { RoomRegistry } from "./rooms.js";
 
 /** Close code for policy rejections; the error frame before it says why. */
 const POLICY_CLOSE_CODE = 1008;
-
-/**
- * Origins allowed beyond same-host: the documented dev client (Vite on
- * :5173). Harmless in production — nothing else can claim localhost —
- * and extendable via AMPHI_ALLOWED_ORIGINS.
- */
-const DEV_ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"];
 
 /** How long a socket may sit connected without completing the join. */
 const DEFAULT_JOIN_TIMEOUT_MS = 10_000;

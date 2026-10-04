@@ -390,3 +390,108 @@ sendFile's own cache header off). The existsSync conditional remains a
 deliberate, logged deviation from plain boilerplate: dev servers and
 unit tests run without building the client; a container that forgets
 the build logs "API-only mode" instead of crashing.
+
+## 2026-10-04 · Task 3 shipped: users + admin (3a–3e) — accounts, sessions, first-user-is-admin, permissions, admin pane
+
+**3a — database + migrations.** `node:sqlite` via Drizzle, per the
+frozen plan. The catch: drizzle's *stable* line (0.45) has **no
+node:sqlite driver** — its docs page for it is a known hallucination
+(docs issue #681); the driver shipped only in the 1.0 line. Resolved by
+pinning `drizzle-orm@1.0.0-rc.4` + `drizzle-kit@1.0.0-rc.4`, which is
+exactly what better-auth 1.7.7's peer ranges call for. Schema
+(`src/db/schema.ts`) is Better Auth's storage contract (core
+user/session/account/verification + username and admin plugin columns),
+hand-written because the standalone `@better-auth/cli` lagged the lib
+(1.4 vs 1.7) — the auth integration tests are the contract check.
+Migrations: `drizzle-kit generate` → committed `server/drizzle/`,
+applied on every boot (`openDatabase`), FK pragma on (cascades are
+load-bearing for account deletion); `:memory:` gives tests throwaway
+DBs; `AMPHI_DB_PATH` moves the file (default `data/amphi.db`,
+gitignored). `@better-auth/cli` removed again (lagged, unused).
+Drizzle v1 API deltas hit en route: `drizzle({ client })` object form,
+`schema` config key now relations-only, `NodeSQLiteDatabase` spelling.
+
+**3b — Better Auth core.** Mount at `/api/auth/*` the documented
+Fastify way (rebuild a Fetch Request from Fastify's parsed pieces;
+auth is JSON-only so this is lossless). Username plugin + synthetic
+emails (`<username>@users.amphi.internal`, lowercased to match the
+plugin's normalization); closed registration enforced in
+`hooks.before` on `/sign-up/email` (403 once any user exists). Two
+doc-vs-runtime mismatches, both settled by reading the installed
+dist: 1.7.x `hooks.before` is a **single function** (the {matcher,
+handler} array shape is plugin-only), and its hook ctx type lacks
+`path`/`body` (runtime has both) — take `unknown`, narrow, and pin
+behavior with tests. The typed instance export doesn't exist; the
+usable type is `ReturnType<typeof createAuth>` with the config inline
+(extracting the config to a typed function degrades plugin inference —
+tried, reverted).
+
+**3c — first-user-is-admin + last-admin guard.** Role set in
+`databaseHooks.user.create.before` (count==0 → admin): server-side
+only, never request-body-reachable. Login page flips on
+`GET /api/setup`: fresh instance → "Set up Amphitheater" form;
+after → plain sign-in. Last-admin guard (409 `last-admin`) on the
+admin API's role-change and delete paths.
+
+**3d — permissions slice.** `POST /api/rooms` requires a session
+(401 anonymous; joining stays open — a link is still the only thing a
+watcher needs). Landing flips on session state (useSessionUser seam):
+signed-in → create + sign out (+ Admin link for admins); anonymous →
+join-only copy + sign-in link. Tagline dropped "No accounts".
+
+**3e — admin pane.** `server/src/admin.ts`: `GET /api/admin/rooms|users`,
+`POST /api/admin/users` (12-char one-time password generated
+server-side, returned once, `createUser` carries plugin fields via
+`data:` and needs the admin's headers forwarded — admin-plugin
+endpoints are `requireHeaders`), role change + delete behind the
+last-admin guard. Client `/admin`: 5 s-polled rooms + accounts tables
+(reads via shared `@amphi/shared/admin` types), account-creation form,
+once-only one-time-password hand-off card (copy button + selectable
+fallback), role/delete actions with last-admin copy. `listRooms()`
+added to the registry (newest-first snapshot).
+
+**e2e reworked.** Fresh throwaway DB per run; setup project creates
+the administrator through the real setup screen and saves
+storageState for the main project. Tests: admin+guest room flow,
+admin pane end-to-end (create → OTP signs in → not-admin →
+last-admin guard), bad-link.
+
+**Hard-won lessons this task:** (1) **Playwright loads the config
+module in every worker** — a top-level `rmSync` of the e2e DB deleted
+the live database out from under the running webServer, surfacing as
+sqlite "attempt to write a readonly database". The wipe now lives in
+the webServer shell command (runs exactly once, pre-boot). Diagnosis
+was slowed by playwright hiding webServer *stdout* (pino lives there;
+only stderr shows) — redirect to a file when debugging. (2) Server
+vitest now runs `fileParallelism: false`: scrypt (auth tests) vs
+timing-sensitive ws tests starved each other's budgets in concurrent
+files. (3) `pkill -f "node server/dist/index.js"` matches your own
+bash wrapper — use `pkill -f "dist/[i]ndex.js"` or kill by port. (4)
+The username plugin's default charset is `[a-zA-Z0-9_.]` — no
+hyphens; e2e usernames use underscores.
+
+Also: `.env.example` + local `.env` (gitignored) with generated
+`BETTER_AUTH_SECRET`; dev script loads `--env-file-if-exists`.
+username plugin charset mirrored in the admin create endpoint.
+Origins deduplicated into `server/src/origins.ts` (shared by ws gate
+and Better Auth `trustedOrigins`; Vite's IPv6 `[::1]:5173` form
+added). Server suite: 64 tests; client: 39; e2e: 4. **3f (desktop
+token auth) intentionally deferred**: it's a cross-origin design
+decision (bearer/API-key plugin vs token row) plus useless until the
+desktop client exists — decided with the maintainer before 5b.
+
+**Review feedback folded in (same change):** `/api/needs-setup` renamed
+to `GET /api/setup` (route names the concept, body carries the state);
+`CODE_TO_COPY_KEY` → `AUTH_FAILURE_COPY_KEYS` mirroring `ENDED_COPY_KEYS`,
+with the `unexpected` fallback folded into the constant so the exported
+type is one alias; the admin poll effect extracted to
+`pages/admin/useAdminSnapshot.ts` (hook-per-file pattern); both tables
+split — `RoomRow`/`UserRow` components, `formatTimestamp` moved to a
+neutral `format.ts` (was oddly exported from RoomsTable).
+
+**Review feedback folded in (same change, cont'd):** the synthetic-email
+template existed in three places (sign-up hook, admin create-user,
+client setupAccount) with the domain constant duplicated server-side —
+extracted to `syntheticEmail()` + `SYNTHETIC_EMAIL_DOMAIN` in
+`@amphi/shared/names` (identity rules live there); all three call
+sites now share it.
