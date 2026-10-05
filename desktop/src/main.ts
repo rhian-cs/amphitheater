@@ -1,8 +1,10 @@
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   ipcMain,
+  Menu,
   net,
   protocol,
   session,
@@ -11,6 +13,10 @@ import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
+import {
+  applyCaptureSwitches,
+  installDisplayCapture,
+} from "./relay/displayCapture.js";
 import { DESKTOP_CSP, DESKTOP_DEV_CSP } from "./csp.js";
 
 /** The shell's internal origin for the client bundle. */
@@ -127,6 +133,10 @@ const userDataDir = process.env.AMPHI_DESKTOP_USER_DATA;
 
 if (userDataDir) app.setPath("userData", resolve(userDataDir));
 
+// Capture switches must land before app ready: they decide how the
+// window itself is created (native Wayland client vs X11).
+applyCaptureSwitches(app);
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -165,6 +175,13 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     serveClient();
+    // Portal capture: without a main-process handler, getDisplayMedia
+    // in the shell never resolves (5c).
+    installDisplayCapture({
+      session: session.defaultSession,
+      desktopCapturer,
+      Menu,
+    });
     createWindow();
     log(
       `shell up (electron ${process.versions.electron}, platform ${process.platform})`,

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { SHARE_PROFILES } from "./shareProfile";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@amphi/shared/protocol";
 import {
+  defaultCapture,
   startScreenShare,
   ShareError,
   type DeviceLike,
@@ -374,5 +375,62 @@ describe("startScreenShare", () => {
 
     await expect(attempt).rejects.toMatchObject({ code: "media-failed" });
     expect(transport.closed).toBe(true);
+  });
+});
+
+describe("defaultCapture (the shell/browser split)", () => {
+  type Bridge = { isDesktop: true; platform: "linux"; appVersion: "0" };
+
+  function stubGetDisplayMedia() {
+    const calls: Array<Record<string, unknown>> = [];
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getDisplayMedia: (constraints: Record<string, unknown>) => {
+          calls.push(constraints);
+          // jsdom has no MediaStream; the value is never used here.
+          return Promise.resolve({} as MediaStream);
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+    return calls;
+  }
+
+  afterEach(() => {
+    delete (window as { amphiDesktop?: Bridge }).amphiDesktop;
+  });
+
+  it("browsers request screen audio with the video", () => {
+    const calls = stubGetDisplayMedia();
+
+    void defaultCapture(SHARE_PROFILES["1080p30"])();
+
+    expect(calls[0]?.audio).toBe(true);
+  });
+
+  it("the desktop shell requests video only — its audio comes from 5c", () => {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = {
+      isDesktop: true,
+      platform: "linux",
+      appVersion: "0",
+    };
+    const calls = stubGetDisplayMedia();
+
+    void defaultCapture(SHARE_PROFILES["1080p30"])();
+
+    expect(calls[0]?.audio).toBe(false);
+  });
+
+  it("rejects honestly where getDisplayMedia is missing", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {},
+      configurable: true,
+      writable: true,
+    });
+
+    await expect(
+      defaultCapture(SHARE_PROFILES["1080p30"])(),
+    ).rejects.toMatchObject({ name: "NotFoundError" });
   });
 });

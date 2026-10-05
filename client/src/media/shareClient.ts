@@ -1,4 +1,5 @@
 import { Device } from "mediasoup-client";
+import { isDesktopClient } from "../desktop";
 import type {
   MediaKind,
   RoomErrorCode,
@@ -101,6 +102,26 @@ export function toShareError(err: unknown): ShareError {
 export type StartScreenShare = typeof startScreenShare;
 
 /**
+ * The shell's default capture: video only. Electron's display-media
+ * handler path has no screen audio on Linux — per-app audio arrives
+ * via the desktop audio module (5c), so requesting it here would only
+ * invite a rejection. Browsers keep requesting tab/system audio.
+ */
+export function defaultCapture(
+  profile: ShareProfile,
+): () => Promise<MediaStream> {
+  return () =>
+    navigator.mediaDevices?.getDisplayMedia
+      ? navigator.mediaDevices.getDisplayMedia({
+          video: profile.capture,
+          audio: !isDesktopClient(),
+        })
+      : Promise.reject(
+          new DOMException("getDisplayMedia unavailable", "NotFoundError"),
+        );
+}
+
+/**
  * Captures the screen and produces every track (screen video, plus
  * tab/system audio if the picker included it) on one send transport.
  * On any failure everything captured is torn back down and a
@@ -120,17 +141,7 @@ export async function startScreenShare(
   // mediaDevices (headless Chromium, insecure context) is a real
   // failure — the user clicked Share and deserves feedback, not
   // silence.
-  const capture =
-    deps.capture ??
-    (() =>
-      navigator.mediaDevices
-        ? navigator.mediaDevices.getDisplayMedia({
-            video: profile.capture,
-            audio: true,
-          })
-        : Promise.reject(
-            new DOMException("getDisplayMedia unavailable", "NotFoundError"),
-          ));
+  const capture = deps.capture ?? defaultCapture(profile);
   // Annotated so the default's real Device narrows to the structural
   // subset this module relies on.
   const createDevice: () => DeviceLike =
