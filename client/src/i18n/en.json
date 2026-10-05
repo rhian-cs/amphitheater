@@ -126,7 +126,9 @@
         "roomFull": "This room is full.",
         "roomNotFound": "This room is gone.",
         "invalidMessage": "The room dropped this connection.",
-        "rateLimited": "Too many messages — the room dropped this connection."
+        "rateLimited": "Too many messages — the room dropped this connection.",
+        "mediaFailed": "Sharing hit a problem — try again.",
+        "alreadyShared": "Already sharing — stop the current share first."
       }
     },
     "waiting": {

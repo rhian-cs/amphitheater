@@ -12,7 +12,34 @@ const { db, sqlite } = openDatabase();
 
 const auth = createAuth(db, { allowedOrigins: extraOriginsFromEnv() });
 
-const app = await buildApp({ allowedOrigins: extraOriginsFromEnv(), auth, db });
+// Media plane: RTC binds where the deployment needs it (Docker sets
+// 0.0.0.0 + an announced IP; dev's 127.0.0.1 default just works).
+const mediaListenIp = process.env.AMPHI_MEDIA_LISTEN_IP;
+const mediaAnnouncedIp = process.env.AMPHI_MEDIA_ANNOUNCED_IP;
+const rtcMinPort = numberFromEnv("AMPHI_RTC_MIN_PORT");
+const rtcMaxPort = numberFromEnv("AMPHI_RTC_MAX_PORT");
+
+function numberFromEnv(name: string): number | undefined {
+  const value = process.env[name];
+
+  if (value === undefined || value === "") return undefined;
+
+  return Number(value);
+}
+
+const app = await buildApp({
+  allowedOrigins: extraOriginsFromEnv(),
+  auth,
+  db,
+  media: {
+    ...(mediaListenIp !== undefined ? { listenIp: mediaListenIp } : {}),
+    ...(mediaAnnouncedIp !== undefined
+      ? { announcedIp: mediaAnnouncedIp }
+      : {}),
+    ...(rtcMinPort !== undefined ? { rtcMinPort } : {}),
+    ...(rtcMaxPort !== undefined ? { rtcMaxPort } : {}),
+  },
+});
 
 app.log.info(
   { path: process.env.AMPHI_DB_PATH ?? "data/amphi.db" },

@@ -38,6 +38,7 @@ function join(socket: FakeWebSocket): void {
     protocolVersion: PROTOCOL_VERSION,
     you: "aaaa",
     peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+    producers: [],
   });
 }
 

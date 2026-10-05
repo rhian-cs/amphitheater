@@ -7,3 +7,4 @@ packages:
 # pnpm denies dependency build scripts by default; these are deliberate.
 allowBuilds:
   esbuild: true
+  mediasoup: true

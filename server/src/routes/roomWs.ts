@@ -5,11 +5,17 @@ import {
   RATE_LIMIT_MAX_MESSAGES,
   RATE_LIMIT_WINDOW_MS,
   type RoomErrorCode,
-  type ServerMessage,
 } from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
+import {
+  announceTeardown,
+  handleMediaMessage,
+  isMediaClientMessage,
+} from "../mediaSignaling/index.js";
+import type { Media } from "../media/index.js";
 import { DEV_ALLOWED_ORIGINS } from "../origins.js";
 import type { RoomRegistry } from "../rooms.js";
+import { broadcastFrame, sendFrame } from "../wire.js";
 
 /**
  * The ws room core (tasks 2c/2d). One endpoint, an origin gate, a strict
@@ -61,12 +67,10 @@ export function isOriginAllowed(
 export function registerRoomWebSocket(
   app: FastifyInstance,
   rooms: RoomRegistry,
+  media: Media,
   opts: WsOptions = {},
 ): void {
-  const extraOrigins = [
-    ...DEV_ALLOWED_ORIGINS,
-    ...(opts.allowedOrigins ?? []),
-  ];
+  const extraOrigins = [...DEV_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])];
   const joinTimeoutMs = opts.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
 
@@ -77,7 +81,7 @@ export function registerRoomWebSocket(
       const { id } = request.params as { id: string };
       const { origin, host } = request.headers;
 
-      handleConnection(socket, rooms, id, {
+      handleConnection(socket, rooms, media, id, {
         origin,
         host,
         extraOrigins,
@@ -101,6 +105,7 @@ type ConnectionGate = {
 function handleConnection(
   socket: WebSocket,
   rooms: RoomRegistry,
+  media: Media,
   roomId: string,
   gate: ConnectionGate,
 ): void {
@@ -140,13 +145,20 @@ function handleConnection(
 
   socket.on("message", (data: Buffer) => {
     if (!session) {
-      session = completeJoinHandshake(socket, rooms, roomId, data, gate.log);
+      session = completeJoinHandshake(
+        socket,
+        rooms,
+        media,
+        roomId,
+        data,
+        gate.log,
+      );
       clearTimeout(joinTimer);
 
       return;
     }
 
-    handleMessage(socket, rooms, roomId, session, sendTimes, data, gate);
+    handleMessage(socket, rooms, media, roomId, session, sendTimes, data, gate);
   });
 
   socket.on("close", () => {
@@ -154,7 +166,7 @@ function handleConnection(
 
     if (!session) return;
 
-    removePeerAndAnnounce(rooms, roomId, session.peerId, gate.log);
+    removePeerAndAnnounce(rooms, media, roomId, session.peerId, gate.log);
   });
 }
 
@@ -162,6 +174,7 @@ function handleConnection(
 function completeJoinHandshake(
   socket: WebSocket,
   rooms: RoomRegistry,
+  media: Media,
   roomId: string,
   data: Buffer,
   log: FastifyBaseLogger,
@@ -185,7 +198,7 @@ function completeJoinHandshake(
     return null;
   }
 
-  sendTo(socket, {
+  sendFrame(socket, {
     type: "welcome",
     protocolVersion: PROTOCOL_VERSION,
     you: joined.peer.id,
@@ -193,12 +206,19 @@ function completeJoinHandshake(
       .listPeers(roomId)
       .filter((peer) => peer.id !== joined.peer.id)
       .map((peer) => ({ id: peer.id, displayName: peer.displayName })),
+    // Late-join catch-up: the shares already live in the room.
+    producers: media.listProducers(roomId),
   });
 
-  broadcastToOthers(rooms, roomId, joined.peer.id, {
-    type: "peer-joined",
-    peer: { id: joined.peer.id, displayName: joined.peer.displayName },
-  });
+  broadcastFrame(
+    rooms,
+    roomId,
+    {
+      type: "peer-joined",
+      peer: { id: joined.peer.id, displayName: joined.peer.displayName },
+    },
+    joined.peer.id,
+  );
 
   log.info(
     {
@@ -217,6 +237,7 @@ function completeJoinHandshake(
 function handleMessage(
   socket: WebSocket,
   rooms: RoomRegistry,
+  media: Media,
   roomId: string,
   session: Session,
   sendTimes: number[],
@@ -225,9 +246,16 @@ function handleMessage(
 ): void {
   const message = parseClientMessage(data.toString());
 
-  // Garbage self-terminates on the first frame; the limiter exists for
-  // floods of *valid* messages.
-  if (!message || message.type !== "rename") {
+  // Garbage self-terminates on the first frame; the limiter exists
+  // for floods of *valid* messages — roster and media alike.
+  if (!message) {
+    rejectConnection(socket, "invalid-message");
+
+    return;
+  }
+
+  // A post-join "join" is protocol misuse: same treatment as garbage.
+  if (message.type !== "rename" && !isMediaClientMessage(message)) {
     rejectConnection(socket, "invalid-message");
 
     return;
@@ -257,11 +285,20 @@ function handleMessage(
 
   sendTimes.push(time);
 
+  if (isMediaClientMessage(message)) {
+    handleMediaMessage(
+      { socket, rooms, media, roomId, peerId: session.peerId, log: gate.log },
+      message,
+    );
+
+    return;
+  }
+
   rooms.renamePeer(roomId, session.peerId, message.displayName);
 
   // Echoed to the renamer too: the server is the source of truth, so the
   // UI updates on confirmation rather than optimistic local state.
-  broadcastToAll(rooms, roomId, {
+  broadcastFrame(rooms, roomId, {
     type: "peer-renamed",
     peerId: session.peerId,
     displayName: message.displayName,
@@ -275,6 +312,7 @@ function handleMessage(
 
 function removePeerAndAnnounce(
   rooms: RoomRegistry,
+  media: Media,
   roomId: string,
   peerId: string,
   log: FastifyBaseLogger,
@@ -283,42 +321,21 @@ function removePeerAndAnnounce(
 
   if (!wasInRoom) return;
 
-  broadcastToOthers(rooms, roomId, peerId, {
-    type: "peer-left",
-    peerId,
-  });
+  // Their shares die with them; viewers learn via producer/consumer
+  // closed frames before the peer-left ever reached them.
+  const teardown = media.removePeer(roomId, peerId);
 
-  log.info({ roomId, peerId }, "peer left");
+  announceTeardown(rooms, roomId, teardown);
+
+  broadcastFrame(rooms, roomId, { type: "peer-left", peerId }, peerId);
+
+  log.info(
+    { roomId, peerId, closedProducers: teardown.closedProducers.length },
+    "peer left",
+  );
 }
 
 function rejectConnection(socket: WebSocket, code: RoomErrorCode): void {
-  sendTo(socket, { type: "error", code });
+  sendFrame(socket, { type: "error", code });
   socket.close(POLICY_CLOSE_CODE);
-}
-
-function sendTo(socket: WebSocket, message: ServerMessage): void {
-  socket.send(JSON.stringify(message));
-}
-
-function broadcastToOthers(
-  rooms: RoomRegistry,
-  roomId: string,
-  exceptPeerId: string,
-  message: ServerMessage,
-): void {
-  for (const peer of rooms.listPeers(roomId)) {
-    if (peer.id === exceptPeerId) continue;
-
-    peer.socket.send(JSON.stringify(message));
-  }
-}
-
-function broadcastToAll(
-  rooms: RoomRegistry,
-  roomId: string,
-  message: ServerMessage,
-): void {
-  for (const peer of rooms.listPeers(roomId)) {
-    peer.socket.send(JSON.stringify(message));
-  }
 }

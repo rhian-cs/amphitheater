@@ -64,7 +64,7 @@ describe("connectToRoom", () => {
 
     const socket = lastSocket();
 
-    socket.receive({ type: "welcome", protocolVersion: PROTOCOL_VERSION, you: "aaaa", peers: [] });
+    socket.receive({ type: "welcome", protocolVersion: PROTOCOL_VERSION, you: "aaaa", peers: [], producers: [] });
     socket.receive({ type: "peer-joined", peer: { id: "bbbb", displayName: "bold-lynx" } });
     socket.receive({ type: "peer-renamed", peerId: "bbbb", displayName: "swift-heron" });
     socket.receive({ type: "peer-left", peerId: "bbbb" });
@@ -151,6 +151,7 @@ describe("parseServerMessage", () => {
           protocolVersion: 2,
           you: "aaaa",
           peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+          producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
         }),
       ),
     ).toEqual({
@@ -158,6 +159,7 @@ describe("parseServerMessage", () => {
       protocolVersion: 2,
       you: "aaaa",
       peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+      producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
     });
 
     expect(
@@ -185,8 +187,10 @@ describe("parseServerMessage", () => {
     const badFrames = [
       "",
       "[]",
-      '{"type":"welcome","protocolVersion":2,"you":"a","peers":[{"id":"b"}]}',
-      '{"type":"welcome","protocolVersion":2,"you":"a","peers":[{"id":"b","displayName":""}]}',
+      // v2 welcome: missing the v3 producers snapshot.
+      '{"type":"welcome","protocolVersion":3,"you":"a","peers":[]}',
+      // producer view with a bogus kind.
+      '{"type":"welcome","protocolVersion":3,"you":"a","peers":[],"producers":[{"peerId":"b","producerId":"p1","kind":"smell"}]}',
       '{"type":"peer-joined","peer":{"displayName":"x"}}',
       '{"type":"peer-joined","peer":{"id":7,"displayName":"x"}}',
       '{"type":"peer-left","peerId":7}',

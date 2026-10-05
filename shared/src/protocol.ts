@@ -8,16 +8,25 @@ import { isValidDisplayName } from "./names.js";
 /**
  * Version of the ws room protocol. The server sends it in `welcome`;
  * a mismatch gets a clean "upgrade your client" error instead of a
- * mystery failure. v2 (task 2d): peers carry display names — join sends
- * one, `rename`/`peer-renamed` maintain it. Bump on any breaking change.
+ * mystery failure. v2 (task 2d): peers carry display names. v3
+ * (task 4a): media signaling — transport/produce/consume pairs, router
+ * capabilities, and welcome's late-join producer snapshot. Bump on any
+ * breaking change.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Server-assigned, opaque per-room peer id. No PII, no cross-room meaning. */
 export type PeerId = string;
 
 /** Public shape of a peer on the wire: an opaque id plus its display name. */
 export type PeerView = { id: PeerId; displayName: string };
+
+/** A live share in a room: who, which track, opaque producer id. */
+export type ProducerView = {
+  peerId: PeerId;
+  producerId: string;
+  kind: MediaKind;
+};
 
 /**
  * How many post-join client messages one peer may send per window
@@ -34,13 +43,21 @@ export const RATE_LIMIT_WINDOW_MS = 10_000;
  */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 
-/** Why a ws connection was rejected. Clients map codes to copy, never prose. */
+/** Why a ws connection was rejected or a request failed. Clients map codes to copy, never prose. */
 export type RoomErrorCode =
   | "protocol-mismatch"
   | "room-full"
   | "room-not-found"
   | "invalid-message"
-  | "rate-limited";
+  | "rate-limited"
+  /** Media request aimed at a transport that is unknown, not yours, or of the wrong direction. */
+  | "unknown-transport"
+  /** Producer id unknown in your room — including stopped-while-requesting races and own producers (self-consume is not a thing: sharers preview locally). */
+  | "unknown-producer"
+  /** One send transport per peer, one producer per kind — stop the current share first. */
+  | "already-shared"
+  /** mediasoup rejected the call (bad parameters/capabilities). Generic retry copy. */
+  | "media-failed";
 
 /* Client → server -------------------------------------------------- */
 
@@ -59,7 +76,92 @@ export interface RenameMessage {
   displayName: string;
 }
 
-export type ClientMessage = JoinMessage | RenameMessage;
+export type ClientMessage =
+  | JoinMessage
+  | RenameMessage
+  | CreateTransportMessage
+  | ConnectTransportMessage
+  | ProduceMessage
+  | StopProduceMessage
+  | ConsumeMessage
+  | StopConsumeMessage
+  | GetRouterCapabilitiesMessage;
+
+/* Media signaling (v3) --------------------------------------------------
+ *
+ * Request/reply pairs over the room socket. Replies carry no request
+ * id: clients keep at most ONE media request outstanding at a time
+ * (ours do — each UI action awaits its reply), so the next frame of
+ * the matching type answers the pending request. Error frames for
+ * media requests use the four media codes above and never close the
+ * connection — races like "producer stopped while consuming" are
+ * normal, unlike malformed frames, which still do.
+ */
+
+/** "audio" | "video", as captured from a screen share (never a mic). */
+export type MediaKind = "audio" | "video";
+
+/** A WebRTC transport per direction: one send, one recv, per peer. */
+export type MediaDirection = "send" | "recv";
+
+/*
+ * Media structs below are opaque on this wire: mediasoup(-client)
+ * owns their shape and validates them authoritatively at the
+ * transport call. The parser only checks presence and object-ness —
+ * deep-validating RTP parameters by hand would drift from the
+ * authority immediately.
+ */
+export type DtlsParameters = object;
+export type RtpParameters = object;
+export type RtpCapabilities = object;
+export type IceParameters = object;
+export type IceCandidate = object;
+
+/** Asks the server for a transport of one direction. */
+export interface CreateTransportMessage {
+  type: "create-transport";
+  direction: MediaDirection;
+}
+
+/** Completes the server side of the transport's DTLS handshake. */
+export interface ConnectTransportMessage {
+  type: "connect-transport";
+  transportId: string;
+  dtlsParameters: DtlsParameters;
+}
+
+/** Starts sending one track (screen video, or screen audio). */
+export interface ProduceMessage {
+  type: "produce";
+  transportId: string;
+  kind: MediaKind;
+  rtpParameters: RtpParameters;
+}
+
+/** Stops one of this peer's own producers (share stop / track ended). */
+export interface StopProduceMessage {
+  type: "stop-produce";
+  producerId: string;
+}
+
+/** Starts receiving another peer's producer on a recv transport. */
+export interface ConsumeMessage {
+  type: "consume";
+  transportId: string;
+  producerId: string;
+  rtpCapabilities: RtpCapabilities;
+}
+
+/** Stops receiving (viewer closed a tile). */
+export interface StopConsumeMessage {
+  type: "stop-consume";
+  consumerId: string;
+}
+
+/** Loads the router's caps into a mediasoup-client Device (once per client, before first consume). */
+export interface GetRouterCapabilitiesMessage {
+  type: "get-router-capabilities";
+}
 
 /* Server → client -------------------------------------------------- */
 
@@ -71,6 +173,8 @@ export interface WelcomeMessage {
   you: PeerId;
   /** Snapshot of the peers already in the room, excluding `you`. */
   peers: PeerView[];
+  /** Live shares at join time — late-join catch-up (each also arrives live as `new-producer`). */
+  producers: ProducerView[];
 }
 
 export interface PeerJoinedMessage {
@@ -95,12 +199,87 @@ export interface ErrorMessage {
   code: RoomErrorCode;
 }
 
+/** The server's half of the transport handshake, ready for a mediasoup-client transport. */
+export interface TransportCreatedMessage {
+  type: "transport-created";
+  direction: MediaDirection;
+  transportId: string;
+  iceParameters: IceParameters;
+  iceCandidates: IceCandidate[];
+  dtlsParameters: DtlsParameters;
+}
+
+/** Ack for `connect-transport`. */
+export interface TransportConnectedMessage {
+  type: "transport-connected";
+  transportId: string;
+}
+
+/** Ack for `produce`; the sharer now knows its own producer id. */
+export interface ProducedMessage {
+  type: "produced";
+  producerId: string;
+  kind: MediaKind;
+}
+
+/** Live fan-out: a peer in your room started sending a track. */
+export interface NewProducerMessage {
+  type: "new-producer";
+  producerId: string;
+  peerId: PeerId;
+  kind: MediaKind;
+}
+
+/** A producer went away (stop-share or sharer left) — free its tiles. */
+export interface ProducerClosedMessage {
+  type: "producer-closed";
+  producerId: string;
+}
+
+/** Ack for `consume`, carrying the track's server-side parameters. */
+export interface ConsumedMessage {
+  type: "consumed";
+  consumerId: string;
+  producerId: string;
+  kind: MediaKind;
+  rtpParameters: RtpParameters;
+}
+
+/** One of your consumers went away (producer stopped server-side). */
+export interface ConsumerClosedMessage {
+  type: "consumer-closed";
+  consumerId: string;
+}
+
+/** Reply to `get-router-capabilities`. */
+export interface RouterCapabilitiesMessage {
+  type: "router-capabilities";
+  rtpCapabilities: RtpCapabilities;
+}
+
 export type ServerMessage =
   | WelcomeMessage
   | PeerJoinedMessage
   | PeerLeftMessage
   | PeerRenamedMessage
-  | ErrorMessage;
+  | ErrorMessage
+  | TransportCreatedMessage
+  | TransportConnectedMessage
+  | ProducedMessage
+  | NewProducerMessage
+  | ProducerClosedMessage
+  | ConsumedMessage
+  | ConsumerClosedMessage
+  | RouterCapabilitiesMessage;
+
+/** True iff `value` is a non-null object (media structs are opaque here). */
+function isStruct(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+function isMediaKind(value: unknown): value is MediaKind {
+  return value === "audio" || value === "video";
+}
 
 /**
  * Parses one inbound ws frame as a ClientMessage. Returns null for
@@ -131,6 +310,51 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         isValidDisplayName(candidate.displayName)
         ? { type: "rename", displayName: candidate.displayName }
         : null;
+    case "create-transport":
+      return candidate.direction === "send" || candidate.direction === "recv"
+        ? { type: "create-transport", direction: candidate.direction }
+        : null;
+    case "connect-transport":
+      return typeof candidate.transportId === "string" &&
+        isStruct(candidate.dtlsParameters)
+        ? {
+            type: "connect-transport",
+            transportId: candidate.transportId,
+            dtlsParameters: candidate.dtlsParameters,
+          }
+        : null;
+    case "produce":
+      return typeof candidate.transportId === "string" &&
+        isMediaKind(candidate.kind) &&
+        isStruct(candidate.rtpParameters)
+        ? {
+            type: "produce",
+            transportId: candidate.transportId,
+            kind: candidate.kind,
+            rtpParameters: candidate.rtpParameters,
+          }
+        : null;
+    case "stop-produce":
+      return typeof candidate.producerId === "string"
+        ? { type: "stop-produce", producerId: candidate.producerId }
+        : null;
+    case "consume":
+      return typeof candidate.transportId === "string" &&
+        typeof candidate.producerId === "string" &&
+        isStruct(candidate.rtpCapabilities)
+        ? {
+            type: "consume",
+            transportId: candidate.transportId,
+            producerId: candidate.producerId,
+            rtpCapabilities: candidate.rtpCapabilities,
+          }
+        : null;
+    case "stop-consume":
+      return typeof candidate.consumerId === "string"
+        ? { type: "stop-consume", consumerId: candidate.consumerId }
+        : null;
+    case "get-router-capabilities":
+      return { type: "get-router-capabilities" };
     default:
       return null;
   }
@@ -139,7 +363,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
   const { protocolVersion, displayName } = candidate;
 
-  if (typeof protocolVersion !== "number" || !Number.isInteger(protocolVersion)) {
+  if (
+    typeof protocolVersion !== "number" ||
+    !Number.isInteger(protocolVersion)
+  ) {
     return null;
   }
 
@@ -157,6 +384,10 @@ const ROOM_ERROR_CODES = [
   "room-not-found",
   "invalid-message",
   "rate-limited",
+  "unknown-transport",
+  "unknown-producer",
+  "already-shared",
+  "media-failed",
 ] as const satisfies readonly RoomErrorCode[];
 
 const ROOM_ERROR_CODE_SET = new Set<string>(ROOM_ERROR_CODES);
@@ -170,6 +401,22 @@ function isPeerView(value: unknown): value is PeerView {
     typeof id === "string" &&
     typeof displayName === "string" &&
     isValidDisplayName(displayName)
+  );
+}
+
+function isProducerView(value: unknown): value is ProducerView {
+  if (typeof value !== "object" || value === null) return false;
+
+  const { peerId, producerId, kind } = value as {
+    peerId?: unknown;
+    producerId?: unknown;
+    kind?: unknown;
+  };
+
+  return (
+    typeof peerId === "string" &&
+    typeof producerId === "string" &&
+    isMediaKind(kind)
   );
 }
 
@@ -217,15 +464,89 @@ export function parseServerMessage(raw: string): ServerMessage | null {
         ROOM_ERROR_CODE_SET.has(candidate.code)
         ? { type: "error", code: candidate.code as RoomErrorCode }
         : null;
+    case "transport-created":
+      return (candidate.direction === "send" ||
+        candidate.direction === "recv") &&
+        typeof candidate.transportId === "string" &&
+        isStruct(candidate.iceParameters) &&
+        Array.isArray(candidate.iceCandidates) &&
+        candidate.iceCandidates.every(isStruct) &&
+        isStruct(candidate.dtlsParameters)
+        ? {
+            type: "transport-created",
+            direction: candidate.direction,
+            transportId: candidate.transportId,
+            iceParameters: candidate.iceParameters,
+            iceCandidates: candidate.iceCandidates,
+            dtlsParameters: candidate.dtlsParameters,
+          }
+        : null;
+    case "transport-connected":
+      return typeof candidate.transportId === "string"
+        ? { type: "transport-connected", transportId: candidate.transportId }
+        : null;
+    case "produced":
+      return typeof candidate.producerId === "string" &&
+        isMediaKind(candidate.kind)
+        ? {
+            type: "produced",
+            producerId: candidate.producerId,
+            kind: candidate.kind,
+          }
+        : null;
+    case "new-producer":
+      return typeof candidate.producerId === "string" &&
+        typeof candidate.peerId === "string" &&
+        isMediaKind(candidate.kind)
+        ? {
+            type: "new-producer",
+            producerId: candidate.producerId,
+            peerId: candidate.peerId,
+            kind: candidate.kind,
+          }
+        : null;
+    case "producer-closed":
+      return typeof candidate.producerId === "string"
+        ? { type: "producer-closed", producerId: candidate.producerId }
+        : null;
+    case "consumed":
+      return typeof candidate.consumerId === "string" &&
+        typeof candidate.producerId === "string" &&
+        isMediaKind(candidate.kind) &&
+        isStruct(candidate.rtpParameters)
+        ? {
+            type: "consumed",
+            consumerId: candidate.consumerId,
+            producerId: candidate.producerId,
+            kind: candidate.kind,
+            rtpParameters: candidate.rtpParameters,
+          }
+        : null;
+    case "consumer-closed":
+      return typeof candidate.consumerId === "string"
+        ? { type: "consumer-closed", consumerId: candidate.consumerId }
+        : null;
+    case "router-capabilities":
+      return isStruct(candidate.rtpCapabilities)
+        ? {
+            type: "router-capabilities",
+            rtpCapabilities: candidate.rtpCapabilities,
+          }
+        : null;
     default:
       return null;
   }
 }
 
-function parseWelcome(candidate: Record<string, unknown>): WelcomeMessage | null {
-  const { protocolVersion, you, peers } = candidate;
+function parseWelcome(
+  candidate: Record<string, unknown>,
+): WelcomeMessage | null {
+  const { protocolVersion, you, peers, producers } = candidate;
 
-  if (typeof protocolVersion !== "number" || !Number.isInteger(protocolVersion)) {
+  if (
+    typeof protocolVersion !== "number" ||
+    !Number.isInteger(protocolVersion)
+  ) {
     return null;
   }
 
@@ -233,5 +554,9 @@ function parseWelcome(candidate: Record<string, unknown>): WelcomeMessage | null
 
   if (!Array.isArray(peers) || !peers.every(isPeerView)) return null;
 
-  return { type: "welcome", protocolVersion, you, peers };
+  if (!Array.isArray(producers) || !producers.every(isProducerView)) {
+    return null;
+  }
+
+  return { type: "welcome", protocolVersion, you, peers, producers };
 }

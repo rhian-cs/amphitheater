@@ -575,3 +575,79 @@ loadFailed flag) so a failed repaint never masquerades as a failed
 write; the error copy stays reserved for the write itself.
 
 Gates after: client 44 (+2), server 65, e2e 4/4, typecheck, lint.
+
+## 2026-10-05 · Task 4a: mediasoup signaling (server)
+
+The media plane exists: a browser can now negotiate WebRTC
+transports, produce a screen share, and have peers consume it — all
+through the room ws, no new endpoints.
+
+- **`mediasoup@3.28`** joins the server (the SFU — the one dependency
+  this task exists to adopt; justification in CONTEXT). pnpm 12
+  denied its postinstall; allowed deliberately via the repo's
+  existing `pnpm-workspace.yaml` `allowBuilds` map (esbuild was
+  already there). Two 3.28 API realities: `createWorker()` is async,
+  and shipped types live under the `mediasoup/types` subpath — the
+  root exports runtime values only.
+- **Protocol v3** (shared): seven media request/reply pairs,
+  `new-producer` fan-out, welcome's `producers` late-join snapshot,
+  four media error codes (`unknown-transport`, `unknown-producer`,
+  `already-shared`, `media-failed`) that error WITHOUT closing —
+  races like "producer stopped while consuming" are normal life,
+  unlike malformed frames. Media replies carry no request id: one
+  outstanding media request per client at a time (documented
+  contract). RTP/DTLS structs are opaque `object`s on the wire;
+  mediasoup validates them authoritatively at the transport call.
+- **`server/src/media.ts`**: one worker + one router for the process
+  (homelab scale; multi-worker is a measured decision, not a
+  default), worker spawns lazily on first share — idle servers and
+  every non-media test pay nothing. Per peer: 1 send + 1 recv
+  transport, 1 producer per kind; self-consume reads as
+  unknown-producer (sharers preview locally). Teardown methods RETURN
+  what closed; `mediaSignaling.ts` + `wire.ts` (OPEN-guarded sends —
+  async replies can outlive their socket) do the fan-out. Codecs:
+  Opus + VP8; consumers unpaused from birth.
+- **Wire-up**: welcome carries the producer snapshot; produce fans
+  `new-producer`; stop/leave close producers and their consumers
+  room-wide (`producer-closed` + per-owner `consumer-closed`);
+  registry reap closes the room's media state as a safety net; app
+  close shuts the worker. Media messages share the existing
+  sliding-window rate limiter (a full share flow is ~9 messages,
+  under the 20/10 s cap). Env: `AMPHI_MEDIA_LISTEN_IP` (default
+  `127.0.0.1`; Docker wants `0.0.0.0` + `AMPHI_MEDIA_ANNOUNCED_IP`
+  with the UDP 40000-49999 range published), `AMPHI_RTC_MIN_PORT`/
+  `AMPHI_RTC_MAX_PORT`.
+- **Tests**: new `mediaSignaling.test.ts` — real worker, signaling
+  level, crafted-but-valid RTP/DTLS structs (3.28 requires explicit
+  payloadTypes); one worker per suite, fresh room per test, buffered
+  per-type frame reader for teardown bursts. Client fixtures updated
+  for v3 (welcome without `producers` now parses to null — that's the
+  skew guard doing its job; RoomStatus maps the four new codes to
+  copy pending 4b's client-side split of request vs connection
+  errors).
+
+Gates: server 74 (was 65, +9), client 44, e2e 4/4, typecheck, lint.
+
+## 2026-10-05 · Media module split + architecture diagrams in CONTEXT
+
+`src/media.ts` (460 lines) and `src/mediaSignaling.ts` (250) grew
+past comfortable review size. Both are now packages, one file per
+concern — the seams were already there (state vs. mediasoup calls
+vs. frame handling); the split just made them explicit contracts:
+
+- `src/media/`: `types.ts` (shared shapes), `routerResource.ts`
+  (lazy one-worker-one-router lifecycle + ICE binding),
+  `roomState.ts` (bookkeeping maps, the largest file at ~125
+  lines), op files `transport.ts`/`produce.ts`/`consume.ts`/
+  `teardown.ts`, `index.ts` composing them into the public API.
+  No behavior change — the ops are the old methods verbatim,
+  lifted onto (state, router) deps instead of closures.
+- `src/mediaSignaling/`: `index.ts` (dispatch switch, now three
+  lines per case), `context.ts` (SignalContext + reply), frame
+  handlers `transport.ts`/`share.ts`/`watch.ts`/`teardown.ts` —
+  named for who sends them, matching the flow diagrams.
+- The 4a wiring + share-session mermaid diagrams are saved in
+  CONTEXT.md under "Media plane wiring (4a)".
+
+Gates after: server 74, client 44, e2e 4/4, typecheck, lint —
+identical to before the split (pure refactor).

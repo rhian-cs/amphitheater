@@ -18,7 +18,8 @@
     "@fastify/websocket": "^11.3.1",
     "better-auth": "^1.7.7",
     "drizzle-orm": "1.0.0-rc.4",
-    "fastify": "^5.0.0"
+    "fastify": "^5.0.0",
+    "mediasoup": "^3.28.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

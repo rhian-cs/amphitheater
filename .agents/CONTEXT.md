@@ -95,8 +95,8 @@ pnpm workspace at the root, tooling deduped to the root
 | Package | What |
 |---|---|
 | `client/` | React 19 + Vite SPA — live: landing (`/`: session flip — signed-in create / anonymous join-only with sign-in link) + room page (`/r/:id`: friendly bad-id / room-gone / server-error states, ws room client, named roster with rename, per-reason ended copy, no auto-reconnect), login page (`/login`: first-run administrator setup vs sign-in, error codes → typed copy), admin pane (`/admin`: 5 s-polled rooms + accounts tables — writes (create/role/delete) trigger an immediate refetch and the write's busy state spans write+repaint, so tables update the moment a write lands, poll is catch-up, account creation with once-only one-time-password hand-off card, role change/delete tucked into a per-row three-dots menu (Radix dropdown-menu — the one client UI dependency: accessible menus mean outside-click/Escape/focus/ARIA semantics we'd otherwise hand-roll; reused by Task 4 tile controls) behind an in-app confirmation (native `<dialog>` in `components/ConfirmDialog.tsx`: modal focus trap, Escape-as-cancel, backdrop for free) that names the account before firing; last-admin copy), guest identity (`localStorage` adjective-noun names), all copy via i18next (typed keys); planned: video tiles + share controls (Task 4) |
-| `server/` | Fastify + `@fastify/helmet` + pino logging — `src/app.ts` is the composition root (one app shape: `auth` + `db` are required options — never conditionally wired; tests use `test/helpers.ts` `buildTestApp()` = fresh `:memory:` db per call + `bootstrapAdmin()` first-user sign-in, so production and tests run the identical app); routes live in `src/routes/` (`health`/`setup`/`auth`/`rooms`/`admin`/`roomWs`/`static`, one file per route family, business logic in `src/rooms.ts` registry + `src/session.ts` session lookup shared by both gates) — live: `GET /api/health`, `POST /api/rooms` (3d: session required; mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate, 10 s join timeout, per-connection rename + `peer-renamed` fan-out, sliding-window rate limit), room TTL reaping (re-armed on last leave), static SPA serving (`@fastify/static` on `client/dist` when present; SPA fallback for non-api GET/HEAD; JSON 404s otherwise), Better Auth (3b: `/api/auth/*` mounted the documented Fastify way — username plugin + synthetic emails, closed registration, sessions; 3c: first-user-is-admin via databaseHooks, last-admin guard), `GET /api/setup`, admin API (3e: `GET /api/admin/rooms|users`, `POST /api/admin/users` with 12-char one-time password, role change + delete with last-admin guard), database: `node:sqlite` via Drizzle (`src/db/`: schema mirroring Better Auth's contract + `connection.ts` — open, FK pragma, boot-time `migrate()` from committed `drizzle/`); env: `PORT`/`HOST`/`LOG_LEVEL`/`AMPHI_ALLOWED_ORIGINS`/`AMPHI_DB_PATH` (default `data/amphi.db`, gitignored)/`BETTER_AUTH_SECRET` (required in production); planned: desktop token auth (3f, decision pending), mediasoup signaling (Task 4) |
-| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION` = 2, room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair, `RoomView`, admin API shapes (`/admin` subpath: `AdminRoomView`/`AdminUserView`/`CreateAccountResponse`), display-name rules `isValidDisplayName`/`MAX_DISPLAY_NAME_LENGTH` + `generateDisplayName` (old-app word lists), ws message unions incl. `rename`/`peer-renamed` + `parseClientMessage`/`parseServerMessage`) |
+| `server/` | Fastify + `@fastify/helmet` + pino logging — `src/app.ts` is the composition root (one app shape: `auth` + `db` are required options — never conditionally wired; tests use `test/helpers.ts` `buildTestApp()` = fresh `:memory:` db per call + `bootstrapAdmin()` first-user sign-in, so production and tests run the identical app); routes live in `src/routes/` (`health`/`setup`/`auth`/`rooms`/`admin`/`roomWs`/`static`, one file per route family, business logic in `src/rooms.ts` registry + `src/session.ts` session lookup shared by both gates) — live: `GET /api/health`, `POST /api/rooms` (3d: session required; mint + register, 503 at cap), `GET /api/rooms/:id` (slim view, 404 malformed-or-unknown), `GET /api/rooms/:id/ws` (strict join handshake with `PROTOCOL_VERSION` check, `welcome` snapshot, `peer-joined`/`peer-left` fan-out, 64 KiB frame cap, origin gate, 10 s join timeout, per-connection rename + `peer-renamed` fan-out, sliding-window rate limit — media messages ride the same limiter), media SFU (4a: `src/media/` package, one file per concern — `routerResource.ts` owns the lazy one-worker-one-router lifecycle (spawns on first share so idle servers and non-media tests pay nothing), `roomState.ts` the bookkeeping maps, `transport.ts`/`produce.ts`/`consume.ts`/`teardown.ts` the mediasoup call sequences, `types.ts` shared shapes, `index.ts` composition; per-peer 1 send + 1 recv transport, 1 producer per kind; teardown ops RETURN what closed so the `src/mediaSignaling/` package (dispatch in `index.ts`, frame handlers `transport.ts`/`share.ts`/`watch.ts`/`teardown.ts`, shared `context.ts`) + `src/wire.ts` (OPEN-guarded sends) do the fan-out; `welcome` carries the live-producers snapshot, produce fans `new-producer` out, stop/leave close producers + their consumers room-wide; self-consume reads as unknown-producer — sharers preview locally; Opus + VP8 codecs, consumers created unpaused), room TTL reaping (re-armed on last leave), static SPA serving (`@fastify/static` on `client/dist` when present; SPA fallback for non-api GET/HEAD; JSON 404s otherwise), Better Auth (3b: `/api/auth/*` mounted the documented Fastify way — username plugin + synthetic emails, closed registration, sessions; 3c: first-user-is-admin via databaseHooks, last-admin guard), `GET /api/setup`, admin API (3e: `GET /api/admin/rooms|users`, `POST /api/admin/users` with 12-char one-time password, role change + delete with last-admin guard), database: `node:sqlite` via Drizzle (`src/db/`: schema mirroring Better Auth's contract + `connection.ts` — open, FK pragma, boot-time `migrate()` from committed `drizzle/`); env: `PORT`/`HOST`/`LOG_LEVEL`/`AMPHI_ALLOWED_ORIGINS`/`AMPHI_MEDIA_LISTEN_IP` (ICE bind; default `127.0.0.1` — Docker wants `0.0.0.0` + `AMPHI_MEDIA_ANNOUNCED_IP`, and the UDP RTC range 40000-49999 published)/`AMPHI_RTC_MIN_PORT`/`AMPHI_RTC_MAX_PORT`/`AMPHI_DB_PATH` (default `data/amphi.db`, gitignored)/`BETTER_AUTH_SECRET` (required in production); planned: desktop token auth (3f, decision pending) |
+| `shared/` | `@amphi/shared` — protocol types + constants; the only thing crossing package lines (live: `PROTOCOL_VERSION` = 3 (4a: media signaling), room-id format + `isRoomId`, caps `MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair, `RoomView`, admin API shapes (`/admin` subpath: `AdminRoomView`/`AdminUserView`/`CreateAccountResponse`), display-name rules `isValidDisplayName`/`MAX_DISPLAY_NAME_LENGTH` + `generateDisplayName` (old-app word lists), ws message unions incl. `rename`/`peer-renamed` and, since 4a, the seven media pairs (`create-transport`/`transport-created`, `connect-transport`/`transport-connected`, `produce`/`produced`, `stop-produce`→`producer-closed`, `consume`/`consumed`, `stop-consume`→`consumer-closed`, `get-router-capabilities`/`router-capabilities`), `new-producer` fan-out, welcome's `producers` late-join snapshot, four media error codes; RTP/DTLS structs are opaque `object`s on the wire — mediasoup owns and validates their shape + `parseClientMessage`/`parseServerMessage`) |
 | `e2e/` | `@amphi/e2e` — Playwright web e2e: real Chromium against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving and a **throwaway database** — the wipe lives in the webServer command, NOT config top level, because Playwright loads the config module in every worker); setup project bootstraps the administrator via the real setup screen and saves `storageState`; tests: admin+guest room flow (create → deep-link join → rosters → rename → part), admin pane end-to-end (create account → one-time password signs in → not-admin → last-admin guard), bad-link page |
 | `desktop/` | (Task 5) Electron shell, Jellyfin model, preload bridge `window.amphiDesktop`, vendored Relay modules |
 
@@ -111,7 +111,66 @@ Testing: vitest (unit + integration incl. `app.inject()`) per package,
 Playwright web e2e against the served build; Playwright-Electron for the
 desktop. `getDisplayMedia` stays out of CI (manual capture checklist).
 
-Diagrams: `.scratch/ARCHITECTURE.md`.
+Diagrams: `.scratch/ARCHITECTURE.md` (whole system); media plane below.
+
+### Media plane wiring (4a)
+
+Module wiring — what was added and how frames flow:
+
+```mermaid
+flowchart TB
+    subgraph browser["Browser peers"]
+        SHARER["Sharer - getDisplayMedia"]
+        VIEWER["Viewer - joins by link"]
+    end
+
+    subgraph server["Server process - one Node app"]
+        WS["roomWs.ts - join, roster, rate limit"]
+        SIG["mediaSignaling - media frames"]
+        WIRE["wire.ts - OPEN-guarded sends"]
+        MEDIA["media - SFU state machine"]
+        MS["mediasoup worker - one router, lazy spawn"]
+    end
+
+    SHARER -- "wss JSON signaling" --> WS
+    VIEWER -- "wss JSON signaling" --> WS
+    WS --> SIG
+    SIG --> MEDIA
+    SIG --> WIRE
+    WIRE --> VIEWER
+    MEDIA --> MS
+    MS -. "SRTP over UDP direct" .-> SHARER
+    MS -. "SRTP over UDP direct" .-> VIEWER
+```
+
+A share session over the wire (protocol v3 message pairs):
+
+```mermaid
+sequenceDiagram
+    participant S as Sharer
+    participant V as Viewer
+    participant SRV as Server
+
+    S->>SRV: create-transport send
+    SRV-->>S: transport-created
+    S->>SRV: connect-transport then produce
+    SRV-->>S: produced
+    SRV-->>V: new-producer fan-out
+    V->>SRV: get-router-capabilities
+    SRV-->>V: router-capabilities
+    V->>SRV: create-transport recv then consume
+    SRV-->>V: consumed
+    Note over V,SRV: media itself is direct UDP to the worker - never crosses ws
+    S->>SRV: stop-produce or sharer leaves
+    SRV-->>V: producer-closed then consumer-closed
+```
+
+Notes: `media/` is socket-blind (outcomes + teardown results, never
+frames); late joiners get the live `producers` snapshot in `welcome`
+instead of live `new-producer` frames; the worker spawns on first
+`create-transport`; in production the UDP arrows bypass Caddy —
+signaling rides WSS, media goes straight to the worker's RTC ports.
+
 
 ## Running & developing
 

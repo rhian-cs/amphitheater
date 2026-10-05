@@ -4,7 +4,11 @@ import type { EndedReason, RoomConnection } from "../../useRoomSocket";
 import { RenameForm } from "./RenameForm";
 import { Roster } from "./Roster";
 
-/** Ended reasons → copy keys: codes at the logic layer, prose at render. */
+/** Ended reasons → copy keys: codes at the logic layer, prose at render.
+ *
+ * The four media codes are connection-ending only in type space today
+ * (this client sends no media messages yet); 4b's client splits
+ * request-scoped media errors from connection-ending ones. */
 const ENDED_COPY_KEYS = {
   "connection-lost": "room.live.ended.connectionLost",
   "protocol-mismatch": "room.live.ended.protocolMismatch",
@@ -12,6 +16,10 @@ const ENDED_COPY_KEYS = {
   "room-not-found": "room.live.ended.roomNotFound",
   "invalid-message": "room.live.ended.invalidMessage",
   "rate-limited": "room.live.ended.rateLimited",
+  "unknown-transport": "room.live.ended.mediaFailed",
+  "unknown-producer": "room.live.ended.mediaFailed",
+  "already-shared": "room.live.ended.alreadyShared",
+  "media-failed": "room.live.ended.mediaFailed",
 } as const satisfies Record<EndedReason, string>;
 
 /** Presentational: one component per connection phase (tested directly). */
