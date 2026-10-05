@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PeerId, ProducerView } from "@amphi/shared/protocol";
+import type { WatchTransport } from "./watchClient";
+import type { Watcher } from "./watchClient";
+import { useWatchedShares } from "./useWatchedShares";
+
+const TRANSPORT: WatchTransport = {
+  request: () => Promise.reject(new Error("not used here")),
+  send: () => {},
+};
+
+/** A watcher double: records calls, plays back watched ids and shares. */
+function fakeWatcher(): Watcher {
+  const watched = new Set<string>();
+
+  return {
+    watch: vi.fn(async (producer: ProducerView) => {
+      watched.add(producer.producerId);
+    }),
+    unwatch: vi.fn((producerId: string) => {
+      watched.delete(producerId);
+    }),
+    get watched() {
+      return watched;
+    },
+    close: vi.fn(() => {
+      watched.clear();
+    }),
+    shares: [],
+    subscribe: vi.fn(() => () => {}),
+  };
+}
+
+type HookProps = {
+  you: PeerId | undefined;
+  producers: ProducerView[];
+};
+
+function renderWatchHook(initial: HookProps) {
+  const watcher = fakeWatcher();
+  const createWatcherFn = vi.fn(() => watcher);
+  const rendered = renderHook(
+    ({ you, producers }: HookProps) =>
+      useWatchedShares(TRANSPORT, you, producers, createWatcherFn),
+    { initialProps: initial },
+  );
+
+  return { ...rendered, watcher };
+}
+
+const OWN: ProducerView = { peerId: "aaaa", producerId: "p0", kind: "video" };
+const THEIRS: ProducerView = {
+  peerId: "bbbb",
+  producerId: "p1",
+  kind: "video",
+};
+
+describe("useWatchedShares", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("watches other peers' producers and skips its own", () => {
+    const { result, watcher } = renderWatchHook({
+      you: "aaaa",
+      producers: [OWN, THEIRS],
+    });
+
+    expect(watcher.watch).toHaveBeenCalledWith(THEIRS);
+    expect(watcher.watch).not.toHaveBeenCalledWith(OWN);
+    expect(result.current.shares).toEqual([]);
+  });
+
+  it("unwatches producers that leave the room state", () => {
+    const { rerender, watcher } = renderWatchHook({
+      you: "aaaa",
+      producers: [THEIRS],
+    });
+
+    rerender({ you: "aaaa", producers: [] });
+
+    expect(watcher.unwatch).toHaveBeenCalledWith("p1");
+  });
+
+  it("closes the watcher when the session is not joined", () => {
+    const { rerender, watcher } = renderWatchHook({
+      you: "aaaa",
+      producers: [THEIRS],
+    });
+
+    rerender({ you: undefined, producers: [THEIRS] });
+
+    expect(watcher.close).toHaveBeenCalled();
+  });
+
+  it("closes the watcher on unmount", () => {
+    const { unmount, watcher } = renderWatchHook({
+      you: "aaaa",
+      producers: [THEIRS],
+    });
+
+    unmount();
+
+    expect(watcher.close).toHaveBeenCalled();
+  });
+});

@@ -143,6 +143,16 @@
           "media-failed": "Sharing hit a problem — try again.",
           "connection-lost": "Connection lost — reload the page to rejoin."
         }
+      },
+      "watch": {
+        "listLabel": "Live screen shares",
+        "tileLabel": "{{name}} is sharing a screen",
+        "mute": "Mute",
+        "unmute": "Unmute",
+        "volume": "Volume",
+        "fullscreen": "Fullscreen",
+        "exitFullscreen": "Exit fullscreen",
+        "unknownSharer": "Someone"
       }
     },
     "waiting": {

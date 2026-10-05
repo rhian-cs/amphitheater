@@ -5,7 +5,7 @@ This file grows without bound by design; **do not read it wholesale into
 a session**. Consult it on demand: grep for a keyword, task number, or
 date (`grep -n "Task 2b" .agents/HISTORY.md`) and read only the matching
 section. When a decision is made or a slice ships, append one entry here
-in the same change — and if it changes *current reality*, also update
+in the same change — and if it changes _current reality_, also update
 `.agents/CONTEXT.md`, which describes only the present.
 
 ---
@@ -127,7 +127,7 @@ Review feedback (2a) folded in: `ROOM_TTL_MS = 60 * 60 * 1000` (tests
 compare against the imported constant); vertical-spacing style rule
 added to AGENTS.md (rule 10 — blank lines between guards/work/return);
 relative imports keep explicit `.js` extensions — required by Node ESM +
-`moduleResolution: nodenext` (the specifier names the *emitted* file;
+`moduleResolution: nodenext` (the specifier names the _emitted_ file;
 `rewriteRelativeImportExtensions` exists but the `.js` convention is the
 boring ecosystem standard).
 
@@ -339,7 +339,8 @@ a 21-frame rename flood arrives in one event-loop turn, and
 `once`-per-await drains drop everything after the first frame; collect
 with a standing listener. Verified end-to-end against the running dev
 stack: named joins, rename echo + fan-out. Next: 2e (`@fastify/static`
-+ SPA fallback + Playwright web e2e).
+
+- SPA fallback + Playwright web e2e).
 
 **Review feedback folded in (same change):** `shared/src` split by
 concern into `rooms.ts` / `names.ts` / `protocol.ts` / `health.ts`,
@@ -366,7 +367,7 @@ non-GET keep JSON 404s. `AppOptions.clientDist` injects a fixture dir
 so the 4 static tests are deterministic regardless of whether a real
 build sits at the default path. New workspace package `@amphi/e2e`:
 Playwright Chromium against the **served build** — root `test:e2e`
-builds shared → server → client, config boots the *built* server
+builds shared → server → client, config boots the _built_ server
 (`node dist/index.js`, not tsx) on :4318 (3000/5173 belong to dev),
 `/api/health` readiness. Tests: two browser contexts (= two separate
 localStorage identities, like two real people) — create room → deep
@@ -394,7 +395,7 @@ the build logs "API-only mode" instead of crashing.
 ## 2026-10-04 · Task 3 shipped: users + admin (3a–3e) — accounts, sessions, first-user-is-admin, permissions, admin pane
 
 **3a — database + migrations.** `node:sqlite` via Drizzle, per the
-frozen plan. The catch: drizzle's *stable* line (0.45) has **no
+frozen plan. The catch: drizzle's _stable_ line (0.45) has **no
 node:sqlite driver** — its docs page for it is a known hallucination
 (docs issue #681); the driver shipped only in the 1.0 line. Resolved by
 pinning `drizzle-orm@1.0.0-rc.4` + `drizzle-kit@1.0.0-rc.4`, which is
@@ -461,7 +462,7 @@ module in every worker** — a top-level `rmSync` of the e2e DB deleted
 the live database out from under the running webServer, surfacing as
 sqlite "attempt to write a readonly database". The wipe now lives in
 the webServer shell command (runs exactly once, pre-boot). Diagnosis
-was slowed by playwright hiding webServer *stdout* (pino lives there;
+was slowed by playwright hiding webServer _stdout_ (pino lives there;
 only stderr shows) — redirect to a file when debugging. (2) Server
 vitest now runs `fileParallelism: false`: scrypt (auth tests) vs
 timing-sensitive ws tests starved each other's budgets in concurrent
@@ -501,7 +502,7 @@ sites now share it.
 Two structural debts from Task 3, paid down before the SFU lands.
 
 **One app shape.** `buildApp` no longer conditionally wires subsystems:
-`auth` and `db` are *required* options. Previously rooms/ws/static/health
+`auth` and `db` are _required_ options. Previously rooms/ws/static/health
 tests built apps without them, which meant the test suite ran a
 different app than production — and a forgotten wire-up in index.ts
 would have booted a server with room creation ungated (a silent,
@@ -516,7 +517,7 @@ test closes it — each app starts virgin, so nothing ever needs
 don't assert identity just skip `bootstrapAdmin` (the only heavy part
 is scrypt, ~100 ms per bootstrap, paid where it already was paid).
 New test pinning the gate: POST /api/rooms 401s anonymous. `clientDist`
-stays an optional probe — it gates on the *filesystem* (was the client
+stays an optional probe — it gates on the _filesystem_ (was the client
 built?), not on wiring that could be forgotten.
 
 **routes/ directory.** `server/src/` had route handlers spread across
@@ -700,3 +701,34 @@ a TypeError. e2e covers both: the quiet cancel branch (picker's
 NotAllowedError injected via addInitScript — headless has no picker)
 and the honest-failure branch (headless's real missing-mediaDevices
 shape), each asserting the room survives.
+
+## 2026-10-05 · Task 4c: the watch side — shares become tiles
+
+Watching: `media/watchClient.ts` (one lazy Device + one recv
+transport shared by every consumer, one consumer per other-peer
+producer, tracks grouped by sharer; a raced/failed watch just never
+becomes a tile — `close()` tears down and resets for reuse),
+`media/useWatchedShares.ts` bridging room producers state to the
+watcher via useSyncExternalStore (own producers skipped — sharers
+preview locally; watcher closes on session end and unmount). UI:
+`ShareTiles`/`ShareTile` — one tile per sharer on the squarest grid
+(`tileGrid()`, pure + unit-tested), per-tile mute (MUTED BY DEFAULT —
+browsers block unmuted autoplay without a gesture, and surprise
+screen audio is rude) + volume + container fullscreen. Structural
+change with the slice: `mediaRequest` became a FIFO QUEUE in
+roomSocket — sharing and watching are independent callers on one
+socket, so the one-outstanding-request contract is now enforced at
+the socket, not by UI discipline. consumer-closed frames are
+deliberately inert client-side (announceTeardown always pairs them
+with producer-closed, and tiles key off producers).
+
+e2e grew the one test where media genuinely flows end to end: an
+injected synthetic canvas capture shares through REAL ICE/DTLS/SRTP
+and a second page watches the live tile via the late-join snapshot
+(debugging note: captureStream only captures on paint — the canvas
+must keep repainting or the producer ships silence; verified with a
+patched RTCPeerConnection probe: both directions reached
+ice:connected, tile readyState 4).
+
+Gates: server 74, client 93, e2e 7, typecheck + lint PASS. Manual
+watch-side checklist appended to `.scratch/CAPTURE-CHECKLIST.md`.

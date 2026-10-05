@@ -15,6 +15,7 @@ const NOOP_HANDLERS: RoomSocketHandlers = {
   onPeerJoined: () => {},
   onPeerLeft: () => {},
   onPeerRenamed: () => {},
+  onProducerEvent: () => {},
   onRejected: () => {},
   onClosed: () => {},
 };
@@ -62,6 +63,17 @@ describe("connectToRoom", () => {
         onPeerLeft: (peerId) => calls.push(`peer-left:${peerId}`),
         onPeerRenamed: (peerId, name) =>
           calls.push(`renamed:${peerId}:${name}`),
+        onProducerEvent: (event) => {
+          if (event.type === "new") {
+            calls.push(
+              `new-producer:${event.producer.peerId}:${event.producer.kind}`,
+            );
+          } else if (event.type === "closed") {
+            calls.push(`producer-closed:${event.producerId}`);
+          } else {
+            calls.push(`consumer-closed:${event.consumerId}`);
+          }
+        },
         onRejected: (code) => calls.push(`rejected:${code}`),
         onClosed: () => calls.push("closed"),
       },
@@ -87,6 +99,14 @@ describe("connectToRoom", () => {
       displayName: "swift-heron",
     });
     socket.receive({ type: "peer-left", peerId: "bbbb" });
+    socket.receive({
+      type: "new-producer",
+      peerId: "cccc",
+      producerId: "p1",
+      kind: "video",
+    });
+    socket.receive({ type: "producer-closed", producerId: "p1" });
+    socket.receive({ type: "consumer-closed", consumerId: "c1" });
     socket.receive({ type: "error", code: "room-full" });
     socket.receive({ type: "error", code: "rate-limited" });
     socket.close();
@@ -96,6 +116,9 @@ describe("connectToRoom", () => {
       "peer-joined:bold-lynx",
       "renamed:bbbb:swift-heron",
       "peer-left:bbbb",
+      "new-producer:cccc:video",
+      "producer-closed:p1",
+      "consumer-closed:c1",
       "rejected:room-full",
       "rejected:rate-limited",
       "closed",
@@ -162,6 +185,9 @@ describe("connectToRoom", () => {
 });
 
 describe("media requests over the room socket", () => {
+  /** One macrotask: enough for the request queue to flush its head. */
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
   function connectedSocket(handlers: Partial<RoomSocketHandlers> = {}): {
     roomSocket: RoomSocket;
     socket: FakeWebSocket;
@@ -185,6 +211,9 @@ describe("media requests over the room socket", () => {
     });
 
     const reply = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+
+    await flush(); // the queue sends in a microtask — let it out first
+
     socket.receive({
       type: "peer-joined",
       peer: { id: "bbbb", displayName: "bold-lynx" },
@@ -209,6 +238,9 @@ describe("media requests over the room socket", () => {
       type: "create-transport",
       direction: "send",
     });
+
+    await flush();
+
     socket.receive({ type: "error", code: "already-shared" });
 
     await expect(reply).rejects.toBe("already-shared");
@@ -216,6 +248,9 @@ describe("media requests over the room socket", () => {
 
     // The connection lives on: the next request still round-trips.
     const retry = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+
+    await flush();
+
     socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
     await expect(retry).resolves.toMatchObject({ type: "router-capabilities" });
   });
@@ -230,6 +265,9 @@ describe("media requests over the room socket", () => {
       kind: "video",
       rtpParameters: {},
     });
+
+    await flush();
+
     socket.receive({ type: "error", code: "rate-limited" });
 
     await expect(reply).rejects.toBe("rate-limited");
@@ -255,17 +293,32 @@ describe("media requests over the room socket", () => {
     await expect(reply).rejects.toBe("connection-lost");
   });
 
-  it("refuses a second request while one is in flight", async () => {
+  it("serializes concurrent requests — one outstanding, in order", async () => {
     const { roomSocket, socket } = connectedSocket();
 
+    // Sharing and watching are independent callers on one socket; the
+    // queue — not UI discipline — upholds the protocol's contract.
     const first = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+    const second = roomSocket.mediaRequest({ type: "get-router-capabilities" });
 
-    await expect(
-      roomSocket.mediaRequest({ type: "get-router-capabilities" }),
-    ).rejects.toThrow("already in flight");
+    await flush();
 
-    socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
-    await expect(first).resolves.toMatchObject({ type: "router-capabilities" });
+    // Only the first has been sent; the second waits its turn.
+    expect(socket.sent.slice(1)).toEqual([
+      JSON.stringify({ type: "get-router-capabilities" }),
+    ]);
+
+    socket.receive({ type: "router-capabilities", rtpCapabilities: { n: 1 } });
+    await expect(first).resolves.toMatchObject({ rtpCapabilities: { n: 1 } });
+
+    // Now the second goes out and answers in its turn.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(socket.sent.slice(2)).toEqual([
+      JSON.stringify({ type: "get-router-capabilities" }),
+    ]);
+
+    socket.receive({ type: "router-capabilities", rtpCapabilities: { n: 2 } });
+    await expect(second).resolves.toMatchObject({ rtpCapabilities: { n: 2 } });
   });
 
   it("sends fire-and-forget frames while open and drops them after close", () => {

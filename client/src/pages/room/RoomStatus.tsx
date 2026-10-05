@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
-import type { PeerView } from "@amphi/shared/protocol";
+import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../useRoomSocket";
 import type { ScreenShareState } from "../../media/useScreenShare";
+import type { WatchedShare } from "../../media/watchClient";
 import { RenameForm } from "./RenameForm";
 import { Roster } from "./Roster";
 import { ShareControls } from "./ShareControls";
+import { ShareTiles } from "./ShareTiles";
 
 /** Ended reasons → copy keys: codes at the logic layer, prose at render.
  *
@@ -25,12 +27,15 @@ export function RoomStatus({
   connection,
   rename,
   share,
+  watched,
   onStartShare,
   onStopShare,
 }: {
   connection: RoomConnection;
   rename: (displayName: string) => void;
   share: ScreenShareState;
+  /** Other peers' live shares — the tiles this peer watches. */
+  watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
 }) {
@@ -50,6 +55,7 @@ export function RoomStatus({
           peers={connection.peers}
           rename={rename}
           share={share}
+          watched={watched}
           onStartShare={onStartShare}
           onStopShare={onStopShare}
         />
@@ -68,6 +74,7 @@ function JoinedRoom({
   peers,
   rename,
   share,
+  watched,
   onStartShare,
   onStopShare,
 }: {
@@ -75,10 +82,17 @@ function JoinedRoom({
   peers: PeerView[];
   rename: (displayName: string) => void;
   share: ScreenShareState;
+  watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
 }) {
   const { t } = useTranslation();
+
+  // Tiles never show this peer's own share (local preview covers it),
+  // so a missing peer can only be a race — a name is still owed.
+  const nameOf = (peerId: PeerId): string =>
+    peers.find((peer) => peer.id === peerId)?.displayName ??
+    t("room.live.watch.unknownSharer");
 
   return (
     <>
@@ -88,7 +102,9 @@ function JoinedRoom({
         onStart={onStartShare}
         onStop={onStopShare}
       />
-      {share.phase === "sharing" ? null : (
+      {watched.length > 0 ? (
+        <ShareTiles shares={watched} nameOf={nameOf} />
+      ) : share.phase === "sharing" ? null : (
         <>
           <h1 className="mt-6 flex items-center justify-center gap-3 text-xl font-semibold">
             <span className="size-2.5 animate-pulse rounded-full bg-amber-400" />

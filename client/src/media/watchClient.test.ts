@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
+import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
+import type { ServerMessage } from "@amphi/shared/protocol";
+import {
+  createWatcher,
+  type RecvDeviceLike,
+  type RecvTransportLike,
+  type WatchTransport,
+} from "./watchClient";
+
+/**
+ * Fakes mirroring the mediasoup-client contract watchClient relies on:
+ * transport.consume() emits "connect" once (first consumer wires DTLS),
+ * then resolves a consumer whose track the tile plays.
+ */
+
+class FakeTrack {
+  stopped = false;
+  readonly kind: string;
+
+  constructor(kind: string) {
+    this.kind = kind;
+  }
+
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+class FakeConsumer {
+  closed = false;
+  readonly id: string;
+  readonly producerId: string;
+  readonly kind: "audio" | "video";
+  readonly track: FakeTrack;
+
+  constructor(id: string, producerId: string, kind: "audio" | "video") {
+    this.id = id;
+    this.producerId = producerId;
+    this.kind = kind;
+    this.track = new FakeTrack(kind);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+type ConnectListener = (
+  args: { dtlsParameters: object },
+  callback: () => void,
+  errback: (error: Error) => void,
+) => void;
+
+class FakeRecvTransport {
+  private connectListener: ConnectListener | null = null;
+  private connected = false;
+
+  closed = false;
+  consumes: {
+    id: string;
+    producerId: string;
+    kind: "audio" | "video";
+    rtpParameters: object;
+  }[] = [];
+
+  on(_event: "connect", listener: ConnectListener): void {
+    this.connectListener = listener;
+  }
+
+  async consume(options: {
+    id: string;
+    producerId: string;
+    kind: "audio" | "video";
+    rtpParameters: object;
+  }): Promise<FakeConsumer> {
+    if (!this.connected) {
+      this.connected = true;
+
+      await new Promise<void>((resolve, reject) => {
+        this.connectListener?.(
+          { dtlsParameters: { dtls: true } },
+          resolve,
+          (error) => reject(error),
+        );
+      });
+    }
+
+    this.consumes.push(options);
+
+    return new FakeConsumer(options.id, options.producerId, options.kind);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/**
+ * Auto-answering wire: every request gets its protocol reply in order,
+ * mirroring what a real server does. Consume replies carry the
+ * PRODUCER's kind — the request doesn't (and can't) include it, which
+ * is exactly the server's contract. `failConsume` scripts the one
+ * race this side must survive.
+ */
+function fakeWire(
+  producerKind: (producerId: string) => "audio" | "video" = () => "video",
+  failConsume = false,
+): {
+  transport: WatchTransport;
+  sent: MediaClientMessage[];
+} {
+  const sent: MediaClientMessage[] = [];
+  let consumerNo = 0;
+
+  const transport: WatchTransport = {
+    request: async (message: MediaRequestMessage): Promise<ServerMessage> => {
+      sent.push(message);
+
+      switch (message.type) {
+        case "get-router-capabilities":
+          return {
+            type: "router-capabilities",
+            rtpCapabilities: { caps: true },
+          };
+        case "create-transport":
+          return {
+            type: "transport-created",
+            direction: message.direction,
+            transportId: "t1",
+            iceParameters: {},
+            iceCandidates: [],
+            dtlsParameters: {},
+          };
+        case "connect-transport":
+          return {
+            type: "transport-connected",
+            transportId: message.transportId,
+          };
+        case "consume":
+          if (failConsume) throw "unknown-producer";
+
+          consumerNo += 1;
+
+          return {
+            type: "consumed",
+            consumerId: `c${consumerNo}`,
+            producerId: message.producerId,
+            kind: producerKind(message.producerId),
+            rtpParameters: {},
+          };
+        default:
+          throw new Error("unscripted request");
+      }
+    },
+    send: (message) => {
+      sent.push(message);
+    },
+  };
+
+  return { transport, sent };
+}
+
+function fakeDevice(recvs: FakeRecvTransport[]): RecvDeviceLike {
+  return {
+    async load() {},
+    rtpCapabilities: { caps: true },
+    // A fresh transport per create, like the real library.
+    createRecvTransport: () => {
+      const recv = new FakeRecvTransport();
+      recvs.push(recv);
+
+      return recv as unknown as RecvTransportLike;
+    },
+  };
+}
+
+function makeWatcher(failConsume = false): {
+  watcher: ReturnType<typeof createWatcher>;
+  sent: MediaClientMessage[];
+  recvs: FakeRecvTransport[];
+} {
+  const { transport, sent } = fakeWire(
+    (producerId) => (producerId === "p2" ? "audio" : "video"),
+    failConsume,
+  );
+  const recvs: FakeRecvTransport[] = [];
+
+  return {
+    watcher: createWatcher(transport, {
+      createDevice: () => fakeDevice(recvs),
+    }),
+    sent,
+    recvs,
+  };
+}
+
+const VIDEO = { peerId: "bbbb", producerId: "p1", kind: "video" } as const;
+const AUDIO = { peerId: "bbbb", producerId: "p2", kind: "audio" } as const;
+
+describe("createWatcher", () => {
+  it("consumes a sharer's video and audio into one share", async () => {
+    const { watcher, sent } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(AUDIO);
+
+    expect(watcher.shares).toHaveLength(1);
+    expect(watcher.shares[0]).toMatchObject({ peerId: "bbbb" });
+    expect(watcher.shares[0]!.video).toBeInstanceOf(FakeTrack);
+    expect(watcher.shares[0]!.video?.kind).toBe("video");
+    expect(watcher.shares[0]!.audio?.kind).toBe("audio");
+
+    // One bootstrap, one transport, connect fired by the first consume.
+    expect(sent.map((frame) => frame.type)).toEqual([
+      "get-router-capabilities",
+      "create-transport",
+      "consume",
+      "connect-transport",
+      "consume",
+    ]);
+  });
+
+  it("is idempotent per producer — a snapshot and its live event watch once", async () => {
+    const { watcher, sent } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(VIDEO);
+
+    expect(sent.filter((frame) => frame.type === "consume")).toHaveLength(1);
+  });
+
+  it("keeps peers in separate shares", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch({ peerId: "cccc", producerId: "p3", kind: "video" });
+
+    expect(watcher.shares.map((share) => share.peerId)).toEqual([
+      "bbbb",
+      "cccc",
+    ]);
+  });
+
+  it("unwatch stops the consumer and drops the share", async () => {
+    const { watcher, sent } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+
+    watcher.unwatch("p1");
+
+    expect(sent.find((frame) => frame.type === "stop-consume")).toMatchObject({
+      consumerId: "c1",
+    });
+    expect(watcher.shares).toEqual([]);
+  });
+
+  it("survives a consume race: the failed producer never becomes a tile", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { watcher } = makeWatcher(true);
+
+    await watcher.watch(VIDEO);
+
+    expect(watcher.shares).toEqual([]);
+    expect([...watcher.watched]).toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+
+    warn.mockRestore();
+  });
+
+  it("unwatch during a handshake closes the late consumer quietly", async () => {
+    const { watcher, recvs } = makeWatcher();
+
+    const watching = watcher.watch(VIDEO);
+
+    watcher.unwatch("p1");
+    await watching;
+
+    expect(recvs[0]!.consumes).toHaveLength(1); // the consume did happen
+    expect(watcher.shares).toEqual([]); // but it never became a tile
+  });
+
+  it("close tears everything down and the watcher stays reusable", async () => {
+    const { watcher, recvs } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+
+    watcher.close();
+
+    expect(recvs[0]!.closed).toBe(true);
+    expect(watcher.shares).toEqual([]);
+
+    // Reusable: a fresh watch rebuilds device + transport from scratch.
+    await watcher.watch(AUDIO);
+    expect(recvs).toHaveLength(2); // a brand-new recv transport
+    expect(watcher.shares).toHaveLength(1);
+  });
+
+  it("notifies subscribers and keeps the snapshot stable between changes", async () => {
+    const { watcher } = makeWatcher();
+    const listener = vi.fn();
+    const before = watcher.shares;
+
+    watcher.subscribe(listener);
+    await watcher.watch(VIDEO);
+
+    expect(listener).toHaveBeenCalled();
+    expect(watcher.shares).not.toBe(before); // a new reference per change
+  });
+});

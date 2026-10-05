@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
+import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../useRoomSocket";
@@ -13,12 +14,14 @@ function renderStatus(
   connection: RoomConnection,
   rename = vi.fn(),
   share: ScreenShareState = { phase: "idle" },
+  watched: readonly WatchedShare[] = [],
 ): HTMLElement {
   const { container } = render(
     <RoomStatus
       connection={connection}
       rename={rename}
       share={share}
+      watched={watched}
       onStartShare={vi.fn()}
       onStopShare={vi.fn()}
     />,
@@ -58,6 +61,21 @@ describe("RoomStatus", () => {
 
     expect(text).toContain("Share your screen");
     expect(text).toContain("Nobody is sharing yet");
+  });
+
+  it("shows watched tiles instead of waiting copy while others share", () => {
+    const container = renderStatus(JOINED, vi.fn(), { phase: "idle" }, [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+    ]);
+
+    expect(
+      screen.getByRole("list", { name: "Live screen shares" }).tagName,
+    ).toBe("DIV");
+    expect(container.querySelectorAll("video")).toHaveLength(1);
+    // The sharer's name is on the roster AND the tile — both, not one.
+    expect(screen.getAllByText("bold-lynx")).toHaveLength(2);
+    // The waiting pitch yields to the real thing.
+    expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
   it("hides the waiting copy while this peer is sharing", () => {

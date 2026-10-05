@@ -1,15 +1,28 @@
+import type {
+  ClientMessage,
+  MediaErrorCode,
+  PeerId,
+  PeerView,
+  ProducerView,
+  RoomErrorCode,
+  ServerMessage,
+  WelcomeMessage,
+} from "@amphi/shared/protocol";
 import {
   PROTOCOL_VERSION,
   isMediaErrorCode,
   parseServerMessage,
-  type ClientMessage,
-  type MediaErrorCode,
-  type PeerId,
-  type PeerView,
-  type RoomErrorCode,
-  type ServerMessage,
-  type WelcomeMessage,
 } from "@amphi/shared/protocol";
+
+/**
+ * Watch-side producer lifecycle, translated from server frames: a
+ * share appearing, and the two flavors of it going away. Keep as one
+ * event so consumers switch on it exactly once.
+ */
+export type ProducerEvent =
+  | { type: "new"; producer: ProducerView }
+  | { type: "closed"; producerId: string }
+  | { type: "consumer-closed"; consumerId: string };
 
 /** Events the room UI reacts to; the socket layer translates frames into these. */
 export type RoomSocketHandlers = {
@@ -17,6 +30,7 @@ export type RoomSocketHandlers = {
   onPeerJoined: (peer: PeerView) => void;
   onPeerLeft: (peerId: PeerId) => void;
   onPeerRenamed: (peerId: PeerId, displayName: string) => void;
+  onProducerEvent: (event: ProducerEvent) => void;
   /** Fatal error frames only — the media codes are request-scoped and never reach this. */
   onRejected: (code: Exclude<RoomErrorCode, MediaErrorCode>) => void;
   onClosed: () => void;
@@ -112,6 +126,9 @@ export function connectToRoom(
     reject: (reason: MediaRequestReject) => void;
   } | null = null;
 
+  // Tail of the media request queue — send-and-await one at a time.
+  let queueTail: Promise<void> = Promise.resolve();
+
   function failPending(reason: MediaRequestReject): void {
     if (!pending) return;
 
@@ -162,9 +179,31 @@ export function connectToRoom(
       case "peer-renamed":
         handlers.onPeerRenamed(message.peerId, message.displayName);
         return;
+      case "new-producer":
+        handlers.onProducerEvent({
+          type: "new",
+          producer: {
+            peerId: message.peerId,
+            producerId: message.producerId,
+            kind: message.kind,
+          },
+        });
+        return;
+      case "producer-closed":
+        handlers.onProducerEvent({
+          type: "closed",
+          producerId: message.producerId,
+        });
+        return;
+      case "consumer-closed":
+        handlers.onProducerEvent({
+          type: "consumer-closed",
+          consumerId: message.consumerId,
+        });
+        return;
       default:
-        // Media frames nobody is waiting for (new-producer and friends
-        // are the watch side, task 4c) — nothing to do yet.
+        // Nothing else arrives unsolicited — media replies are matched
+        // to pending requests above.
         return;
     }
   };
@@ -188,27 +227,45 @@ export function connectToRoom(
       send({ type: "rename", displayName: newName });
     },
 
-    mediaRequest: (message) =>
-      new Promise<ServerMessage>((resolve, reject) => {
-        if (socket.readyState !== SocketCtor.OPEN) {
-          reject("connection-lost");
+    mediaRequest: (message) => {
+      // FIFO queue: the protocol allows ONE outstanding media request
+      // per connection (replies carry no request id), and sharing and
+      // watching are independent callers on the same socket — the
+      // queue is the contract's enforcement point, not UI discipline.
+      const run = () =>
+        new Promise<ServerMessage>((resolve, reject) => {
+          if (socket.readyState !== SocketCtor.OPEN) {
+            reject("connection-lost");
 
-          return;
-        }
+            return;
+          }
 
-        if (pending) {
-          // Contract violation (one outstanding request) — a bug loud
-          // enough to break the UI flow, so it surfaces as a thrown
-          // Error, not a share-state code.
-          reject(new Error("media request already in flight"));
+          if (pending) {
+            // Contract violation (one outstanding request) — a bug loud
+            // enough to break the UI flow, so it surfaces as a thrown
+            // Error, not a share-state code.
+            reject(new Error("media request already in flight"));
 
-          return;
-        }
+            return;
+          }
 
-        pending = { expected: MEDIA_REPLY_TYPE[message.type], resolve, reject };
+          pending = {
+            expected: MEDIA_REPLY_TYPE[message.type],
+            resolve,
+            reject,
+          };
 
-        socket.send(JSON.stringify(message));
-      }),
+          socket.send(JSON.stringify(message));
+        });
+
+      const result = queueTail.then(run, run);
+      queueTail = result.then(
+        () => {},
+        () => {},
+      );
+
+      return result;
+    },
 
     mediaSend: (message) => {
       send(message);

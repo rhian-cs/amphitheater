@@ -63,7 +63,12 @@ describe("useRoomSocket", () => {
       peers: [{ id: "bbbb", displayName: "bold-lynx" }],
     });
 
-    act(() => socket.receive({ type: "peer-joined", peer: { id: "cccc", displayName: "swift-heron" } }));
+    act(() =>
+      socket.receive({
+        type: "peer-joined",
+        peer: { id: "cccc", displayName: "swift-heron" },
+      }),
+    );
 
     expect(result.current.connection).toMatchObject({
       peers: [
@@ -86,14 +91,22 @@ describe("useRoomSocket", () => {
     act(() => join(socket));
 
     act(() =>
-      socket.receive({ type: "peer-renamed", peerId: "bbbb", displayName: "swift-heron" }),
+      socket.receive({
+        type: "peer-renamed",
+        peerId: "bbbb",
+        displayName: "swift-heron",
+      }),
     );
     expect(result.current.connection).toMatchObject({
       peers: [{ id: "bbbb", displayName: "swift-heron" }],
     });
 
     act(() =>
-      socket.receive({ type: "peer-renamed", peerId: "aaaa", displayName: "renamed-self" }),
+      socket.receive({
+        type: "peer-renamed",
+        peerId: "aaaa",
+        displayName: "renamed-self",
+      }),
     );
     expect(result.current.connection).toMatchObject({
       you: "aaaa",
@@ -111,6 +124,61 @@ describe("useRoomSocket", () => {
     expect(socket.sent.at(-1)).toBe(
       JSON.stringify({ type: "rename", displayName: "bold-lynx" }),
     );
+  });
+
+  it("tracks producers: welcome snapshot, live arrivals, closures, no duplicates", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      socket.open();
+      socket.receive({
+        type: "welcome",
+        protocolVersion: PROTOCOL_VERSION,
+        you: "aaaa",
+        peers: [],
+        producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
+      });
+    });
+    expect(result.current.producers).toEqual([
+      { peerId: "bbbb", producerId: "p1", kind: "video" },
+    ]);
+
+    act(() => {
+      // The same share racing its own snapshot event stays single.
+      socket.receive({
+        type: "new-producer",
+        peerId: "bbbb",
+        producerId: "p1",
+        kind: "video",
+      });
+      socket.receive({
+        type: "new-producer",
+        peerId: "bbbb",
+        producerId: "p2",
+        kind: "audio",
+      });
+    });
+    expect(result.current.producers).toEqual([
+      { peerId: "bbbb", producerId: "p1", kind: "video" },
+      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+    ]);
+
+    act(() => {
+      socket.receive({ type: "producer-closed", producerId: "p1" });
+    });
+    expect(result.current.producers).toEqual([
+      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+    ]);
+
+    // consumer-closed is deliberately inert here (tiles key off
+    // producer-closed) — assert it changes nothing.
+    act(() => {
+      socket.receive({ type: "consumer-closed", consumerId: "c1" });
+    });
+    expect(result.current.producers).toEqual([
+      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+    ]);
   });
 
   it("ends with the server's code on error, and a later close does not overwrite it", () => {
@@ -152,7 +220,12 @@ describe("useRoomSocket", () => {
 
     expect(socket.isClosed).toBe(true);
 
-    act(() => socket.receive({ type: "peer-joined", peer: { id: "zzzz", displayName: "x" } }));
+    act(() =>
+      socket.receive({
+        type: "peer-joined",
+        peer: { id: "zzzz", displayName: "x" },
+      }),
+    );
 
     expect(rendered.result.current.connection).toEqual({ phase: "connecting" });
   });

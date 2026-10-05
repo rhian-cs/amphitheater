@@ -3,6 +3,7 @@ import type {
   MediaErrorCode,
   PeerId,
   PeerView,
+  ProducerView,
   RoomErrorCode,
   ServerMessage,
 } from "@amphi/shared/protocol";
@@ -39,6 +40,8 @@ export type RoomSession = {
     request: (message: MediaRequestMessage) => Promise<ServerMessage>;
     send: (message: MediaClientMessage) => void;
   };
+  /** Live shares in the room (welcome snapshot + new/closed events), own producers included. */
+  producers: ProducerView[];
 };
 
 /**
@@ -57,6 +60,7 @@ export function useRoomSocket(
   const [connection, setConnection] = useState<RoomConnection>({
     phase: "connecting",
   });
+  const [producers, setProducers] = useState<ProducerView[]>([]);
   const socketRef = useRef<RoomSocket | null>(null);
 
   useEffect(() => {
@@ -64,6 +68,8 @@ export function useRoomSocket(
     // external system, so the reset-in-effect pattern is the correct one.
     // oxlint-disable-next-line react(set-state-in-effect)
     setConnection({ phase: "connecting" });
+    // oxlint-disable-next-line react(set-state-in-effect)
+    setProducers([]);
 
     let isLive = true;
 
@@ -80,6 +86,9 @@ export function useRoomSocket(
             yourName: joinedAs,
             peers: welcome.peers,
           });
+          // Late-join catch-up: shares that started before this peer
+          // arrived, already shape-validated by the parser.
+          setProducers(welcome.producers);
         },
         onPeerJoined: (peer) => {
           if (!isLive) return;
@@ -123,6 +132,37 @@ export function useRoomSocket(
               ),
             };
           });
+        },
+        onProducerEvent: (event) => {
+          if (!isLive) return;
+
+          if (event.type === "new") {
+            setProducers((current) =>
+              // Idempotent by producer id: the welcome snapshot and a
+              // live event can name the same share.
+              current.some(
+                (existing) => existing.producerId === event.producer.producerId,
+              )
+                ? current
+                : [...current, event.producer],
+            );
+
+            return;
+          }
+
+          if (event.type === "closed") {
+            setProducers((current) =>
+              current.filter(
+                (existing) => existing.producerId !== event.producerId,
+              ),
+            );
+
+            return;
+          }
+
+          // consumer-closed is redundant for tile state — the server
+          // always sends producer-closed alongside it in the same
+          // teardown announcement, and tiles key off producers.
         },
         onRejected: (code) => {
           if (!isLive) return;
@@ -173,5 +213,5 @@ export function useRoomSocket(
     [mediaRequest, mediaSend],
   );
 
-  return { connection, rename, media };
+  return { connection, rename, media, producers };
 }

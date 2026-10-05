@@ -116,3 +116,83 @@ test("a capture that cannot start shows honest copy, not a dead room", async ({
   );
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+/**
+ * The full media pipeline against the served build: a synthetic screen
+ * capture (a painting canvas, injected because headless Chromium has
+ * no picker) goes through the REAL mediasoup handshake — ICE, DTLS,
+ * SRTP, the server's worker — and a second page watches it arrive as
+ * a live tile via the welcome snapshot. This is the one test where
+ * media genuinely flows end to end.
+ */
+test("a shared screen arrives as a live tile on another page", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getDisplayMedia: () => {
+          // A synthetic "screen": a canvas that keeps painting.
+          // captureStream(fps) only captures on paint, and the canvas
+          // must stay referenced or it gets collected — both matter.
+          const canvas = document.createElement("canvas");
+          canvas.width = 640;
+          canvas.height = 360;
+          (window as unknown as Record<string, unknown>).__keep = canvas;
+
+          const ctx = canvas.getContext("2d");
+
+          if (ctx) {
+            ctx.fillStyle = "#3366aa";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            setInterval(() => {
+              ctx.fillStyle = Math.random() < 0.5 ? "#3366aa" : "#aa6633";
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }, 100);
+          }
+
+          return Promise.resolve(canvas.captureStream(10));
+        },
+      },
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  const roomUrl = page.url();
+
+  await page.getByRole("button", { name: "Share your screen" }).click();
+  await expect(page.getByText("You are sharing")).toBeVisible();
+
+  // A fresh context joins AFTER the share started — the late-join
+  // snapshot is the path under test.
+  const viewer = await browser.newContext();
+  const viewerPage = await viewer.newPage();
+  await viewerPage.goto(roomUrl);
+
+  const tile = viewerPage
+    .getByRole("list", { name: "Live screen shares" })
+    .locator("video");
+
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+
+  // Not just attached — actually receiving: media frames have arrived
+  // once the element reaches HAVE_METADATA.
+  await expect
+    .poll(
+      async () =>
+        tile.evaluate((video) => (video as HTMLVideoElement).readyState),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(1);
+
+  // Stopping the share removes the tile.
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(tile).toHaveCount(0, { timeout: 10_000 });
+
+  await viewer.close();
+});
