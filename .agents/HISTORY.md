@@ -1447,4 +1447,5 @@ in-container with header + knob; parsing unit-tested.
 Gates: server 89 (+3 trustedProxies parsing), client 193, desktop 46,
 typecheck + lint PASS, browser e2e 7/7 twice (container + normal),
 scrub 0. Remaining manual: real-host deploy row in the capture
-checklist. Registry push/CI rides publishing-home.
+checklist. Registry push/CI rides publishing home. Committed as `d7f1ea2`;
+the 6b slice above landed as `bcf1930`.

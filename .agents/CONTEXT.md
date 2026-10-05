@@ -24,7 +24,12 @@ environment in play, nothing depends on it); Task 8 (Docker + server
 deployment) COMPLETE — image + compose + proxy-aware auth, browser
 e2e green against the container; Task 9 (admin vitals v2 — rethought
 design incl. network in/out) queued behind a user-reviewed design
-slice.** pnpm workspace, root tooling, Fastify server (health, room
+slice.** HEAD `d7f1ea2` (this session: `bcf1930` licenses, `d7f1ea2`
+deployment), tree clean. Gate counts at close: server 89, client 193,
+desktop 46, browser e2e 7/7, desktop e2e 1, scrub 0. **Next session
+starts with: Task 9a — write the vitals-v2 design slice (sources,
+network in/out granularity, poll shape, admin API growth) and put it
+in front of the maintainer BEFORE building anything.** pnpm workspace, root tooling, Fastify server (health, room
 minting/slim view, ws room core: join/leave with `welcome` handshake,
 live `peerCount`, origin gate, join timeout, payload cap, empty-room TTL
 reaping, per-connection rename with fan-out and a sliding-window rate
