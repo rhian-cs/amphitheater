@@ -1,77 +1,37 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { WatchedShare } from "../../media/watchClient";
-
-/**
- * jsdom has no MediaStream constructor; tests render tiles without a
- * real stream, and real browsers always take the first branch.
- */
-function toStream(tracks: MediaStreamTrack[]): MediaStream | undefined {
-  return typeof MediaStream === "function"
-    ? new MediaStream(tracks)
-    : undefined;
-}
+import { useShareVideo } from "./useShareVideo";
+import { useTileAudio } from "./useTileAudio";
+import { useTileFullscreen } from "./useTileFullscreen";
+import { useTilePip } from "./useTilePip";
 
 /**
  * One sharer's tile: their screen video (with any screen audio riding
- * the same element), name, and per-stream controls. Audio starts
- * MUTED on purpose — browsers block unmuted autoplay without a
- * gesture, and surprise screen audio is rude anyway.
+ * the same element), name, and per-stream controls. Element behaviors
+ * live in the useTile* hooks next door; this file is layout + wiring.
  */
 export function ShareTile({
   share,
   name,
+  pinned = false,
+  onTogglePin,
 }: {
   share: WatchedShare;
   name: string;
+  /** True while this tile holds the stage (pinned/spotlight). */
+  pinned?: boolean;
+  /** Provide to show the pin control; the parent owns pin state. */
+  onTogglePin?: () => void;
 }) {
   const { t } = useTranslation();
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
-  const [volume, setVolume] = useState(1);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const tracks = [share.video, share.audio].filter(
-    (track): track is MediaStreamTrack => track !== undefined,
-  );
-
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = toStream(tracks) ?? null;
-    }
-    // Tracks arrive as each consumer lands, so this re-runs per change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [share.video, share.audio]);
-
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.muted = muted;
-      videoRef.current.volume = volume;
-    }
-  }, [muted, volume]);
-
-  // Fullscreen is on the container so the caption bar comes along.
-  useEffect(() => {
-    const sync = () =>
-      setIsFullscreen(document.fullscreenElement === boxRef.current);
-
-    document.addEventListener("fullscreenchange", sync);
-
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
-
-  async function toggleFullscreen(): Promise<void> {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else {
-        await boxRef.current?.requestFullscreen();
-      }
-    } catch {
-      // Denied (iframe policy, vendor quirk) — the tile just stays put.
-    }
-  }
+  useShareVideo(videoRef, share);
+  const { muted, volume, setMuted, setVolume } = useTileAudio(videoRef);
+  const { isFullscreen, toggle: toggleFullscreen } = useTileFullscreen(boxRef);
+  const { canPip, isPip, toggle: togglePip } = useTilePip(videoRef);
 
   return (
     <div
@@ -84,11 +44,26 @@ export function ShareTile({
         autoPlay
         playsInline
         aria-label={t("room.live.watch.tileLabel", { name })}
+        // Double-click to fullscreen is the every-video-player
+        // convention. Scoped to the video surface so caption-bar
+        // clicks stay single-purpose; the button stays the keyboard
+        // path (double-click is pointer-only).
+        onDoubleClick={() => void toggleFullscreen()}
         className="aspect-video w-full object-contain"
       />
       <div className="flex items-center justify-between gap-3 border-t border-neutral-700 bg-neutral-900 px-3 py-2 text-sm">
         <span className="truncate font-medium text-neutral-200">{name}</span>
         <div className="flex items-center gap-2">
+          {onTogglePin && (
+            <button
+              type="button"
+              aria-pressed={pinned}
+              onClick={onTogglePin}
+              className="rounded px-2 py-1 text-neutral-300 hover:bg-neutral-800"
+            >
+              {pinned ? t("room.live.watch.unpin") : t("room.live.watch.pin")}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMuted((current) => !current)}
@@ -115,6 +90,15 @@ export function ShareTile({
               ? t("room.live.watch.exitFullscreen")
               : t("room.live.watch.fullscreen")}
           </button>
+          {canPip && (
+            <button
+              type="button"
+              onClick={() => void togglePip()}
+              className="rounded px-2 py-1 text-neutral-300 hover:bg-neutral-800"
+            >
+              {isPip ? t("room.live.watch.exitPip") : t("room.live.watch.pip")}
+            </button>
+          )}
         </div>
       </div>
     </div>

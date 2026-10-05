@@ -754,3 +754,41 @@ Server change: one import + one plugin entry in `src/auth.ts`. Tests
 +5 (`test/bearerAuth.test.ts`): cookie-free sign-in → create room →
 admin API, garbage-token 401, anonymous 401. Gates: server 79, client
 93, e2e 7, typecheck + lint PASS.
+
+## 2026-10-05 · Task 4d slice 1: pin/spotlight + picture-in-picture
+
+User pulled 4d forward and scoped it: freeflow layout DROPPED
+(ignore), share profiles approved for slice 2 with my proposed
+presets; each slice reviewed separately. This slice is viewer-local
+only — no protocol, no server. Pin: ShareTiles holds pinnedId and
+swaps the squarest grid for a stage+strip layout (pinned share fills
+the area, rest in a scrollable w-64 strip). Pinning a lone share is
+allowed on purpose — it stays big when a second sharer joins. A stale
+pin can't outlive its share: the pinned share disappearing falls back
+to the grid by construction (find + filter). PiP: per-tile button via
+requestPictureInPicture, enter/leave events mirror the label (same
+pattern as fullscreenchange). Feature-detected, hidden where the JS
+API is absent — user's correction folded in: Firefox HAS PiP, as a
+browser overlay, not the JS API; hiding our button there is correct
+(its users keep the browser's own affordance, no dead button).
+
+Tests +6 client: pin absent without parent callback, aria-pressed
+round-trip via rerender, PiP hidden in jsdom shape, PiP enter/exit
+against API stubs (raw dispatchEvent needs act() to flush the React
+re-render), stage/strip DOM shape + unpin restores grid, stale-pin
+fallback on rerender. Two-tile queries scope by sharer name (two Pin
+buttons — getByRole alone is ambiguous). Gates: server 79 (untouched),
+client 99, e2e 7, typecheck + lint PASS. Manual pin/PiP checks
+appended to the capture checklist.
+
+Review follow-up (same slice, pre-commit): ShareTile.tsx had grown to
+~190 lines carrying four element behaviors, so they moved into one
+hook per concern beside it — useShareVideo.ts (track→srcObject
+attachment, owns the jsdom-MediaStream guard), useTileAudio.ts
+(mute/volume → element), useTileFullscreen.ts (state mirror +
+toggle), useTilePip.ts (feature detect + state mirror + toggle).
+ShareTile.tsx is back to layout + wiring. Review addendum: double-click on the VIDEO SURFACE now toggles fullscreen (the every-player convention; scoped to the video so caption-bar clicks stay single-purpose, button stays the keyboard path). Pure
+structure: no behavior, markup, or test changes — the ShareTile tests
+exercise every hook through the component, so 99 client tests passing
+unchanged IS the regression proof. Gates re-run: client 99, e2e 7,
+typecheck + lint PASS.

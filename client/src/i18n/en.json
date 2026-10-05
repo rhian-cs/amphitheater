@@ -152,6 +152,10 @@
         "volume": "Volume",
         "fullscreen": "Fullscreen",
         "exitFullscreen": "Exit fullscreen",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "pip": "Picture in picture",
+        "exitPip": "Exit picture in picture",
         "unknownSharer": "Someone"
       }
     },

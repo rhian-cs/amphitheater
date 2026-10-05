@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchedShare } from "../../media/watchClient";
 import { ShareTile } from "./ShareTile";
@@ -63,6 +69,121 @@ describe("ShareTile", () => {
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
 
     expect(videoOf(container).volume).toBe(0.5);
+  });
+
+  it("shows no pin control unless the parent passes one", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(<ShareTile share={share} name="bold-lynx" />);
+
+    expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
+  });
+
+  it("pins via the parent callback and reflects the pinned state", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const onTogglePin = vi.fn();
+
+    const { rerender } = render(
+      <ShareTile share={share} name="bold-lynx" onTogglePin={onTogglePin} />,
+    );
+
+    const pin = screen.getByRole("button", { name: "Pin" });
+    expect(pin.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(pin);
+    expect(onTogglePin).toHaveBeenCalledOnce();
+
+    rerender(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        pinned
+        onTogglePin={onTogglePin}
+      />,
+    );
+
+    const unpin = screen.getByRole("button", { name: "Unpin" });
+    expect(unpin.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("hides picture-in-picture where the JS API is absent (jsdom, Firefox)", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(<ShareTile share={share} name="bold-lynx" />);
+
+    expect(
+      screen.queryByRole("button", { name: "Picture in picture" }),
+    ).toBeNull();
+  });
+
+  it("enters and leaves picture-in-picture where the API exists", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const requestPip = vi.fn().mockResolvedValue(undefined);
+    const exitPip = vi.fn().mockResolvedValue(undefined);
+
+    Object.defineProperty(document, "pictureInPictureEnabled", {
+      configurable: true,
+      value: true,
+    });
+    Object.defineProperty(document, "exitPictureInPicture", {
+      configurable: true,
+      value: exitPip,
+    });
+    HTMLVideoElement.prototype.requestPictureInPicture =
+      requestPip as unknown as () => Promise<PictureInPictureWindow>;
+
+    try {
+      const { container } = render(
+        <ShareTile share={share} name="bold-lynx" />,
+      );
+      const video = videoOf(container);
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Picture in picture" }),
+      );
+      expect(requestPip).toHaveBeenCalledOnce();
+
+      // The browser flips pictureInPictureElement and fires the event;
+      // mirror that before asking to leave.
+      Object.defineProperty(document, "pictureInPictureElement", {
+        configurable: true,
+        get: () => video,
+      });
+      act(() => {
+        video.dispatchEvent(new Event("enterpictureinpicture"));
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Exit picture in picture" }),
+      );
+      expect(exitPip).toHaveBeenCalledOnce();
+    } finally {
+      delete (
+        HTMLVideoElement.prototype as {
+          requestPictureInPicture?: () => Promise<PictureInPictureWindow>;
+        }
+      ).requestPictureInPicture;
+      delete (document as { pictureInPictureEnabled?: boolean })
+        .pictureInPictureEnabled;
+      delete (document as { exitPictureInPicture?: () => Promise<void> })
+        .exitPictureInPicture;
+      delete (document as { pictureInPictureElement?: Element | null })
+        .pictureInPictureElement;
+    }
+  });
+
+  it("double-clicks the video surface to fullscreen — and only the video", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const box = container.firstElementChild as HTMLElement;
+
+    fireEvent.doubleClick(videoOf(container));
+    expect(box.requestFullscreen).toHaveBeenCalledOnce();
+
+    // The caption bar keeps single-purpose clicks.
+    fireEvent.doubleClick(screen.getByText("bold-lynx"));
+    expect(box.requestFullscreen).toHaveBeenCalledOnce();
   });
 
   it("fullscreens the tile container", () => {
