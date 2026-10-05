@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ScreenShareState } from "../../media/useScreenShare";
 import { RoomStatus } from "./RoomStatus";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../useRoomSocket";
@@ -11,9 +12,16 @@ afterEach(cleanup);
 function renderStatus(
   connection: RoomConnection,
   rename = vi.fn(),
+  share: ScreenShareState = { phase: "idle" },
 ): HTMLElement {
   const { container } = render(
-    <RoomStatus connection={connection} rename={rename} />,
+    <RoomStatus
+      connection={connection}
+      rename={rename}
+      share={share}
+      onStartShare={vi.fn()}
+      onStopShare={vi.fn()}
+    />,
   );
 
   return container;
@@ -45,8 +53,23 @@ describe("RoomStatus", () => {
     expect(text).toContain("In the room (3)");
   });
 
-  it("keeps the waiting copy while joined (no sharers until task 4)", () => {
-    expect(renderStatus(JOINED).textContent).toContain("Nobody is sharing yet");
+  it("shows the share affordance and waiting copy while joined", () => {
+    const text = renderStatus(JOINED).textContent ?? "";
+
+    expect(text).toContain("Share your screen");
+    expect(text).toContain("Nobody is sharing yet");
+  });
+
+  it("hides the waiting copy while this peer is sharing", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const text =
+      renderStatus(JOINED, vi.fn(), {
+        phase: "sharing",
+        stream,
+      }).textContent ?? "";
+
+    expect(text).toContain("You are sharing");
+    expect(text).not.toContain("Nobody is sharing yet");
   });
 
   it("submits a trimmed rename through the form", () => {
@@ -66,7 +89,9 @@ describe("RoomStatus", () => {
     renderStatus(JOINED);
 
     const input = screen.getByLabelText("Display name");
-    const button = screen.getByRole("button", { name: "Rename" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", {
+      name: "Rename",
+    }) as HTMLButtonElement;
 
     fireEvent.change(input, { target: { value: "   " } });
     expect(button.disabled).toBe(true);
@@ -83,10 +108,7 @@ describe("RoomStatus", () => {
       ["room is full", { phase: "ended", reason: "room-full" }],
       ["out of sync", { phase: "ended", reason: "protocol-mismatch" }],
       ["Connection lost", { phase: "ended", reason: "connection-lost" }],
-      [
-        "Too many messages",
-        { phase: "ended", reason: "rate-limited" },
-      ],
+      ["Too many messages", { phase: "ended", reason: "rate-limited" }],
     ];
 
     for (const [expected, connection] of cases) {

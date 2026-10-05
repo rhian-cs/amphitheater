@@ -59,6 +59,27 @@ export type RoomErrorCode =
   /** mediasoup rejected the call (bad parameters/capabilities). Generic retry copy. */
   | "media-failed";
 
+/**
+ * The four REQUEST-SCOPED media codes: they answer one media request and
+ * never end the connection. Every other code is fatal by contract (the
+ * server follows it with a close), so both ends of the wire need this
+ * split — the server to not close, the client to not hang up its UI.
+ */
+export const MEDIA_ERROR_CODES = [
+  "unknown-transport",
+  "unknown-producer",
+  "already-shared",
+  "media-failed",
+] as const satisfies readonly RoomErrorCode[];
+
+export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];
+
+const MEDIA_ERROR_CODE_SET = new Set<string>(MEDIA_ERROR_CODES);
+
+export function isMediaErrorCode(code: RoomErrorCode): code is MediaErrorCode {
+  return MEDIA_ERROR_CODE_SET.has(code);
+}
+
 /* Client → server -------------------------------------------------- */
 
 /** The join handshake (v2): protocol version plus the peer's chosen name. */

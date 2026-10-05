@@ -15,6 +15,7 @@
     "@radix-ui/react-dropdown-menu": "^2.1.24",
     "better-auth": "^1.7.7",
     "i18next": "^26.4.2",
+    "mediasoup-client": "^3.24.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "^17.0.15",

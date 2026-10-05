@@ -1,10 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { PeerId, PeerView, RoomErrorCode } from "@amphi/shared/protocol";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  MediaErrorCode,
+  PeerId,
+  PeerView,
+  RoomErrorCode,
+  ServerMessage,
+} from "@amphi/shared/protocol";
 import { ensureDisplayName } from "./displayName";
-import { connectToRoom, type RoomSocket } from "./roomSocket";
+import {
+  connectToRoom,
+  type MediaClientMessage,
+  type MediaRequestMessage,
+  type RoomSocket,
+} from "./roomSocket";
 
-/** Why the connection ended: the server's code, or the network's silence. */
-export type EndedReason = RoomErrorCode | "connection-lost";
+/** Why the connection ended: the server's code, or the network's silence. Media codes can't — they answer requests, they don't kill connections. */
+export type EndedReason =
+  Exclude<RoomErrorCode, MediaErrorCode> | "connection-lost";
 
 /** The room connection as the UI sees it — one phase at a time. */
 export type RoomConnection =
@@ -22,6 +34,11 @@ export type RoomSession = {
   connection: RoomConnection;
   /** Adopts a new display name; a no-op unless joined. */
   rename: (displayName: string) => void;
+  /** The socket's media plumbing — stable identity, usable once joined. */
+  media: {
+    request: (message: MediaRequestMessage) => Promise<ServerMessage>;
+    send: (message: MediaClientMessage) => void;
+  };
 };
 
 /**
@@ -100,7 +117,9 @@ export function useRoomSocket(
             return {
               ...current,
               peers: current.peers.map((peer) =>
-                peer.id === peerId ? { ...peer, displayName: newDisplayName } : peer,
+                peer.id === peerId
+                  ? { ...peer, displayName: newDisplayName }
+                  : peer,
               ),
             };
           });
@@ -137,5 +156,22 @@ export function useRoomSocket(
     socketRef.current?.rename(newName);
   }, []);
 
-  return { connection, rename };
+  // Reads through socketRef at call time, so these stay stable while
+  // the socket underneath churns (mount/roomId change).
+  const mediaRequest = useCallback(
+    (message: MediaRequestMessage) =>
+      socketRef.current?.mediaRequest(message) ??
+      Promise.reject("connection-lost"),
+    [],
+  );
+  const mediaSend = useCallback(
+    (message: MediaClientMessage) => socketRef.current?.mediaSend(message),
+    [],
+  );
+  const media = useMemo(
+    () => ({ request: mediaRequest, send: mediaSend }),
+    [mediaRequest, mediaSend],
+  );
+
+  return { connection, rename, media };
 }

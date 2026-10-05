@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { PROTOCOL_VERSION, parseServerMessage } from "@amphi/shared/protocol";
-import { describe, expect, it } from "vitest";
-import { connectToRoom, type RoomSocketHandlers } from "./roomSocket";
+import { describe, expect, it, vi } from "vitest";
+import {
+  connectToRoom,
+  type RoomSocket,
+  type RoomSocketHandlers,
+} from "./roomSocket";
 import { FAKE_WEBSOCKET, FakeWebSocket } from "./testing/fakeWebSocket";
 
 const ROOM_ID = "0123456789abcdef";
@@ -52,10 +56,12 @@ describe("connectToRoom", () => {
       ROOM_ID,
       "quiet-falcon",
       {
-        onJoined: (welcome, name) => calls.push(`joined:${welcome.you}:${name}`),
+        onJoined: (welcome, name) =>
+          calls.push(`joined:${welcome.you}:${name}`),
         onPeerJoined: (peer) => calls.push(`peer-joined:${peer.displayName}`),
         onPeerLeft: (peerId) => calls.push(`peer-left:${peerId}`),
-        onPeerRenamed: (peerId, name) => calls.push(`renamed:${peerId}:${name}`),
+        onPeerRenamed: (peerId, name) =>
+          calls.push(`renamed:${peerId}:${name}`),
         onRejected: (code) => calls.push(`rejected:${code}`),
         onClosed: () => calls.push("closed"),
       },
@@ -64,9 +70,22 @@ describe("connectToRoom", () => {
 
     const socket = lastSocket();
 
-    socket.receive({ type: "welcome", protocolVersion: PROTOCOL_VERSION, you: "aaaa", peers: [], producers: [] });
-    socket.receive({ type: "peer-joined", peer: { id: "bbbb", displayName: "bold-lynx" } });
-    socket.receive({ type: "peer-renamed", peerId: "bbbb", displayName: "swift-heron" });
+    socket.receive({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: "aaaa",
+      peers: [],
+      producers: [],
+    });
+    socket.receive({
+      type: "peer-joined",
+      peer: { id: "bbbb", displayName: "bold-lynx" },
+    });
+    socket.receive({
+      type: "peer-renamed",
+      peerId: "bbbb",
+      displayName: "swift-heron",
+    });
     socket.receive({ type: "peer-left", peerId: "bbbb" });
     socket.receive({ type: "error", code: "room-full" });
     socket.receive({ type: "error", code: "rate-limited" });
@@ -142,6 +161,140 @@ describe("connectToRoom", () => {
   });
 });
 
+describe("media requests over the room socket", () => {
+  function connectedSocket(handlers: Partial<RoomSocketHandlers> = {}): {
+    roomSocket: RoomSocket;
+    socket: FakeWebSocket;
+  } {
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      { ...NOOP_HANDLERS, ...handlers },
+      FAKE_WEBSOCKET,
+    );
+    const socket = lastSocket();
+    socket.open();
+
+    return { roomSocket, socket };
+  }
+
+  it("round-trips a request through its matching reply; interleaved roster frames still land", async () => {
+    const events: string[] = [];
+    const { roomSocket, socket } = connectedSocket({
+      onPeerJoined: () => events.push("peer-joined"),
+    });
+
+    const reply = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+    socket.receive({
+      type: "peer-joined",
+      peer: { id: "bbbb", displayName: "bold-lynx" },
+    });
+    socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
+
+    await expect(reply).resolves.toEqual({
+      type: "router-capabilities",
+      rtpCapabilities: {},
+    });
+    expect(socket.sent[1]).toBe(
+      JSON.stringify({ type: "get-router-capabilities" }),
+    );
+    expect(events).toEqual(["peer-joined"]);
+  });
+
+  it("a media error code answers the request and spares the connection", async () => {
+    const rejected = vi.fn();
+    const { roomSocket, socket } = connectedSocket({ onRejected: rejected });
+
+    const reply = roomSocket.mediaRequest({
+      type: "create-transport",
+      direction: "send",
+    });
+    socket.receive({ type: "error", code: "already-shared" });
+
+    await expect(reply).rejects.toBe("already-shared");
+    expect(rejected).not.toHaveBeenCalled();
+
+    // The connection lives on: the next request still round-trips.
+    const retry = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+    socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
+    await expect(retry).resolves.toMatchObject({ type: "router-capabilities" });
+  });
+
+  it("a fatal error code both answers the request and rejects the connection", async () => {
+    const rejected = vi.fn();
+    const { roomSocket, socket } = connectedSocket({ onRejected: rejected });
+
+    const reply = roomSocket.mediaRequest({
+      type: "produce",
+      transportId: "t1",
+      kind: "video",
+      rtpParameters: {},
+    });
+    socket.receive({ type: "error", code: "rate-limited" });
+
+    await expect(reply).rejects.toBe("rate-limited");
+    expect(rejected).toHaveBeenCalledWith("rate-limited");
+  });
+
+  it("ignores stray media error frames when nothing is pending", () => {
+    const rejected = vi.fn();
+    const { socket } = connectedSocket({ onRejected: rejected });
+
+    socket.receive({ type: "error", code: "media-failed" });
+    socket.receive({ type: "error", code: "unknown-producer" });
+
+    expect(rejected).not.toHaveBeenCalled();
+  });
+
+  it("rejects the pending request when the socket dies", async () => {
+    const { roomSocket, socket } = connectedSocket();
+
+    const reply = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+    socket.close();
+
+    await expect(reply).rejects.toBe("connection-lost");
+  });
+
+  it("refuses a second request while one is in flight", async () => {
+    const { roomSocket, socket } = connectedSocket();
+
+    const first = roomSocket.mediaRequest({ type: "get-router-capabilities" });
+
+    await expect(
+      roomSocket.mediaRequest({ type: "get-router-capabilities" }),
+    ).rejects.toThrow("already in flight");
+
+    socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
+    await expect(first).resolves.toMatchObject({ type: "router-capabilities" });
+  });
+
+  it("sends fire-and-forget frames while open and drops them after close", () => {
+    const { roomSocket, socket } = connectedSocket();
+
+    roomSocket.mediaSend({ type: "stop-produce", producerId: "p1" });
+    expect(socket.sent[1]).toBe(
+      JSON.stringify({ type: "stop-produce", producerId: "p1" }),
+    );
+
+    roomSocket.close();
+    roomSocket.mediaSend({ type: "stop-produce", producerId: "p2" });
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it("refuses media requests before the socket is open", async () => {
+    const notOpen = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+    );
+
+    await expect(
+      notOpen.mediaRequest({ type: "get-router-capabilities" }),
+    ).rejects.toBe("connection-lost");
+  });
+});
+
 describe("parseServerMessage", () => {
   it("parses each well-formed message type", () => {
     expect(
@@ -164,7 +317,10 @@ describe("parseServerMessage", () => {
 
     expect(
       parseServerMessage(
-        JSON.stringify({ type: "peer-joined", peer: { id: "x", displayName: "y" } }),
+        JSON.stringify({
+          type: "peer-joined",
+          peer: { id: "x", displayName: "y" },
+        }),
       ),
     ).toEqual({ type: "peer-joined", peer: { id: "x", displayName: "y" } });
 
@@ -179,7 +335,9 @@ describe("parseServerMessage", () => {
     ).toEqual({ type: "peer-renamed", peerId: "x", displayName: "y" });
 
     expect(
-      parseServerMessage(JSON.stringify({ type: "error", code: "rate-limited" })),
+      parseServerMessage(
+        JSON.stringify({ type: "error", code: "rate-limited" }),
+      ),
     ).toEqual({ type: "error", code: "rate-limited" });
   });
 

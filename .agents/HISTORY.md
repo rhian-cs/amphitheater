@@ -651,3 +651,52 @@ vs. frame handling); the split just made them explicit contracts:
 
 Gates after: server 74, client 44, e2e 4/4, typecheck, lint —
 identical to before the split (pure refactor).
+
+## 2026-10-05 · Task 4b — client share
+
+The sharer's side of the media plane, riding 4a's protocol v3:
+
+- `roomSocket` grew media request plumbing: `mediaRequest` correlates
+  one outstanding request to its matching reply type (the protocol's
+  no-request-id contract), `mediaSend` covers the reply-less frames
+  (stop-produce). The deferred error split landed WITH it: the four
+  media codes reject the pending request and never reach
+  `onRejected` — `EndedReason` excludes them by type now, so a
+  failed share can't masquerade as a dead room. A fatal code while
+  pending does both (reject + end), keeping the close-reason honest.
+- `src/media/shareClient.ts`: getDisplayMedia (video + screen/tab
+  audio — a mic never appears) → Device load → send transport →
+  produce per track, mediasoup-client's connect/produce events
+  mapped onto the request/reply frames. DI (capture + device) keeps
+  tests off real capture. Stop is idempotent and covers the browser
+  stop bar via track `ended`. `useScreenShare` walks
+  idle→starting→sharing→failed and stops the capture on unmount or
+  room end.
+- UI: `ShareControls` (four phases, failure codes → copy via
+  ERROR_COPY_KEYS) + muted `SelfPreview` (self-consume isn't a thing
+  server-side). Waiting copy yields while sharing. mediasoup-client
+  added — the browser half of the SFU; justification in CONTEXT.
+- Tests: +23 client (socket correlation/split paths, full share
+  sequence + both stop paths + capture denial + already-shared
+  cleanup against fake device/transport mirroring mediasoup-client
+  semantics, hook phases, controls rendering), e2e: denied-capture
+  path headless (honest copy, room survives). Manual capture
+  checklist at `.scratch/CAPTURE-CHECKLIST.md`.
+
+Gates: server 74, client 67, e2e 5, typecheck + lint PASS.
+
+## 2026-10-05 · A dismissed capture picker is quiet (4b review follow-up)
+
+NotAllowedError from getDisplayMedia (Cancel/Escape in the picker)
+is a change of mind, not a failure: shareClient throws
+`capture-cancelled`, useScreenShare logs it and lands in idle — no
+error copy. The `failed` phase excludes the code BY TYPE
+(`Exclude<ShareErrorCode, "capture-cancelled">`), so it can never
+render as an alert. Real capture failures keep the error treatment —
+including a missing navigator.mediaDevices entirely (probed in
+headless Chromium: mediaDevices is undefined there, not a denial), so
+the default capture guards it and fails honestly instead of throwing
+a TypeError. e2e covers both: the quiet cancel branch (picker's
+NotAllowedError injected via addInitScript — headless has no picker)
+and the honest-failure branch (headless's real missing-mediaDevices
+shape), each asserting the room survives.

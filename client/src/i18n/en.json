@@ -126,9 +126,23 @@
         "roomFull": "This room is full.",
         "roomNotFound": "This room is gone.",
         "invalidMessage": "The room dropped this connection.",
-        "rateLimited": "Too many messages — the room dropped this connection.",
-        "mediaFailed": "Sharing hit a problem — try again.",
-        "alreadyShared": "Already sharing — stop the current share first."
+        "rateLimited": "Too many messages — the room dropped this connection."
+      },
+      "share": {
+        "action": "Share your screen",
+        "starting": "Starting the share…",
+        "stop": "Stop sharing",
+        "youAre": "You are sharing",
+        "previewLabel": "Preview of your screen share",
+        "retry": "Try again",
+        "errors": {
+          "capture-failed": "Screen capture didn't start — pick a screen or window and try again.",
+          "unknown-transport": "Sharing hit a problem — try again.",
+          "unknown-producer": "Sharing hit a problem — try again.",
+          "already-shared": "Already sharing — stop the current share first.",
+          "media-failed": "Sharing hit a problem — try again.",
+          "connection-lost": "Connection lost — reload the page to rejoin."
+        }
       }
     },
     "waiting": {

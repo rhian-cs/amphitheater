@@ -1,0 +1,264 @@
+import { Device } from "mediasoup-client";
+import type {
+  MediaKind,
+  RoomErrorCode,
+  ServerMessage,
+} from "@amphi/shared/protocol";
+import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
+
+/**
+ * Sharer-side media orchestration (task 4b): getDisplayMedia in,
+ * mediasoup-client send transport + producers out, frames via the
+ * room socket's media request plumbing. The only audio this module
+ * ever carries is screen/tab audio from the capture — getUserMedia
+ * for a microphone does not appear here and never will.
+ */
+
+/**
+ * Why a share failed: a request-scoped media code, the socket dying
+ * mid-handshake, or the capture itself failing. `capture-cancelled` is
+ * the odd one out — it means the user backed out of the picker, so
+ * callers treat it as "never happened", not as an error.
+ */
+export type ShareErrorCode =
+  RoomErrorCode | "connection-lost" | "capture-failed" | "capture-cancelled";
+
+export class ShareError extends Error {
+  readonly code: ShareErrorCode;
+
+  constructor(code: ShareErrorCode) {
+    super(`screen share failed: ${code}`);
+    this.code = code;
+  }
+}
+
+/** The mediasoup-client surface this module touches — fakes implement it in tests. */
+export type SendTransportLike = {
+  on(
+    event: "connect",
+    listener: (
+      args: { dtlsParameters: object },
+      callback: () => void,
+      errback: (error: Error) => void,
+    ) => void,
+  ): void;
+  on(
+    event: "produce",
+    listener: (
+      args: { kind: string; rtpParameters: object },
+      callback: (args: { id: string }) => void,
+      errback: (error: Error) => void,
+    ) => void,
+  ): void;
+  produce(options: {
+    track: MediaStreamTrack;
+  }): Promise<{ id: string; close(): void }>;
+  close(): void;
+};
+
+export type DeviceLike = {
+  load(options: { routerRtpCapabilities: object }): Promise<void>;
+  createSendTransport(options: {
+    id: string;
+    iceParameters: object;
+    iceCandidates: object[];
+    dtlsParameters: object;
+  }): SendTransportLike;
+};
+
+/** How the share flow talks to the room socket. */
+export type ShareTransport = {
+  request: (message: MediaRequestMessage) => Promise<ServerMessage>;
+  send: (message: MediaClientMessage) => void;
+};
+
+export type ScreenShare = {
+  /** The captured stream — the sharer previews it locally (no self-consume). */
+  stream: MediaStream;
+  /** Full stop: tracks, producers, transport. Idempotent. */
+  stop: () => void;
+  /** Fires once when the share ends — stop() or the browser's stop bar. */
+  onEnded: (listener: () => void) => void;
+};
+
+export function toShareError(err: unknown): ShareError {
+  if (err instanceof ShareError) return err;
+  if (typeof err === "string") return new ShareError(err as ShareErrorCode);
+
+  // A mediasoup-client rejection or a bug — same honest generic copy.
+  console.error("unexpected share failure", err);
+
+  return new ShareError("media-failed");
+}
+
+export type StartScreenShare = typeof startScreenShare;
+
+/**
+ * Captures the screen and produces every track (screen video, plus
+ * tab/system audio if the picker included it) on one send transport.
+ * On any failure everything captured is torn back down and a
+ * ShareError with a copy-ready code is thrown.
+ */
+export async function startScreenShare(
+  transport: ShareTransport,
+  deps: {
+    /** Screen + screen-audio capture — injectable so tests never touch real capture. */
+    capture?: () => Promise<MediaStream>;
+    createDevice?: () => DeviceLike;
+  } = {},
+): Promise<ScreenShare> {
+  // Screen share with audio: video + whatever screen/tab audio the
+  // user picks. NEVER a microphone. A missing mediaDevices (headless
+  // Chromium, insecure context) is a real failure — the user clicked
+  // Share and deserves feedback, not silence.
+  const capture =
+    deps.capture ??
+    (() =>
+      navigator.mediaDevices
+        ? navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+        : Promise.reject(
+            new DOMException("getDisplayMedia unavailable", "NotFoundError"),
+          ));
+  // Annotated so the default's real Device narrows to the structural
+  // subset this module relies on.
+  const createDevice: () => DeviceLike =
+    deps.createDevice ?? (() => new Device());
+
+  let stream: MediaStream;
+
+  try {
+    stream = await capture();
+  } catch (err) {
+    // NotAllowedError is what browsers throw when the user dismisses
+    // the picker (Cancel/Escape) — a change of mind, not a failure.
+    // Everything else (no source available, unsupported context)
+    // stays a real capture failure.
+    if (err instanceof DOMException && err.name === "NotAllowedError") {
+      throw new ShareError("capture-cancelled");
+    }
+
+    throw new ShareError("capture-failed");
+  }
+
+  let transportLike: SendTransportLike | undefined;
+
+  try {
+    const capsReply = await transport.request({
+      type: "get-router-capabilities",
+    });
+    if (capsReply.type !== "router-capabilities")
+      throw new Error("unexpected reply");
+
+    const device = createDevice();
+    await device.load({ routerRtpCapabilities: capsReply.rtpCapabilities });
+
+    const created = await transport.request({
+      type: "create-transport",
+      direction: "send",
+    });
+    if (created.type !== "transport-created")
+      throw new Error("unexpected reply");
+
+    transportLike = device.createSendTransport({
+      id: created.transportId,
+      iceParameters: created.iceParameters,
+      iceCandidates: created.iceCandidates,
+      dtlsParameters: created.dtlsParameters,
+    });
+
+    // mediasoup-client fires these during transport.produce(); the
+    // awaits inside keep the one-outstanding-request contract intact.
+    transportLike.on("connect", ({ dtlsParameters }, callback, errback) => {
+      transport
+        .request({
+          type: "connect-transport",
+          transportId: created.transportId,
+          dtlsParameters,
+        })
+        .then(() => callback())
+        .catch((err: unknown) => errback(toShareError(err)));
+    });
+
+    transportLike.on(
+      "produce",
+      ({ kind, rtpParameters }, callback, errback) => {
+        transport
+          .request({
+            type: "produce",
+            transportId: created.transportId,
+            kind: kind as MediaKind,
+            rtpParameters,
+          })
+          .then((reply) => {
+            if (reply.type !== "produced") throw new Error("unexpected reply");
+
+            callback({ id: reply.producerId });
+          })
+          .catch((err: unknown) => errback(toShareError(err)));
+      },
+    );
+
+    const producers: { id: string; close(): void }[] = [];
+
+    for (const track of stream.getTracks()) {
+      producers.push(await transportLike.produce({ track }));
+    }
+
+    return finishShare(transport, stream, transportLike, producers);
+  } catch (err) {
+    transportLike?.close();
+    for (const track of stream.getTracks()) {
+      track.stop();
+    }
+
+    throw toShareError(err);
+  }
+}
+
+function finishShare(
+  transport: ShareTransport,
+  stream: MediaStream,
+  sendTransport: SendTransportLike,
+  producers: { id: string; close(): void }[],
+): ScreenShare {
+  let stopped = false;
+  const endedListeners: Array<() => void> = [];
+
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+
+    for (const track of stream.getTracks()) {
+      track.removeEventListener("ended", onTrackEnded);
+      track.stop();
+    }
+
+    // The server tears the consumers down room-wide on stop-produce.
+    for (const producer of producers) {
+      transport.send({ type: "stop-produce", producerId: producer.id });
+      producer.close();
+    }
+
+    sendTransport.close();
+
+    for (const listener of endedListeners) listener();
+  };
+
+  // The browser's own "Stop sharing" bar ends tracks without asking
+  // us — any track ending ends the whole share (it is one capture).
+  function onTrackEnded(): void {
+    stop();
+  }
+
+  for (const track of stream.getTracks()) {
+    track.addEventListener("ended", onTrackEnded);
+  }
+
+  return {
+    stream,
+    stop,
+    onEnded: (listener) => {
+      endedListeners.push(listener);
+    },
+  };
+}
