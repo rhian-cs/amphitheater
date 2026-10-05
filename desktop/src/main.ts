@@ -1,0 +1,162 @@
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from "electron";
+import { existsSync } from "node:fs";
+import { extname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolveAppFile } from "./appProtocol.js";
+import { DESKTOP_CSP, DESKTOP_DEV_CSP } from "./csp.js";
+
+/** The shell's internal origin for the client bundle. */
+const SCHEME = "app";
+const HOST = "shell";
+const START_URL = `${SCHEME}://${HOST}/`;
+
+/**
+ * Dev mode: point the shell at the Vite dev server instead of the
+ * built bundle (`pnpm --filter @amphi/client dev` must be running).
+ * The Vite proxy keeps API + ws same-origin in dev, exactly like a
+ * browser. Normalized to a trailing slash so the webRequest URL
+ * pattern below is valid either way.
+ */
+const DEV_URL = process.env.AMPHI_DESKTOP_DEV_URL?.replace(/\/?$/, "/");
+
+const CLIENT_ROOT = fileURLToPath(new URL("../../client/dist/", import.meta.url));
+
+// Content types the client ships, set explicitly so the protocol
+// never depends on net.fetch's internal file sniffing.
+const CONTENT_TYPES: Record<string, string> = {
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2",
+};
+
+const log = (message: string) => console.log(`[desktop] ${message}`);
+
+function serveClient() {
+  protocol.handle(SCHEME, (request) => {
+    const resolved = resolveAppFile(
+      CLIENT_ROOT,
+      new URL(request.url).pathname,
+    );
+
+    if (!resolved) {
+      return new Response("not found", { status: 404 });
+    }
+
+    const contentType =
+      CONTENT_TYPES[extname(resolved.path).toLowerCase()] ??
+      "application/octet-stream";
+
+    return net.fetch(pathToFileURL(resolved.path).toString()).then(
+      (file) =>
+        new Response(file.body, {
+          status: file.status,
+          headers: {
+            "Content-Type": contentType,
+            // Every response carries the strict policy; documents are
+            // what it's really for.
+            "Content-Security-Policy": DESKTOP_CSP,
+          },
+        }),
+    );
+  });
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 720,
+    minHeight: 480,
+    autoHideMenuBar: true,
+    backgroundColor: "#0a0a0a", // the client's neutral-950 backdrop
+    title: "Amphitheater",
+    webPreferences: {
+      // Sandbox + isolation stay on; the ONLY bridge is the preload.
+      preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
+    },
+  });
+
+  // An event that isn't logged didn't happen — page loads included.
+  win.webContents.on("did-finish-load", () => {
+    log(`client loaded (${win.webContents.getURL()})`);
+  });
+  win.webContents.on("did-fail-load", (_event, code, description, url) => {
+    log(`client load FAILED: ${url} (${code} ${description})`);
+  });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    log(`renderer gone: ${details.reason}`);
+  });
+
+  if (DEV_URL) {
+    log(`dev mode: loading ${DEV_URL}`);
+    // Vite's HMR injects inline scripts and its ws is same-origin —
+    // dev gets a documented relaxation, production stays strict.
+    session.defaultSession.webRequest.onHeadersReceived(
+      { urls: [`${DEV_URL}*`] },
+      (details, callback) => {
+        callback({
+          responseHeaders: {
+            ...details.responseHeaders,
+            "Content-Security-Policy": [DESKTOP_DEV_CSP],
+          },
+        });
+      },
+    );
+    void win.loadURL(DEV_URL);
+  } else {
+    void win.loadURL(START_URL);
+  }
+}
+
+// Single instance: a second launch focuses the first instead.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    win?.restore();
+    win?.focus();
+  });
+
+  // Standard+secure: a stable origin (app://shell) rather than
+  // file://'s "null" — 5b's instance CORS depends on it.
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: SCHEME,
+      privileges: { standard: true, secure: true, supportFetchAPI: true },
+    },
+  ]);
+
+  // The bridge's identity half, answered synchronously at preload
+  // init. 5b/5c add invoke channels on this same name space.
+  ipcMain.on("amphi:app-info", (event) => {
+    event.returnValue = {
+      platform: process.platform,
+      appVersion: app.getVersion(),
+    };
+  });
+
+  app.whenReady().then(() => {
+    if (!DEV_URL && !existsSync(join(CLIENT_ROOT, "index.html"))) {
+      dialog.showErrorBox(
+        "Amphitheater: client bundle missing",
+        `No client build at ${CLIENT_ROOT}.\nRun: pnpm --filter @amphi/client build`,
+      );
+      app.quit();
+      return;
+    }
+
+    serveClient();
+    createWindow();
+    log(
+      `shell up (electron ${process.versions.electron}, platform ${process.platform})`,
+    );
+  });
+
+  app.on("window-all-closed", () => app.quit());
+}

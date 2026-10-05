@@ -1,5 +1,6 @@
 packages:
   - client
+  - desktop
   - e2e
   - server
   - shared
@@ -7,4 +8,5 @@ packages:
 # pnpm denies dependency build scripts by default; these are deliberate.
 allowBuilds:
   esbuild: true
+  electron: true
   mediasoup: true

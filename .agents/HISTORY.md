@@ -884,3 +884,40 @@ disabled-attribute assertions, the disabled assertions in unit tests
 (annotation + pickable + change tests remain, 133 client). The
 Playwright option[disabled]/ARIA gotcha note left with the code it
 described.
+
+Task 5a (desktop shell): desktop/ is a pnpm package now — electron
+44.5.1 (allowBuilds: it downloads its binary on postinstall; the
+Jellyfin-model shell tool, per the project plan since day one). The
+load path is a custom app://shell protocol (standard+secure), NOT
+file:// — file:// pages get origin "null", which would poison 5b's
+instance CORS; app://shell is stable. appProtocol.ts is pure fs-free
+logic (traversal guard, SPA fallback to index.html, /api/* refuses
+the fallback and 404s so a desktop API miss fails loud instead of
+silently parsing HTML — parity with the server's static route);
+unit-tested without Electron. Learned while writing the tests: URL
+pathnames always lead with "/", so normalize() collapses ".." BEFORE
+the join — traversal can't escape, lands harmlessly under root; the
+tested invariant is "null, or inside root", not "hostile → null".
+CSP: one string in csp.ts on every protocol response — default-src
+'none', script-src 'self', style-src 'unsafe-inline' (Radix inline
+positioning), connect-src https:/wss:/blob: (instances are
+user-chosen at runtime; mediasoup-client fetches its wasm from
+blob:). Dev runs the Vite URL with the SAME policy minus inline
+scripts (Vite's HMR preamble is inline) injected via webRequest —
+dev stays honest. Preload gotcha: sandboxed preloads load as
+CommonJS only → src/preload.cts compiled to dist/preload.cjs, and
+verbatimModuleSyntax bans ESM import syntax in CJS → require().
+The bridge shape (DesktopBridge + Window augmentation) lives in
+@amphi/shared/desktop so main, preload, and client all compile
+against one contract; client/src/desktop.ts is the sanctioned
+detection (isDesktopClient), main.tsx logs the shell boot.
+Observability rule extended to the shell: boot, did-finish-load,
+did-fail-load, render-process-gone all log — which is how the smoke
+test proves the page actually loaded ("client loaded (app://shell/)")
+rather than just a window existing. Smoke-testing notes: ozone
+headless SIGSEGVs on this box; xvfb absent; the real Wayland display
+works (user was warned a window would flash). Desktop API identity
+answered by one ipc sendSync round-trip at preload init — 5b/5c add
+invoke channels on the amphi: namespace. e2e unchanged (Playwright-
+Electron is 5b per plan). Gates: server 79, client 135 (desktop
+detection +2), desktop 10, e2e 7, typecheck + lint PASS.
