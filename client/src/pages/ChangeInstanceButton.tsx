@@ -14,7 +14,7 @@ export function ChangeInstanceButton() {
   return (
     <button
       type="button"
-      className="text-amber-300 underline"
+      className="text-primary-strong underline"
       onClick={() => {
         clearInstance();
         window.location.reload();

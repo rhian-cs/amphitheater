@@ -62,7 +62,7 @@ export function CreateAccountForm({
         <button
           type="submit"
           disabled={busy}
-          className="rounded-full bg-amber-400 px-5 py-2 text-sm font-medium text-neutral-950 transition hover:bg-amber-300 disabled:opacity-50"
+          className="rounded-full bg-primary px-5 py-2 text-sm font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
         >
           {busy ? t("admin.working") : t("admin.createAccount")}
         </button>

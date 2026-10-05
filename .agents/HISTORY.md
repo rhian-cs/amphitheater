@@ -1449,3 +1449,33 @@ typecheck + lint PASS, browser e2e 7/7 twice (container + normal),
 scrub 0. Remaining manual: real-host deploy row in the capture
 checklist. Registry push/CI rides publishing home. Committed as `d7f1ea2`;
 the 6b slice above landed as `bcf1930`.
+
+## 2026-10-05 · D0: design tokens — primary color, Inter, lucide-react
+
+First slice of the design overhaul (`.scratch/DESIGN-OVERHAUL.md`;
+review round 1 decided: foreign-link join notice, full-URL copy +
+picker normalization, D-series lands before Task 9a). Foundation
+only — no layout changes:
+
+- Tailwind v4 `@theme` tokens in `client/src/index.css`:
+  `primary` / `primary-strong` / `primary-soft` alias the amber ramp
+  (`@theme inline`; verified in built CSS — `bg-primary` emits
+  `var(--color-amber-400)` and the amber var ships in `:root`). Every
+  `amber-*`/`blue-*` class in components swapped for the tokens, so a
+  retheme is that one block.
+- Blue purge: share/Retry buttons and the tile volume slider were the
+  only blue surfaces; share buttons are now primary with
+  neutral-950 text, slider `accent-primary`.
+- Default font: **Inter Variable** via `@fontsource-variable/inter`
+  (self-hosted woff2, unicode-range subsets fetched on demand — the
+  CSP `'self'`-only posture is intact). `--font-sans` token override.
+- `lucide-react` added — icons arrive with D1+; deliberately unused
+  for exactly this slice (nothing imports it, so it costs nothing in
+  the bundle). Third client dep after mediasoup-client + Radix;
+  justification in DESIGN-OVERHAUL §0.1.
+- Deleted `client/public/icons.svg` (unused template leftover — social
+  icons referenced nowhere); `<title>` → "Amphitheater".
+
+Gates: client 193/193 (no test asserted color classes — count
+unchanged), typecheck + lint PASS, browser e2e 7/7 (classes-only
+slice; suite re-run to prove nothing moved).

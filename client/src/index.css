@@ -1,9 +1,29 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/inter';
 
 /*
  * One page shell for the whole app: dark "audience" backdrop with a
- * warm stage-light accent (amber). Pages compose inside it.
+ * warm stage-light accent. Pages compose inside it.
+ *
+ * Design tokens: "primary" is the app's one accent color — a warm
+ * yellow, currently the amber ramp. Components use primary /
+ * primary-strong / primary-soft, never amber-* directly, so a retheme
+ * is this one block. `inline` resolves the aliases into the utilities
+ * at build time (the documented Tailwind v4 way to alias defaults).
  */
+@theme {
+  --font-sans:
+    'Inter Variable', ui-sans-serif, system-ui, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+    'Noto Color Emoji';
+}
+
+@theme inline {
+  --color-primary: var(--color-amber-400);
+  --color-primary-strong: var(--color-amber-300);
+  --color-primary-soft: var(--color-amber-500);
+}
+
 body {
   @apply bg-neutral-950 text-neutral-100 antialiased;
 }

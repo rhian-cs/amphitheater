@@ -40,7 +40,7 @@ function InstanceRow({
         type="button"
         onClick={() => onConnect(origin)}
         disabled={phase === "checking"}
-        className="min-w-0 flex-1 truncate text-left text-sm text-neutral-200 transition hover:text-amber-300 disabled:opacity-50"
+        className="min-w-0 flex-1 truncate text-left text-sm text-neutral-200 transition hover:text-primary-strong disabled:opacity-50"
       >
         {phase === "checking" ? (
           <span className="animate-pulse text-neutral-500">
@@ -143,12 +143,12 @@ function AddForm({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={busy}
-          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left outline-none focus:border-amber-400"
+          className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left outline-none focus:border-primary"
         />
         <button
           type="submit"
           disabled={busy}
-          className="rounded-full bg-amber-400 px-5 py-2 font-medium text-neutral-950 transition hover:bg-amber-300 disabled:opacity-50"
+          className="rounded-full bg-primary px-5 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
         >
           {busy ? t("picker.connecting") : t("picker.connect")}
         </button>

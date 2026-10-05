@@ -46,7 +46,7 @@ export function AboutCard() {
       </p>
 
       <details className="mt-4">
-        <summary className="cursor-pointer text-sm text-amber-300">
+        <summary className="cursor-pointer text-sm text-primary-strong">
           {t("settings.about.licenses")}
         </summary>
         <LicenseText text={bundleLicenses} />
@@ -54,7 +54,7 @@ export function AboutCard() {
 
       {bridge && notices !== null && notices !== "" && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-sm text-amber-300">
+          <summary className="cursor-pointer text-sm text-primary-strong">
             {t("settings.about.notices")}
           </summary>
           <LicenseText text={notices} />

@@ -54,7 +54,7 @@ export function LoginPage({ actions = authActions }: { actions?: AuthActions }) 
       )}
 
       <p className="mt-8 text-sm text-neutral-500">
-        <Link to="/" className="text-amber-300 underline">
+        <Link to="/" className="text-primary-strong underline">
           {t("login.back")}
         </Link>
       </p>

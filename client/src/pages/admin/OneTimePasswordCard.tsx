@@ -32,7 +32,7 @@ export function OneTimePasswordCard({
   return (
     <section
       aria-label={t("admin.oneTime.title")}
-      className={`rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 ${className}`}
+      className={`rounded-lg border border-primary-soft/40 bg-primary-soft/10 p-4 ${className}`}
     >
       <h2 className="text-lg font-semibold">{t("admin.oneTime.title")}</h2>
       <p className="mt-1 text-sm text-neutral-300">
@@ -54,7 +54,7 @@ export function OneTimePasswordCard({
         <button
           type="button"
           onClick={() => void onCopy()}
-          className="text-amber-300 underline"
+          className="text-primary-strong underline"
         >
           {hasCopied ? t("admin.oneTime.copied") : t("admin.oneTime.copy")}
         </button>

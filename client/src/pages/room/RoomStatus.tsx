@@ -128,7 +128,7 @@ function JoinedRoom({
       ) : share.phase === "sharing" ? null : (
         <>
           <h1 className="mt-6 flex items-center justify-center gap-3 text-xl font-semibold">
-            <span className="size-2.5 animate-pulse rounded-full bg-amber-400" />
+            <span className="size-2.5 animate-pulse rounded-full bg-primary" />
             {t("room.waiting.title")}
           </h1>
           <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>

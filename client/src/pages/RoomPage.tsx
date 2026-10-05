@@ -16,7 +16,7 @@ type State =
 
 /** The shared action-button look (one style token, used by several states). */
 const PILL =
-  "mt-6 inline-block rounded-full bg-amber-400 px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-amber-300";
+  "mt-6 inline-block rounded-full bg-primary px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-primary-strong";
 
 /** RoomPage: owns the fetch state machine; renders one component per phase. */
 export function RoomPage() {

@@ -46,7 +46,7 @@ export function SetupForm({
       <button
         type="submit"
         disabled={busy}
-        className="mt-6 w-full rounded-full bg-amber-400 px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-amber-300 disabled:opacity-50"
+        className="mt-6 w-full rounded-full bg-primary px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
       >
         {busy ? t("login.working") : t("login.createAdmin")}
       </button>

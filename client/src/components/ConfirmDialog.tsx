@@ -61,7 +61,7 @@ export function ConfirmDialog({
             "rounded-md px-3 py-1.5 text-sm font-medium " +
             (isDanger
               ? "bg-red-600 text-white hover:bg-red-500"
-              : "bg-amber-500 text-neutral-950 hover:bg-amber-400")
+              : "bg-primary-soft text-neutral-950 hover:bg-primary")
           }
         >
           {confirmLabel}

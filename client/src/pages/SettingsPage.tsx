@@ -71,11 +71,11 @@ export function SettingsPage() {
               setName(e.target.value);
               setSaved(false);
             }}
-            className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 outline-none focus:border-amber-400"
+            className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 outline-none focus:border-primary"
           />
           <button
             type="submit"
-            className="rounded-full bg-amber-400 px-5 py-2 font-medium text-neutral-950 transition hover:bg-amber-300"
+            className="rounded-full bg-primary px-5 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong"
           >
             {t("settings.save")}
           </button>
@@ -106,7 +106,7 @@ export function SettingsPage() {
       <AboutCard />
 
       <p className="mt-12 text-sm text-neutral-500">
-        <Link to="/" className="text-amber-300 underline">
+        <Link to="/" className="text-primary-strong underline">
           {t("settings.back")}
         </Link>
       </p>

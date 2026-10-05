@@ -63,7 +63,7 @@ export function ShareControls({
             <button
               type="button"
               onClick={onStart}
-              className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
+              className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong"
             >
               {t("room.live.share.action")}
             </button>
@@ -75,7 +75,7 @@ export function ShareControls({
         <button
           type="button"
           disabled
-          className="rounded-lg bg-blue-600/50 px-4 py-2 font-medium text-white"
+          className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 opacity-60"
         >
           {t("room.live.share.starting")}
         </button>
@@ -112,7 +112,7 @@ export function ShareControls({
             <button
               type="button"
               onClick={onStart}
-              className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
+              className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong"
             >
               {t("room.live.share.retry")}
             </button>

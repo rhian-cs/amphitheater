@@ -42,7 +42,7 @@ export function InstancePicker({
             <button
               type="button"
               onClick={onDismiss}
-              className="mt-2 text-xs text-amber-300 underline"
+              className="mt-2 text-xs text-primary-strong underline"
             >
               {t("picker.offlineContinue")}
             </button>

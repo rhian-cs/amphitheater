@@ -45,7 +45,7 @@ export function Landing() {
             type="button"
             onClick={onNewRoom}
             disabled={busy}
-            className="mt-8 rounded-full bg-amber-400 px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-amber-300 disabled:opacity-50"
+            className="mt-8 rounded-full bg-primary px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
           >
             {busy ? t("landing.creating") : t("landing.create")}
           </button>
@@ -55,14 +55,14 @@ export function Landing() {
             <button
               type="button"
               onClick={() => void signOut()}
-              className="text-amber-300 underline"
+              className="text-primary-strong underline"
             >
               {t("landing.signOut")}
             </button>
             {user.role === "admin" && (
               <>
                 {" · "}
-                <Link to="/admin" className="text-amber-300 underline">
+                <Link to="/admin" className="text-primary-strong underline">
                   {t("admin.link")}
                 </Link>
               </>
@@ -72,14 +72,14 @@ export function Landing() {
       ) : (
         <p className="mt-8 text-sm text-neutral-400">
           {t("landing.authRequired")}{" "}
-          <Link to="/login" className="text-amber-300 underline">
+          <Link to="/login" className="text-primary-strong underline">
             {t("landing.signIn")}
           </Link>
         </p>
       )}
 
       <p className="mt-10 text-sm text-neutral-600">
-        <Link to="/settings" className="text-amber-300 underline">
+        <Link to="/settings" className="text-primary-strong underline">
           {t("settings.link")}
         </Link>
       </p>

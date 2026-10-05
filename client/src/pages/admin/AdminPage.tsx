@@ -32,7 +32,7 @@ export function AdminPage() {
         <h1 className="text-2xl font-semibold">{t("admin.title")}</h1>
         <p className="mt-3 text-neutral-400">{t("admin.notAuthorized")}</p>
         <p className="mt-6 text-sm">
-          <Link to="/" className="text-amber-300 underline">
+          <Link to="/" className="text-primary-strong underline">
             {t("admin.back")}
           </Link>
         </p>

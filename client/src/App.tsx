@@ -67,7 +67,7 @@ export default function App() {
                 {t("app.notFound.title")}
               </h1>
               <p className="mt-2 text-neutral-400">
-                <Link to="/" className="text-amber-300 underline">
+                <Link to="/" className="text-primary-strong underline">
                   {t("app.notFound.back")}
                 </Link>
               </p>

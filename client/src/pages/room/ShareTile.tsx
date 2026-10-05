@@ -79,7 +79,7 @@ export function ShareTile({
             step={0.05}
             value={volume}
             onChange={(event) => setVolume(Number(event.target.value))}
-            className="w-20 accent-blue-500"
+            className="w-20 accent-primary"
           />
           <button
             type="button"

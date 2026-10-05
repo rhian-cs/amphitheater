@@ -38,13 +38,13 @@ export function RenameForm({
         onChange={(event) => setDraft(event.target.value)}
         maxLength={32}
         autoComplete="off"
-        className="w-56 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-200 focus:border-amber-400 focus:outline-none"
+        className="w-56 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-sm text-neutral-200 focus:border-primary focus:outline-none"
         placeholder={t("room.live.displayName")}
       />
       <button
         type="submit"
         disabled={!canSubmit}
-        className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 enabled:hover:border-amber-400 disabled:opacity-40"
+        className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 enabled:hover:border-primary disabled:opacity-40"
       >
         {t("room.live.rename")}
       </button>
