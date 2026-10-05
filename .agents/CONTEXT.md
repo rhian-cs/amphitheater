@@ -18,7 +18,13 @@ update the relevant section here.
 portal display capture, per-app audio runtime, renderer bridge +
 in-page audio picker) complete; 6a (Linux AppImage pipeline)
 and 6b (About & open-source licenses) complete — Task 6 done on the
-code side (CI piece deferred with the publishing home).** pnpm workspace, root tooling, Fastify server (health, room
+code side (CI piece deferred with the publishing home). Task 7
+(Windows portable) DEPRIORITIZED 2026-10-05 (user: no Windows
+environment in play, nothing depends on it); Task 8 (Docker + server
+deployment) COMPLETE — image + compose + proxy-aware auth, browser
+e2e green against the container; Task 9 (admin vitals v2 — rethought
+design incl. network in/out) queued behind a user-reviewed design
+slice.** pnpm workspace, root tooling, Fastify server (health, room
 minting/slim view, ws room core: join/leave with `welcome` handshake,
 live `peerCount`, origin gate, join timeout, payload cap, empty-room TTL
 reaping, per-connection rename with fan-out and a sliding-window rate
@@ -227,6 +233,56 @@ containers), `LOG_LEVEL` (default `info`; logs are pino JSON on stdout),
 room sockets — same-host and the Vite dev origin `http://localhost:5173`
 are always allowed).
 
+## Deployment (Docker, Task 8)
+
+One image serves everything — API, SPA, room ws, and the RTC plane
+(static serving is the deploy-time-unity property, so there is nothing
+else to deploy). `docker build -t amphitheater .` (or `docker compose up
+-d --build` with the checked-in `compose.yaml`).
+
+- **Image**: multi-stage (`Dockerfile`). The builder compiles the
+  workspace with the pinned pnpm (corepack) — mediasoup's worker is
+  compiled at install, so the builder carries python/pip/gcc/make;
+  the runtime stage is `node:24-slim` with only the server's
+  self-contained production deployment (`pnpm deploy`) plus the built
+  client at `/app/client/dist` (that path is exactly what
+  `routes/static.ts` resolves from `/app/server/dist/routes` — zero
+  code changes). Non-root `node` user, `HEALTHCHECK` on
+  `/api/health`, DB at `/data` (named volume in compose; bind mounts
+  need the SELinux `:Z` label). ~500 MB, dominated by node + the
+  mediasoup worker.
+- **compose**: `network_mode: host` — the IPv6-only host pattern. The
+  HTTP listener binds loopback for the host's Caddy (ws upgrades work
+  through the proxy); the RTC plane binds real interfaces natively,
+  because publishing the ~10 000-port default UDP range through
+  Docker's bridge is a non-starter. `AMPHI_MEDIA_ANNOUNCED_IP` in
+  `.env` (see `.env.example`) must be the public address clients
+  connect from (on that host: the DuckDNS AAAA).
+- **Caddy** (host-level, per ops conventions):
+  `amphi.example.duckdns.org { reverse_proxy 127.0.0.1:3000 }` —
+  Caddy does TLS + ws upgrade transparently; RTC never crosses it.
+- **Proxy-aware auth**: with Caddy in front, set
+  `AMPHI_TRUSTED_PROXIES=127.0.0.1, ::1` (loaded from `.env`) —
+  better-auth then rate-limits per real client via X-Forwarded-For
+  instead of falling back to one shared bucket (the fallback logs a
+  warning on first rate-limited request). `BETTER_AUTH_URL` (the
+  public origin) silences better-auth's base-URL warning. Verified in
+  the container: with both set, no warnings.
+- **Container verification (reusable recipe)**: run the image with
+  host networking on the e2e port (`PORT=4318`, a narrow RTC range,
+  `AMPHI_MEDIA_ANNOUNCED_IP=127.0.0.1`, a throwaway secret) and run
+  the browser e2e suite with `E2E_REUSE=1 pnpm --filter @amphi/e2e
+e2e` — the suite then runs against the container instead of
+  spawning its own server (opt-in only; default stays fail-on-stale).
+  All 7 tests passed against the image, including the live-tile share
+  (real mediasoup worker + ICE + UDP through the container). The
+  image's install was the first fresh-lockfile install this repo ever
+  ran — it surfaced two latent issues, both fixed: `ws` was imported
+  by shipping code from devDependencies (now a prod dep), and pnpm 12
+  requires `allowBuilds` entries for auto-installed peers
+  (`@prisma/client`, `better-sqlite3` — better-auth/drizzle peers) on
+  fresh evaluation; a warm local store had been hiding both.
+
 ## Dependency philosophy & working agreement
 
 - Battle-tested libraries over hand-rolled code; fewer maintained lines
@@ -234,9 +290,11 @@ are always allowed).
   Hand-written code is for product logic only. Every new dependency
   needs a one-line justification.
 - pnpm pinned via `packageManager`; strict `node_modules` (no phantom
-  deps — the shared/-boundary is enforced mechanically); pnpm 10
-  default-deny build scripts with an explicit `onlyBuiltDependencies`
-  allowlist.
+  deps — the shared/-boundary is enforced mechanically); pnpm 12's
+  default-deny build scripts with an explicit `allowBuilds` map +
+  `ignoredBuiltDependencies` list (fresh installs evaluate every
+  script — even auto-installed peers — so every script-bearing dep in
+  the lockfile needs an entry; see the Task 8 Docker note).
 - Every slice: review-sized, one topic, tests ship with the code,
   typecheck + lint + tests green before review, the maintainer reviews
   everything before it counts as landed.

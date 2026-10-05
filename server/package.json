@@ -20,7 +20,8 @@
     "better-auth": "^1.7.7",
     "drizzle-orm": "1.0.0-rc.4",
     "fastify": "^5.0.0",
-    "mediasoup": "^3.28.0"
+    "mediasoup": "^3.28.0",
+    "ws": "^8.22.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
@@ -28,7 +29,6 @@
     "drizzle-kit": "1.0.0-rc.4",
     "tsx": "^4.19.0",
     "typescript": "~6.0.2",
-    "vitest": "^3.0.0",
-    "ws": "^8.22.0"
+    "vitest": "^3.0.0"
   }
 }

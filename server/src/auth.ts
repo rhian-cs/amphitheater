@@ -19,6 +19,16 @@ async function countUsers(db: Db): Promise<number> {
   return row?.value ?? 0;
 }
 
+/** AMPHI_TRUSTED_PROXIES env: comma-separated proxy IPs, empty = unset. */
+export function trustedProxiesFromEnv(
+  raw: string | undefined = process.env.AMPHI_TRUSTED_PROXIES,
+): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
 export function createAuth(
   db: Db,
   options: { allowedOrigins?: readonly string[] } = {},
@@ -58,6 +68,22 @@ export function createAuth(
       ...DESKTOP_ALLOWED_ORIGINS,
       ...(options.allowedOrigins ?? []),
     ],
+    // Behind a reverse proxy (the deployment shape — Caddy on the
+    // host), better-auth cannot see real client IPs and warns that
+    // rate limiting degrades to ONE shared bucket for everyone.
+    // Naming the proxy (AMPHI_TRUSTED_PROXIES, comma-separated IPs)
+    // switches it to X-Forwarded-For. Unset in dev — direct
+    // connections need nothing forwarded.
+    ...(trustedProxiesFromEnv().length > 0
+      ? {
+          advanced: {
+            ipAddress: {
+              ipAddressHeaders: ["x-forwarded-for"],
+              trustedProxies: trustedProxiesFromEnv(),
+            },
+          },
+        }
+      : {}),
     hooks: {
       // 1.7.x takes a single always-matched function (the {matcher,
       // handler} array shape is plugin-only). The hook context type

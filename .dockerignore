@@ -1,0 +1,15 @@
+# Build context hygiene: sources only. (node_modules, builds, and
+# artifacts are rebuilt inside the image; .env and .scratch must
+# never ride along; desktop/e2e are not part of the server image but
+# their manifests stay — pnpm validates the whole workspace.)
+node_modules
+**/node_modules
+**/dist
+desktop/release
+desktop/vendor
+.git
+.env
+.env.*
+.scratch
+.agents
+*.md

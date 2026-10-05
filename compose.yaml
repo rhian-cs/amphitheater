@@ -1,0 +1,24 @@
+# Task 8b: the deployment shape for the IPv6-only homelab host —
+# Docker + host Caddy per the ops conventions. `docker compose up -d
+# --build` and the server is live on loopback for Caddy.
+services:
+  amphitheater:
+    build: .
+    image: amphitheater
+    restart: unless-stopped
+    # Host networking, not bridge NAT: the RTC plane needs a real
+    # interface and the default UDP range is ~10 000 ports — mapping
+    # that through Docker is a non-starter. The HTTP listener stays on
+    # loopback (HOST below); the host's Caddy proxies it.
+    network_mode: host
+    env_file: .env
+    environment:
+      # Loopback for Caddy; pick an unused port first (ss -tlnp).
+      HOST: 127.0.0.1
+      PORT: "3000"
+      # DB rides the named volume at /data (bind mounts work too —
+      # add the SELinux :Z label if you use one).
+    volumes:
+      - amphitheater-data:/data
+volumes:
+  amphitheater-data:

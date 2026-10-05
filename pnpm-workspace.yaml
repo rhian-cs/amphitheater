@@ -11,6 +11,11 @@ allowBuilds:
   electron: true
   mediasoup: true
   electron-winstaller: false
+  # Peers of better-auth/drizzle pulled into every fresh install
+  # (auto-installed peers): no scripts wanted, and pnpm 12's fresh
+  # evaluation treats an allowBuilds-less entry as unacknowledged.
+  "@prisma/client": false
+  better-sqlite3: false
 # Transitive helpers of electron-builder for targets we never build
 # (Windows installers, Prisma-based tooling). Acknowledged + ignored:
 # unrun scripts silence pnpm 12's install failure, nothing is lost.

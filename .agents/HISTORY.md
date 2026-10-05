@@ -1407,3 +1407,44 @@ third-party-licenses.txt. Manual row added: open Settings → About in
 the packaged shell. Tests: client 193 (+3 AboutCard: web render +
 fetch, missing-file honesty, desktop credits/notices/shell version).
 Gates: typecheck + lint + desktop 46 PASS; scrub 0.
+
+## 2026-10-05 · Task 8: Docker + server deployment
+
+8a (image) + 8b (compose + proxy-aware auth) in one bench. The image
+is multi-stage node:24-slim: builder compiles the workspace with the
+pinned pnpm (mediasoup's worker compile needs python/pip/gcc/make —
+builder-only weight) and emits `pnpm --prod deploy` output; runtime is
+that self-contained server + client dist laid out so
+routes/static.ts's ../../../client/dist resolves unchanged, non-root,
+HEALTHCHECK on /api/health, ~500 MB.
+
+Verification was the point: ran the browser e2e suite against the
+running container (host networking, PORT=4318, narrow RTC range,
+announced 127.0.0.1) via a new opt-in E2E_REUSE=1 knob in the shared
+webServer block — default stays fail-on-stale; opt-in means "I
+deliberately pointed the suite at a live server". 7/7 incl. the
+live-tile share = real mediasoup worker + ICE + UDP through the
+container, confirmed by its own logs (worker started, share
+started/stopped).
+
+The fresh-lockfile install (first this repo ever ran) surfaced two
+latent bugs a warm local store had hidden: `ws` is imported by
+shipping server code but sat in devDependencies (moved to prod deps),
+and pnpm 12 evaluates EVERY script-bearing dep on fresh install —
+auto-installed peers (@prisma/client, better-sqlite3 of
+better-auth/drizzle) need allowBuilds entries even though they only
+install as peers.
+
+8b: compose.yaml (network_mode: host — IPv6-only homelab: loopback
+HTTP behind host Caddy, RTC native on real interfaces; ~10k-port UDP
+bridging is a non-starter), .env.example, Caddy block + deploy notes
+in CONTEXT. The container logs also exposed better-auth's proxy
+behavior: without config it rate-limits the WORLD as one bucket.
+New AMPHI_TRUSTED_PROXIES env → advanced.ipAddress
+(X-Forwarded-For from the listed proxies); verified warning-free
+in-container with header + knob; parsing unit-tested.
+
+Gates: server 89 (+3 trustedProxies parsing), client 193, desktop 46,
+typecheck + lint PASS, browser e2e 7/7 twice (container + normal),
+scrub 0. Remaining manual: real-host deploy row in the capture
+checklist. Registry push/CI rides publishing-home.

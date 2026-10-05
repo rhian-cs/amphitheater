@@ -21,6 +21,11 @@ export const webServer = {
     LOG_LEVEL: "warn",
     BETTER_AUTH_SECRET: "e2e-throwaway-secret-not-used-anywhere-else-42",
   },
-  reuseExistingServer: false,
+  // Opt-in escape hatch (E2E_REUSE=1): point the suite at a server
+  // that is ALREADY serving on PORT — e.g. the Docker image under
+  // host networking — and Playwright skips spawning its own. Never
+  // the default: an accidentally-stale server must fail the run, not
+  // quietly take its place.
+  reuseExistingServer: process.env.E2E_REUSE === "1",
   timeout: 30_000,
 } as const;
