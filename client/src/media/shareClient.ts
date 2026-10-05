@@ -5,6 +5,11 @@ import type {
   ServerMessage,
 } from "@amphi/shared/protocol";
 import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
+import {
+  DEFAULT_SHARE_PROFILE_ID,
+  SHARE_PROFILES,
+  type ShareProfile,
+} from "./shareProfile";
 
 /**
  * Sharer-side media orchestration (task 4b): getDisplayMedia in,
@@ -52,6 +57,8 @@ export type SendTransportLike = {
   ): void;
   produce(options: {
     track: MediaStreamTrack;
+    /** Send-side cap (video only) — see ShareProfile.maxBitrate. */
+    encodings?: { maxBitrate: number }[];
   }): Promise<{ id: string; close(): void }>;
   close(): void;
 };
@@ -101,21 +108,26 @@ export type StartScreenShare = typeof startScreenShare;
  */
 export async function startScreenShare(
   transport: ShareTransport,
+  profile: ShareProfile = SHARE_PROFILES[DEFAULT_SHARE_PROFILE_ID],
   deps: {
     /** Screen + screen-audio capture — injectable so tests never touch real capture. */
     capture?: () => Promise<MediaStream>;
     createDevice?: () => DeviceLike;
   } = {},
 ): Promise<ScreenShare> {
-  // Screen share with audio: video + whatever screen/tab audio the
-  // user picks. NEVER a microphone. A missing mediaDevices (headless
-  // Chromium, insecure context) is a real failure — the user clicked
-  // Share and deserves feedback, not silence.
+  // Screen share with audio: video at the chosen profile + whatever
+  // screen/tab audio the user picks. NEVER a microphone. A missing
+  // mediaDevices (headless Chromium, insecure context) is a real
+  // failure — the user clicked Share and deserves feedback, not
+  // silence.
   const capture =
     deps.capture ??
     (() =>
       navigator.mediaDevices
-        ? navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
+        ? navigator.mediaDevices.getDisplayMedia({
+            video: profile.capture,
+            audio: true,
+          })
         : Promise.reject(
             new DOMException("getDisplayMedia unavailable", "NotFoundError"),
           ));
@@ -201,7 +213,16 @@ export async function startScreenShare(
     const producers: { id: string; close(): void }[] = [];
 
     for (const track of stream.getTracks()) {
-      producers.push(await transportLike.produce({ track }));
+      // The bitrate cap is a video concern — audio (Opus) rides at
+      // its codec's natural rate.
+      producers.push(
+        await transportLike.produce({
+          track,
+          ...(track.kind === "video"
+            ? { encodings: [{ maxBitrate: profile.maxBitrate }] }
+            : {}),
+        }),
+      );
     }
 
     return finishShare(transport, stream, transportLike, producers);

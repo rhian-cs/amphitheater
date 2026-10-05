@@ -792,3 +792,95 @@ structure: no behavior, markup, or test changes — the ShareTile tests
 exercise every hook through the component, so 99 client tests passing
 unchanged IS the regression proof. Gates re-run: client 99, e2e 7,
 typecheck + lint PASS.
+
+## 2026-10-05 · Task 4d slice 2: share profiles
+
+The user-approved presets: Balanced (1080p30, ~2.5 Mbps, DEFAULT) /
+Sharp (1440p30, ~5 Mbps) / Motion (720p60, ~2 Mbps). One table at the
+logic layer — media/shareProfile.ts — with names supplied at render
+via i18n; nothing else imports preset values. Wiring:
+profile.capture ideals (not exacts — browser and source may have
+other ideas) into getDisplayMedia's video constraints, and
+profile.maxBitrate into mediasoup encodings on the VIDEO producer
+only (Opus audio rides at its codec's natural rate). startScreenShare
+grew a profile parameter (deps stayed last for test injection);
+useScreenShare.start(profile) is explicit — RoomLive binds it so the
+button's MouseEvent can't masquerade as one. UI: ProfileSelect beside
+Share, visible in idle AND failed (lowering quality before a retry is
+exactly the move a failed share calls for), hidden while
+starting/sharing. Selection persists in localStorage
+(amphi.shareProfile) — a sharer picks quality once, not once per
+room; the stored value is guarded by isShareProfileId since
+localStorage is user-writable.
+
+Tests +9 client (109): profile table invariants + untrusted-id guard,
+getDisplayMedia receives the profile's constraints (stubbed
+navigator.mediaDevices — jsdom has none), video produce capped +
+audio uncapped (FakeSendTransport now records produce options),
+starter receives the chosen profile, picker in idle/fails-change/
+hidden-mid-flow. e2e: the pipeline test now selects Motion before
+sharing, so the picker is on the end-to-end path too. Gates: server
+79 (untouched), client 109, e2e 7, typecheck + lint PASS.
+
+Review follow-up (same slice, pre-commit): the user challenged the
+direct localStorage pokes — "own layer with versioning and
+migrations" — and with the desktop app's future keys (instances list,
+per-instance identity) that's justified, not premature. New
+src/storage.ts: one versioned envelope per key ({v, value}), ordered
+migration chain per key (index i upgrades v(i+1)→v(i+2), version 0 =
+any pre-envelope value EXACTLY AS IT SITS — including raw strings
+that fail JSON.parse, because the pre-layer formats stored bare
+strings, never JSON; caught live by the useRoomSocket test whose
+fixture is a bare 'amber-otter'). Reads never throw and never trust:
+corrupt input, wrong shape, FUTURE version (downgraded app), or a
+missing/failing migration step all land on the entry's fallback;
+writes are best-effort (private mode/quota warn, never throw; null
+storage tolerated). src/useStoredValue.ts is the React binding
+(write-through state). Both real keys migrated onto it:
+amphi.displayName (v0 wrap = isValidDisplayName) and
+amphi.shareProfile (v0 wrap = isShareProfileId) — the user's actual
+browser already holds a bare displayName, so the v0 path is real, not
+theater. Per-key envelopes, not one master key: isolated failures,
+independent evolution (noted as a decision here). Tests +14 client
+(123): engine roundtrip/v0-both-shapes/full-chain/future-version/
+wrong-type/missing-step/null-storage/throwing-setItem/remove, hook
+seed+write-through+fallback, displayName envelope + v0 bare + invalid
+regenerate. Gates: server 79 (untouched), client 123, e2e 7,
+typecheck + lint PASS.
+
+Review round 2 (same slice, pre-commit): the user replaced the
+three-preset set with a six-preset grid — 1440p60 (best quality) /
+1440p30 / 1080p60 / 1080p30 (balanced, default) / 720p60 / 720p30
+(lowest bandwidth) — with screen gating: 1440p options disabled
+unless the user's screen is above 1080p, and 1080p60 annotated
+"best quality" iff the screen is exactly 1080p. Bitrates scale the
+approved anchors (1440p30=5M, 1080p30=2.5M, 720p60=2M) to 8M/4M/1.2M
+for the new rows. screenCapability() works in PHYSICAL pixels (CSS ×
+devicePixelRatio — a 1080p panel at 150% scaling reports 1280 CSS
+px) and is a heuristic on the window's current display, honestly
+commented: getDisplayMedia can't reveal which screen the user will
+pick until after capture. Gating shows disabled-with-tooltip instead
+of hiding (the user can see what a bigger screen would buy), and
+availability never invalidates a stored choice. Consequence: stored
+ids balanced/sharp/motion needed v1→v2 migration on the day-old
+storage layer — real legacy mapping (balanced→1080p30, sharp→1440p30,
+motion→720p60), the chain's first genuine workout beyond the v0 wrap.
+Playwright gotcha pinned in a comment: toBeDisabled() follows ARIA,
+which doesn't map option[disabled] inside a combobox — assert the
+attribute. Tests +10 client (133): capability (scaling see-through,
+ultrawide counts, sub-1080p neither), migrations (v0 bare legacy, v1
+envelope legacy, v2 passthrough, garbage→default), ProfileSelect
+gating + annotation + change reporting. Gates: server 79, client
+133, e2e 7 (headless 720p screen proves the 1440p disable for real),
+typecheck + lint PASS.
+
+Review round 3 (same slice, pre-commit): user call — STOP disabling
+the 1440p options. Every preset is always pickable; screenCapability
+survives solely to drive the "best quality" annotation on 1080p60 for
+exactly-1080p screens (and its comment now says so). Removed:
+requiresAbove1080p from the profile table, the disabled/title logic
+in ProfileSelect, the needsBiggerScreen i18n key, the e2e
+disabled-attribute assertions, the disabled assertions in unit tests
+(annotation + pickable + change tests remain, 133 client). The
+Playwright option[disabled]/ARIA gotcha note left with the code it
+described.

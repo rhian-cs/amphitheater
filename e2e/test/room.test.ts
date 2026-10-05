@@ -165,6 +165,11 @@ test("a shared screen arrives as a live tile on another page", async ({
 
   const roomUrl = page.url();
 
+  // The quality picker rides the share flow too (the injected
+  // capture ignores the constraints). A non-default pick proves the
+  // select is live end to end.
+  await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
+
   await page.getByRole("button", { name: "Share your screen" }).click();
   await expect(page.getByText("You are sharing")).toBeVisible();
 

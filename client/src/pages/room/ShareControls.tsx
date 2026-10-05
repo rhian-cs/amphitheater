@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import type { ShareErrorCode } from "../../media/shareClient";
+import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
+import { ProfileSelect } from "./ProfileSelect";
 import { SelfPreview } from "./SelfPreview";
 
 /** Share failure codes → copy keys: codes at the logic layer, prose at render.
@@ -30,10 +32,15 @@ const ERROR_COPY_KEYS = {
 /** Presentational: the share affordance in each of its phases. */
 export function ShareControls({
   share,
+  profileId,
+  onProfileChange,
   onStart,
   onStop,
 }: {
   share: ScreenShareState;
+  /** Selected share profile — the picker hides once sharing. */
+  profileId: ShareProfileId;
+  onProfileChange: (id: ShareProfileId) => void;
   onStart: () => void;
   onStop: () => void;
 }) {
@@ -42,13 +49,16 @@ export function ShareControls({
   switch (share.phase) {
     case "idle":
       return (
-        <button
-          type="button"
-          onClick={onStart}
-          className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
-        >
-          {t("room.live.share.action")}
-        </button>
+        <div className="flex items-center justify-center gap-3">
+          <ProfileSelect profileId={profileId} onChange={onProfileChange} />
+          <button
+            type="button"
+            onClick={onStart}
+            className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
+          >
+            {t("room.live.share.action")}
+          </button>
+        </div>
       );
     case "starting":
       return (
@@ -83,13 +93,18 @@ export function ShareControls({
           <p role="alert" className="text-red-400">
             {t(ERROR_COPY_KEYS[share.code])}
           </p>
-          <button
-            type="button"
-            onClick={onStart}
-            className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
-          >
-            {t("room.live.share.retry")}
-          </button>
+          {/* Retry keeps the picker: lowering quality before trying
+              again is exactly the move a failed share calls for. */}
+          <div className="flex items-center justify-center gap-3">
+            <ProfileSelect profileId={profileId} onChange={onProfileChange} />
+            <button
+              type="button"
+              onClick={onStart}
+              className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
+            >
+              {t("room.live.share.retry")}
+            </button>
+          </div>
         </div>
       );
   }

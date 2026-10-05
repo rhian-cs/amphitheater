@@ -6,6 +6,7 @@ import {
   type ShareErrorCode,
   type ShareTransport,
 } from "./shareClient";
+import type { ShareProfile } from "./shareProfile";
 
 /** The share as the UI sees it — one phase at a time, like the connection. */
 export type ScreenShareState =
@@ -16,8 +17,8 @@ export type ScreenShareState =
 
 export type ScreenShareSession = {
   share: ScreenShareState;
-  /** Captures and publishes the screen; a no-op unless idle. */
-  start: () => void;
+  /** Captures and publishes the screen at a profile; no-op unless idle. */
+  start: (profile: ShareProfile) => void;
   /** Stops the live share (idle again once the teardown settles). */
   stop: () => void;
 };
@@ -30,7 +31,10 @@ export type ScreenShareSession = {
  */
 export function useScreenShare(
   transport: ShareTransport,
-  starter: typeof startScreenShare = startScreenShare,
+  starter: (
+    transport: ShareTransport,
+    profile: ShareProfile,
+  ) => Promise<ScreenShare> = startScreenShare,
 ): ScreenShareSession {
   const [share, setShare] = useState<ScreenShareState>({ phase: "idle" });
   const activeRef = useRef<ScreenShare | null>(null);
@@ -42,39 +46,42 @@ export function useScreenShare(
     activeRef.current?.stop();
   }, []);
 
-  const start = useCallback(() => {
-    if (busyRef.current) return;
-    busyRef.current = true;
+  const start = useCallback(
+    (profile: ShareProfile) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
 
-    setShare({ phase: "starting" });
+      setShare({ phase: "starting" });
 
-    starter(transport)
-      .then((active) => {
-        activeRef.current = active;
-        active.onEnded(() => {
-          activeRef.current = null;
+      starter(transport, profile)
+        .then((active) => {
+          activeRef.current = active;
+          active.onEnded(() => {
+            activeRef.current = null;
+            busyRef.current = false;
+            setShare({ phase: "idle" });
+          });
+          setShare({ phase: "sharing", stream: active.stream });
+        })
+        .catch((err: unknown) => {
           busyRef.current = false;
-          setShare({ phase: "idle" });
+
+          const error = toShareError(err);
+
+          // A dismissed picker isn't news — log it, land back in idle,
+          // never show it as an error.
+          if (error.code === "capture-cancelled") {
+            console.info("screen share cancelled by user");
+            setShare({ phase: "idle" });
+
+            return;
+          }
+
+          setShare({ phase: "failed", code: error.code });
         });
-        setShare({ phase: "sharing", stream: active.stream });
-      })
-      .catch((err: unknown) => {
-        busyRef.current = false;
-
-        const error = toShareError(err);
-
-        // A dismissed picker isn't news — log it, land back in idle,
-        // never show it as an error.
-        if (error.code === "capture-cancelled") {
-          console.info("screen share cancelled by user");
-          setShare({ phase: "idle" });
-
-          return;
-        }
-
-        setShare({ phase: "failed", code: error.code });
-      });
-  }, [transport, starter]);
+    },
+    [transport, starter],
+  );
 
   // Leaving the page stops the capture — never a lingering producer.
   useEffect(() => {

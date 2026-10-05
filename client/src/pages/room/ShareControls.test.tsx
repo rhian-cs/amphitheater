@@ -7,12 +7,21 @@ import "../../i18n"; // initializes i18next for useTranslation
 
 afterEach(cleanup);
 
-function renderControls(share: ScreenShareState): void {
-  render(<ShareControls share={share} onStart={onStart} onStop={onStop} />);
-}
-
 const onStart = vi.fn();
 const onStop = vi.fn();
+const onProfileChange = vi.fn();
+
+function renderControls(share: ScreenShareState): void {
+  render(
+    <ShareControls
+      share={share}
+      profileId="1080p30"
+      onProfileChange={onProfileChange}
+      onStart={onStart}
+      onStop={onStop}
+    />,
+  );
+}
 
 function fakeStream(): MediaStream {
   return { getTracks: () => [] } as unknown as MediaStream;
@@ -35,6 +44,31 @@ describe("ShareControls", () => {
     }) as HTMLButtonElement;
 
     expect(button.disabled).toBe(true);
+  });
+
+  it("shows the quality picker in idle and reports changes", () => {
+    renderControls({ phase: "idle" });
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Quality" }), {
+      target: { value: "720p60" },
+    });
+
+    expect(onProfileChange).toHaveBeenCalledWith("720p60");
+  });
+
+  it("keeps the picker on failure — lowering quality before a retry is the move", () => {
+    renderControls({ phase: "failed", code: "capture-failed" });
+
+    expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
+  });
+
+  it("hides the picker while starting and sharing", () => {
+    renderControls({ phase: "starting" });
+    expect(screen.queryByRole("combobox")).toBeNull();
+
+    cleanup();
+    renderControls({ phase: "sharing", stream: fakeStream() });
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("shows the preview and stop control while sharing", () => {

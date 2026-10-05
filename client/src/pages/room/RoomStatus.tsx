@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../useRoomSocket";
+import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
 import { RenameForm } from "./RenameForm";
@@ -27,6 +28,8 @@ export function RoomStatus({
   connection,
   rename,
   share,
+  shareProfileId,
+  onShareProfileChange,
   watched,
   onStartShare,
   onStopShare,
@@ -34,6 +37,8 @@ export function RoomStatus({
   connection: RoomConnection;
   rename: (displayName: string) => void;
   share: ScreenShareState;
+  shareProfileId: ShareProfileId;
+  onShareProfileChange: (id: ShareProfileId) => void;
   /** Other peers' live shares — the tiles this peer watches. */
   watched: readonly WatchedShare[];
   onStartShare: () => void;
@@ -55,6 +60,8 @@ export function RoomStatus({
           peers={connection.peers}
           rename={rename}
           share={share}
+          shareProfileId={shareProfileId}
+          onShareProfileChange={onShareProfileChange}
           watched={watched}
           onStartShare={onStartShare}
           onStopShare={onStopShare}
@@ -74,6 +81,8 @@ function JoinedRoom({
   peers,
   rename,
   share,
+  shareProfileId,
+  onShareProfileChange,
   watched,
   onStartShare,
   onStopShare,
@@ -82,6 +91,8 @@ function JoinedRoom({
   peers: PeerView[];
   rename: (displayName: string) => void;
   share: ScreenShareState;
+  shareProfileId: ShareProfileId;
+  onShareProfileChange: (id: ShareProfileId) => void;
   watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
@@ -99,6 +110,8 @@ function JoinedRoom({
       <Roster you={you} peers={peers} />
       <ShareControls
         share={share}
+        profileId={shareProfileId}
+        onProfileChange={onShareProfileChange}
         onStart={onStartShare}
         onStop={onStopShare}
       />

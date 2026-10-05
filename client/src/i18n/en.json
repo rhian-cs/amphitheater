@@ -142,6 +142,16 @@
           "already-shared": "Already sharing — stop the current share first.",
           "media-failed": "Sharing hit a problem — try again.",
           "connection-lost": "Connection lost — reload the page to rejoin."
+        },
+        "profileLabel": "Quality",
+        "profiles": {
+          "1440p60": "1440p · 60 fps (best quality)",
+          "1440p30": "1440p · 30 fps",
+          "1080p60": "1080p · 60 fps",
+          "1080p60best": "1080p · 60 fps (best quality)",
+          "1080p30": "1080p · 30 fps (balanced)",
+          "720p60": "720p · 60 fps",
+          "720p30": "720p · 30 fps (lowest bandwidth)"
         }
       },
       "watch": {

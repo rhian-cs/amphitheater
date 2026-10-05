@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { SHARE_PROFILES } from "./shareProfile";
+
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -38,12 +40,21 @@ describe("useScreenShare", () => {
     vi.restoreAllMocks();
   });
 
+  it("hands the chosen profile to the starter", async () => {
+    const starter = vi.fn().mockResolvedValue(fakeShare());
+    const { result } = renderShareHook(starter);
+
+    act(() => result.current.start(SHARE_PROFILES["1440p30"]));
+
+    expect(starter).toHaveBeenCalledWith(TRANSPORT, SHARE_PROFILES["1440p30"]);
+  });
+
   it("walks idle → starting → sharing with the live stream", async () => {
     const share = fakeShare();
     const starter = vi.fn().mockResolvedValue(share);
     const { result } = renderShareHook(starter);
 
-    act(() => result.current.start());
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
 
     expect(result.current.share.phase).toBe("starting");
 
@@ -61,7 +72,7 @@ describe("useScreenShare", () => {
     const starter = vi.fn().mockRejectedValue(new ShareError("already-shared"));
     const { result } = renderShareHook(starter);
 
-    act(() => result.current.start());
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
 
     await act(async () => {
       await Promise.resolve();
@@ -78,7 +89,7 @@ describe("useScreenShare", () => {
     const starter = vi.fn().mockResolvedValue(share);
     const { result } = renderShareHook(starter);
 
-    act(() => result.current.start());
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
     await act(async () => {
       await Promise.resolve();
     });
@@ -93,7 +104,7 @@ describe("useScreenShare", () => {
       .mockRejectedValue(new ShareError("capture-cancelled"));
     const { result } = renderShareHook(starter);
 
-    act(() => result.current.start());
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
 
     await act(async () => {
       await Promise.resolve();
@@ -111,8 +122,8 @@ describe("useScreenShare", () => {
       );
     const { result } = renderShareHook(starter);
 
-    act(() => result.current.start());
-    act(() => result.current.start());
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
 
     expect(starter).toHaveBeenCalledTimes(1);
 

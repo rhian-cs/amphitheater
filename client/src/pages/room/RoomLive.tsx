@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import type { RoomView } from "@amphi/shared/rooms";
+import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
+import { useStoredValue } from "../../useStoredValue";
 import { useScreenShare } from "../../media/useScreenShare";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { useRoomSocket } from "../../useRoomSocket";
@@ -9,6 +11,10 @@ import { RoomStatus } from "./RoomStatus";
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
   const { share, start, stop } = useScreenShare(session.media);
+
+  // The chosen profile sticks across visits (versioned storage
+  // layer) — a sharer picks their quality once, not once per room.
+  const [profileId, setProfileId] = useStoredValue(shareProfileStorage);
 
   const you =
     session.connection.phase === "joined" ? session.connection.you : undefined;
@@ -34,8 +40,10 @@ export function RoomLive({ room }: { room: RoomView }) {
         rename={session.rename}
         share={share}
         watched={watched}
-        onStartShare={start}
+        onStartShare={() => start(SHARE_PROFILES[profileId])}
         onStopShare={stop}
+        shareProfileId={profileId}
+        onShareProfileChange={setProfileId}
       />
     </main>
   );

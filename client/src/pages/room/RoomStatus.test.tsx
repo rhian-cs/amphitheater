@@ -21,6 +21,8 @@ function renderStatus(
       connection={connection}
       rename={rename}
       share={share}
+      shareProfileId="1080p30"
+      onShareProfileChange={vi.fn()}
       watched={watched}
       onStartShare={vi.fn()}
       onStopShare={vi.fn()}

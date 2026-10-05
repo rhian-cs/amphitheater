@@ -1,30 +1,44 @@
 import { generateDisplayName, isValidDisplayName } from "@amphi/shared/names";
-
-/** localStorage key for this browser instance's persistent guest identity. */
-const DISPLAY_NAME_STORAGE_KEY = "amphi.displayName";
+import { createStore, type StorageDeclaration } from "./storage";
 
 /**
- * The guest identity for this browser: whatever is stored, or a freshly
- * minted adjective-noun name. Stored garbage (tampering, old formats) is
- * regenerated, never trusted — the server validates anyway.
+ * The guest identity for this browser: whatever is stored, or a
+ * freshly minted adjective-noun name. Stored garbage (tampering, old
+ * formats) is regenerated, never trusted — the server validates
+ * anyway. v0 was a bare string (pre-storage-layer); the wrap
+ * migration validates it.
  */
-export function ensureDisplayName(
-  storage: Pick<Storage, "getItem" | "setItem"> = globalThis.localStorage,
-): string {
-  const stored = storage.getItem(DISPLAY_NAME_STORAGE_KEY);
+const displayNameDeclaration: StorageDeclaration<string> = {
+  key: "amphi.displayName",
+  entry: {
+    version: 1,
+    fallback: "",
+    migrations: [
+      (raw) => {
+        if (typeof raw === "string" && isValidDisplayName(raw)) return raw;
 
-  if (stored !== null && isValidDisplayName(stored)) return stored;
+        throw new Error("stored display name is invalid");
+      },
+    ],
+  },
+};
+
+export function ensureDisplayName(storage?: Storage): string {
+  const store = createStore(displayNameDeclaration, storage ?? undefined);
+
+  const stored = store.read();
+
+  // "" is the entry's fallback: nothing usable was stored.
+  if (stored !== "") return stored;
 
   const name = generateDisplayName();
 
-  storage.setItem(DISPLAY_NAME_STORAGE_KEY, name);
+  store.write(name);
 
   return name;
 }
 
 /** Test/escape hatch: forgets the stored identity. */
-export function forgetDisplayName(
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> = globalThis.localStorage,
-): void {
-  storage.removeItem(DISPLAY_NAME_STORAGE_KEY);
+export function forgetDisplayName(storage?: Storage): void {
+  createStore(displayNameDeclaration, storage ?? undefined).remove();
 }

@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { ensureDisplayName, forgetDisplayName } from "./displayName";
 
-/** Structurally satisfies the Pick<Storage> the module asks for. */
-function memoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> & {
-  dump: Map<string, string>;
-} {
+/** Full in-memory Storage — the layer takes Storage, not a Pick of it. */
+function memoryStorage(): Storage & { dump: Map<string, string> } {
   const dump = new Map<string, string>();
 
   return {
     dump,
+    get length() {
+      return dump.size;
+    },
+    clear: () => void dump.clear(),
     getItem: (key) => dump.get(key) ?? null,
-    setItem: (key, value) => void dump.set(key, value),
+    key: (index) => [...dump.keys()][index] ?? null,
     removeItem: (key) => void dump.delete(key),
+    setItem: (key, value) => void dump.set(key, value),
   };
 }
 
@@ -19,10 +22,19 @@ describe("ensureDisplayName", () => {
   it("reuses a stored valid name as-is", () => {
     const storage = memoryStorage();
 
-    storage.setItem("amphi.displayName", "stored-name");
+    // Current format: the versioned envelope.
+    storage.setItem("amphi.displayName", '{"v":1,"value":"stored-name"}');
 
     expect(ensureDisplayName(storage)).toBe("stored-name");
     expect(storage.dump.size).toBe(1);
+  });
+
+  it("reads a pre-layer bare name (v0) via the wrap migration", () => {
+    const storage = memoryStorage();
+
+    storage.setItem("amphi.displayName", '"old-format-name"');
+
+    expect(ensureDisplayName(storage)).toBe("old-format-name");
   });
 
   it("mints and persists an adjective-noun name when nothing is stored", () => {
@@ -30,7 +42,9 @@ describe("ensureDisplayName", () => {
     const minted = ensureDisplayName(storage);
 
     expect(minted).toMatch(/^[a-z]+-[a-z]+$/);
-    expect(storage.dump.get("amphi.displayName")).toBe(minted);
+    expect(storage.dump.get("amphi.displayName")).toBe(
+      `{"v":1,"value":"${minted}"}`,
+    );
   });
 
   it("regenerates over stored garbage instead of trusting it", () => {
@@ -41,7 +55,18 @@ describe("ensureDisplayName", () => {
     const minted = ensureDisplayName(storage);
 
     expect(minted).toMatch(/^[a-z]+-[a-z]+$/);
-    expect(storage.dump.get("amphi.displayName")).toBe(minted);
+    expect(storage.dump.get("amphi.displayName")).toBe(
+      `{"v":1,"value":"${minted}"}`,
+    );
+  });
+
+  it("regenerates over a name the v0 migration rejects", () => {
+    const storage = memoryStorage();
+
+    // Valid chars but untrimmed — isValidDisplayName says no.
+    storage.setItem("amphi.displayName", '"  padded  "');
+
+    expect(ensureDisplayName(storage)).toMatch(/^[a-z]+-[a-z]+$/);
   });
 
   it("forgetDisplayName clears the slot", () => {

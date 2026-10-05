@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { SHARE_PROFILES } from "./shareProfile";
+
 import { describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@amphi/shared/protocol";
 import {
@@ -65,6 +67,7 @@ class FakeSendTransport {
 
   closed = false;
   createOptions: object | null = null;
+  produceCalls: { track: MediaStreamTrack; encodings?: object[] }[] = [];
 
   on(event: "connect", listener: ConnectListener): void;
   on(event: "produce", listener: ProduceListener): void;
@@ -78,7 +81,10 @@ class FakeSendTransport {
 
   async produce(options: {
     track: MediaStreamTrack;
+    encodings?: { maxBitrate: number }[];
   }): Promise<{ id: string; close(): void }> {
+    this.produceCalls.push(options);
+
     if (!this.connected) {
       this.connected = true;
 
@@ -187,7 +193,7 @@ function startedShare(
   return {
     sent,
     transport,
-    attempt: startScreenShare(wire, {
+    attempt: startScreenShare(wire, SHARE_PROFILES["1080p30"], {
       capture: () => Promise.resolve(stream),
       createDevice: () => fakeDevice(transport),
     }),
@@ -249,7 +255,7 @@ describe("startScreenShare", () => {
   it("swallows a dismissed picker (NotAllowedError) as capture-cancelled", async () => {
     const { wire, sent } = fakeWire();
 
-    const attempt = startScreenShare(wire, {
+    const attempt = startScreenShare(wire, SHARE_PROFILES["1080p30"], {
       capture: () =>
         Promise.reject(
           new DOMException("Permission denied", "NotAllowedError"),
@@ -263,7 +269,7 @@ describe("startScreenShare", () => {
   it("still surfaces real capture failures as capture-failed", async () => {
     const { wire, sent } = fakeWire();
 
-    const attempt = startScreenShare(wire, {
+    const attempt = startScreenShare(wire, SHARE_PROFILES["1080p30"], {
       capture: () => Promise.reject(new DOMException("", "NotFoundError")),
     });
 
@@ -293,7 +299,7 @@ describe("startScreenShare", () => {
         ? Promise.reject("already-shared")
         : originalRequest(message);
 
-    const attempt = startScreenShare(wire, {
+    const attempt = startScreenShare(wire, SHARE_PROFILES["1080p30"], {
       capture: () => Promise.resolve(stream),
       createDevice: () => fakeDevice(new FakeSendTransport()),
     });
@@ -301,6 +307,56 @@ describe("startScreenShare", () => {
     await expect(attempt).rejects.toMatchObject({ code: "already-shared" });
     expect(types(sent)).not.toContain("produce");
     expect(tracks[0].stopped).toBe(true);
+  });
+
+  it("hands the profile's constraints to getDisplayMedia", async () => {
+    const { stream } = fakeStream("video");
+    const getDisplayMedia = vi.fn(() => Promise.resolve(stream));
+
+    // jsdom has no mediaDevices at all — become the browser for a moment.
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getDisplayMedia },
+    });
+
+    try {
+      const { wire } = fakeWire();
+      const transport = new FakeSendTransport();
+
+      await startScreenShare(wire, SHARE_PROFILES["1440p30"], {
+        createDevice: () => fakeDevice(transport),
+      });
+
+      expect(getDisplayMedia).toHaveBeenCalledWith({
+        video: SHARE_PROFILES["1440p30"].capture,
+        audio: true,
+      });
+    } finally {
+      delete (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+    }
+  });
+
+  it("caps video at the profile's bitrate and leaves audio uncapped", async () => {
+    const { stream } = fakeStream("video", "audio");
+    const transport = new FakeSendTransport();
+    const { wire } = fakeWire();
+
+    await startScreenShare(wire, SHARE_PROFILES["720p60"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(transport),
+    });
+
+    const video = transport.produceCalls.find(
+      (call) => (call.track as unknown as FakeTrack).kind === "video",
+    );
+    const audio = transport.produceCalls.find(
+      (call) => (call.track as unknown as FakeTrack).kind === "audio",
+    );
+
+    expect(video?.encodings).toEqual([
+      { maxBitrate: SHARE_PROFILES["720p60"].maxBitrate },
+    ]);
+    expect(audio?.encodings).toBeUndefined();
   });
 
   it("a produce failure mid-flow still closes the transport", async () => {
@@ -311,7 +367,7 @@ describe("startScreenShare", () => {
     });
     const transport = new FakeSendTransport();
 
-    const attempt = startScreenShare(wire, {
+    const attempt = startScreenShare(wire, SHARE_PROFILES["1080p30"], {
       capture: () => Promise.resolve(stream),
       createDevice: () => fakeDevice(transport),
     });
