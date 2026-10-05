@@ -13,7 +13,13 @@ import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
-import { tagOwnStreams } from "./relay/appAudio.js";
+import { installAudioBridge } from "./audioBridge.js";
+import { createNodeBinaryLookup } from "./pwNodeProps.js";
+import {
+  createAppAudio,
+  tagOwnStreams,
+  type AppAudio,
+} from "./relay/appAudio.js";
 import {
   applyCaptureSwitches,
   installDisplayCapture,
@@ -80,6 +86,8 @@ function serveClient() {
   });
 }
 
+let mainWindow: BrowserWindow | null = null;
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -125,6 +133,11 @@ function createWindow() {
   } else {
     void win.loadURL(START_URL);
   }
+
+  win.on("closed", () => {
+    mainWindow = null;
+  });
+  mainWindow = win;
 }
 
 // Single instance: a second launch focuses the first instead.
@@ -188,6 +201,22 @@ if (!app.requestSingleInstanceLock()) {
       desktopCapturer,
       Menu,
     });
+
+    // Per-app audio (5c): one session for the shell's lifetime —
+    // the picker needs live app groups before any share starts.
+    // A missing addon degrades to an empty session, never a crash.
+    // Sandbox-aware naming: comm first, then the node's own
+    // application.process.binary (Flatpak Discord et al).
+    const appAudio: AppAudio = createAppAudio({
+      nodeBinaries: createNodeBinaryLookup(),
+    });
+    appAudio.start();
+    installAudioBridge({
+      appAudio,
+      ipcMain,
+      getWindow: () => mainWindow,
+    });
+
     createWindow();
     log(
       `shell up (electron ${process.versions.electron}, platform ${process.platform})`,

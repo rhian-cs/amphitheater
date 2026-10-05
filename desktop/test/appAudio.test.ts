@@ -4,12 +4,14 @@ import {
   tagOwnStreams,
   type AppAudioGroup,
   type AudioCaptureCtor,
-  type AudioCaptureLike,
   type AudioSourceLike,
   type AudioFrameLike,
 } from "../src/relay/appAudio.js";
 
 const SAVED_PULSE_PROP = process.env.PULSE_PROP;
+
+/** Names resolve through an async lookup before groups publish. */
+const flush = (): Promise<void> => new Promise((r) => setTimeout(r));
 
 afterEach(() => {
   if (SAVED_PULSE_PROP === undefined) delete process.env.PULSE_PROP;
@@ -72,7 +74,10 @@ const SOURCES: AudioSourceLike[] = [
   { id: "99", name: "monitor", pid: 50, kind: "monitor" },
 ];
 
-function makeAudio(comm: Record<number, string> = {}) {
+function makeAudio(
+  comm: Record<number, string> = {},
+  binaries: Record<string, string> = {},
+) {
   const fake = new FakeCapture();
   const logs: string[] = [];
   // A constructor whose instances ARE the fake (an object returned
@@ -81,13 +86,20 @@ function makeAudio(comm: Record<number, string> = {}) {
   const Capture = function () {
     return fake;
   } as unknown as AudioCaptureCtor;
+  const lookedUp: string[][] = [];
   const audio = createAppAudio({
     loadCapture: () => Capture,
     readComm: (pid) => comm[pid],
+    nodeBinaries: async (ids) => {
+      lookedUp.push([...ids]);
+      return new Map(
+        Object.entries(binaries).filter(([id]) => (ids as string[]).includes(id)),
+      );
+    },
     ownPid: 42,
     log: (message) => logs.push(message),
   });
-  return { audio, fake, logs };
+  return { audio, fake, logs, lookedUp };
 }
 
 describe("tagOwnStreams", () => {
@@ -123,11 +135,70 @@ describe("createAppAudio grouping", () => {
     ] satisfies AppAudioGroup[]);
   });
 
-  it("falls back to the self-reported name when comm is unreadable", () => {
+  it("falls back to the self-reported name when comm is unreadable", async () => {
     const { audio, fake } = makeAudio(); // no comm entries at all
     fake.emitSources(SOURCES);
-    const pid100 = audio.getGroups().find((g) => g.pid === 100);
-    expect(pid100?.name).toBe("WebRTC PipeWire Stream");
+    await flush();
+    // Without comm (and no binary prop), each stream keeps its own
+    // self-report — grouping by name is the honest key left.
+    const bySelfName = audio.getGroups().find((g) => g.sourceIds.includes("80"));
+    expect(bySelfName?.name).toBe("WebRTC PipeWire Stream");
+  });
+});
+
+describe("createAppAudio sandboxed naming (Flatpak et al)", () => {
+  // Discord's voice via the sandbox proxy: self-report is
+  // Chromium's, pid is from inside the app's namespace (142 does
+  // not exist on the host), binary says the truth.
+  const VOICE: AudioSourceLike = {
+    id: "131",
+    name: "WEBRTC VoiceEngine",
+    pid: 142,
+    kind: "application",
+  };
+  const MEDIA: AudioSourceLike = {
+    id: "126",
+    name: "Chromium",
+    pid: 143,
+    kind: "application",
+  };
+
+  it("names sandboxed sources by application.process.binary", async () => {
+    const { audio, fake, lookedUp } = makeAudio(
+      {},
+      { "131": "Discord", "126": "Discord" },
+    );
+    fake.emitSources([VOICE, MEDIA]);
+    await new Promise((r) => setTimeout(r)); // names resolve, then publish
+    const groups = audio.getGroups();
+    expect(groups).toEqual([
+      { pid: 142, name: "Discord", sourceIds: ["131", "126"] },
+    ]);
+    // One batched lookup for every unresolved source.
+    expect(lookedUp).toEqual([["131", "126"]]);
+  });
+
+  it("folds different namespace pids of one app into one group", async () => {
+    const { audio, fake } = makeAudio({}, { "131": "Discord", "99": "Discord" });
+    fake.emitSources([VOICE]);
+    await new Promise((r) => setTimeout(r));
+    fake.emitSources([
+      VOICE,
+      { id: "99", name: "WEBRTC VoiceEngine", pid: 999, kind: "application" },
+    ]);
+    await new Promise((r) => setTimeout(r));
+    expect(audio.getGroups()).toEqual([
+      { pid: 142, name: "Discord", sourceIds: ["131", "99"] },
+    ]);
+  });
+
+  it("keeps comm names when they resolve (no pw-dump needed)", async () => {
+    const { audio, fake, lookedUp } = makeAudio({ 100: "firefox" });
+    fake.emitSources(SOURCES);
+    await new Promise((r) => setTimeout(r));
+    expect(audio.getGroups().map((g) => g.name)).toContain("firefox");
+    // Only the comm-unresolvable sources were looked up.
+    expect(lookedUp.flat()).not.toContain("80");
   });
 });
 
@@ -160,7 +231,7 @@ describe("createAppAudio selection", () => {
     expect(fake.lastSelected).toEqual([]);
   });
 
-  it("re-applies the selection whenever sources change", () => {
+  it("re-applies the selection whenever sources change", async () => {
     const { audio, fake } = makeAudio();
     audio.setSelection({ mode: "all" });
     fake.emitSources(SOURCES);
@@ -171,23 +242,29 @@ describe("createAppAudio selection", () => {
       kind: "application",
     };
     fake.emitSources([...SOURCES, newcomer]);
+    await flush();
     expect(fake.lastSelected).toContain("77");
     expect(fake.lastSelected).not.toContain("95"); // own pid stays excluded
   });
 });
 
 describe("createAppAudio events", () => {
-  it("onGroups fires immediately and on change, with the unsubscriber", () => {
+  it("onGroups fires immediately and on change, with the unsubscriber", async () => {
     const { audio, fake } = makeAudio();
     const seen: AppAudioGroup[][] = [];
     const off = audio.onGroups((groups) => seen.push(groups));
     fake.emitSources(SOURCES);
+    await flush();
     off();
     fake.emitSources([]);
+    await flush();
     expect(seen).toHaveLength(2);
     expect(seen[0]).toEqual([]);
     const afterChange = seen[1]!;
+    // No comm, no binary: every stream keeps its self-report, so
+    // the two pid-100 streams split by name (the honest key left).
     expect(afterChange.map((g) => g.name)).toEqual([
+      "Chromium audio",
       "playback",
       "Spotify",
       "WebRTC PipeWire Stream",
@@ -214,11 +291,12 @@ describe("createAppAudio events", () => {
     expect(frames).toHaveLength(1);
   });
 
-  it("logs errors, start, stop, apps, and selections", () => {
+  it("logs errors, start, stop, apps, and selections", async () => {
     const { audio, fake, logs } = makeAudio({ 100: "firefox" });
     audio.start();
     audio.setSelection({ mode: "all" });
     fake.emitSources(SOURCES);
+    await flush();
     fake.emitError(new Error("pw boom"));
     audio.stop();
     expect(logs).toContain("app audio: start");
@@ -228,6 +306,35 @@ describe("createAppAudio events", () => {
       true,
     );
     expect(logs.some((l) => l.includes("3 stream(s) tapped"))).toBe(true);
+  });
+});
+
+describe("createAppAudio refresh + start failures", () => {
+  it("refresh stops and starts the addon (full re-enumeration)", () => {
+    const { audio, fake, logs } = makeAudio();
+    audio.start();
+    fake.started = false;
+    audio.refresh();
+    expect(fake.started).toBe(true);
+    expect(fake.stopped).toBe(true);
+    expect(logs).toContain("app audio: refresh");
+  });
+
+  it("logs a FAILED start instead of a silent empty picker", () => {
+    const fake = new FakeCapture();
+    const logs: string[] = [];
+    fake.start = () => false; // PipeWire refused
+    const Capture = function () {
+      return fake;
+    } as unknown as AudioCaptureCtor;
+    const audio = createAppAudio({
+      loadCapture: () => Capture,
+      readComm: () => undefined,
+      ownPid: 1,
+      log: (message) => logs.push(message),
+    });
+    audio.start();
+    expect(logs).toContain("app audio: start FAILED (PipeWire?)");
   });
 });
 

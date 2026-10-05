@@ -1162,7 +1162,7 @@ groundwork the slice-3 picker UI will stand on.
   resolved-name, re-apply on source churn, onGroups/onData
   unsubscribe, the logging surface, and the degraded no-addon
   path). The fixture's one trap, pinned: `loadCapture` must return
-  a *constructor*, not an instance — `new (instance)()` throws,
+  a _constructor_, not an instance — `new (instance)()` throws,
   and because construction is inside the wrapper's try/catch every
   test silently ran the degraded path (empty groups everywhere)
   until the fixture returned `function () { return fake; }`.
@@ -1173,3 +1173,151 @@ groundwork the slice-3 picker UI will stand on.
 - Next: slice 3 — renderer bridge (preload channels + shared
   DesktopBridge shape), the upstream worklet vendored unmodified,
   the PCM feeder, and the in-page per-app picker in ShareControls.
+
+## 2026-10-05 · Task 5c slice 3: the per-app audio picker — 5c complete
+
+The end-to-end path: pick apps in-page → Share → portal screen →
+both ride one producer pair. A watching peer hears the tapped apps
+through the normal consumer path.
+
+- Shared `DesktopBridge` grew the 5c half: `getAudioApps`,
+  `onAudioApps` (live, returns an unsubscriber),
+  `startShareAudio`/`stopShareAudio`, `setAudioDataHandler`. Both
+  ends compile against it; client tests now share
+  `testing/fakeDesktopBridge.ts` (six hand-rolled bridge fakes
+  collapsed into it).
+- `desktop/src/audioBridge.ts` (ours, not relay-derived): thin IPC
+  forwarding plus the two policies that are ours — frames only flow
+  while a share is tapping (no idle PCM over IPC), and pushes die
+  silently when no window exists (boot race, closed window). main.ts
+  creates + starts ONE appAudio session at ready — the picker needs
+  live groups before any share starts — and finally keeps a window
+  ref for the push channels.
+- Preload (`preload.cts`) exposes the bridge half and forwards
+  `amphi:audio-frame` to the one handler slot. Electron structured-
+  clones the Float32Array frame — no re-wrap needed.
+- The upstream worklet vendored to
+  `client/public/app-audio-worklet.js`: **body byte-identical** to
+  the predecessor's copy (itself upstream's), only the vendor header
+  rewritten per repo policy. Per-source rate conversion + mixing +
+  backpressure is upstream's hard-won design; we touch nothing.
+- `client/src/media/desktopAudio.ts` — the feeder, ported from the
+  predecessor's createDesktopAudioTrack: AudioContext(48k) + worklet
+  node + MediaStreamDestination → a real MediaStreamTrack; frames
+  posted through with buffer transfer (hot path, ~every 21ms);
+  teardown is total and idempotent. Failure policy: a feeder problem
+  is its own null — logged, share proceeds video-only, never a dead
+  share.
+- `shareClient` deps gained `audio`/`attachAudio`: attached AFTER
+  capture so a dismissed portal picker never starts a feeder; the
+  track joins the stream so produce/stop carry it; dispose rides
+  stop() and the failure rollback. `useScreenShare.start(profile,
+deps)` passes it through; browsers share exactly as before.
+- UI: `ShareAudioPicker.tsx` in ShareControls (idle AND failed —
+  changing the audio choice before retry is a real move): none/all/
+  pick radios + live checklist. `media/shareAudio.ts` persists the
+  choice (`amphi.shareAudio` v1) as mode + picked KEYS
+  (pid/name), resolved against the CURRENT group list at Share time
+  — source ids churn when apps restart their streams, keys don't.
+  Browsers never mount it (apps null hides the picker).
+- Tests: client 189 (+12 — selection resolution incl. the
+  restarted-app key staleness case, feeder graph/tap/teardown/
+  failure-null with a fake AudioContext, picker render/hide/toggle
+  with the controlled-mode dance, storage round-trip), desktop 35
+  (+4 — bridge serve/tap-gate/push/guard). Also fixed the one lint
+  warning slice 2 shipped (unused import). Gates: typecheck +
+  lint + client/desktop builds PASS, browser e2e 7/7 (real
+  mediasoup pipeline, synthetic canvas). Worklet lives in the client
+  build (vite copies public/ verbatim — verified in dist/).
+- Manual queue (CAPTURE-CHECKLIST): live per-app audio round-trip
+  with a real app + the X11 fallback row for the picker.
+- No new dependencies. Docs: CONTEXT client+desktop rows, TASKS
+  (5c COMPLETE), this entry, ATTRIBUTION worklet note.
+
+## 2026-10-05 · 5c live-review fix: the audio list can't get stuck
+
+First live run of the picker: "No apps are playing audio right
+now." with Spotify unpaused, and no way forward — the addon
+enumerates on connect and pushes changes, so a stream that existed
+before the shell booted (or raced its enumeration) is invisible
+until some OTHER app starts playing, and the predecessor's
+menu-open re-read was dropped in the port. Three layers, smallest
+that closes the hole:
+
+- `appAudio.refresh()` — full re-enumeration (addon stop+start);
+  `start()` also logs its boolean now (`app audio: start FAILED
+(PipeWire?)` — a silent failure here was undiagnosable), and
+  `stop()` clears to [] + pushes (honest state after teardown).
+- Bridge: `amphi:refresh-audio-apps` handle; preload exposes
+  `refreshAudioApps()`; `DesktopBridge` grows the method (fakes
+  updated everywhere via the shared helper).
+- Client: entering a room re-enumerates (the predecessor's
+  menu-open behavior, where it belonged), and the picker has a
+  Refresh button beside its legend — the manual escape hatch the
+  review asked for.
+
+Tests: client 190 (+1 button), desktop 38 (+3 — refresh stops+
+starts, start-FAILED logging, the bridge handler). Gates: typecheck
+
+- lint + builds PASS, worklet/lockfile untouched. If the list is
+  STILL empty after a Refresh with an app playing, the terminal now
+  says which layer failed (`app audio: start FAILED` / `app audio:
+refresh` with no `audio apps:` line = the addon sees nothing).
+
+## 2026-10-05 · 5c live-review fix: Flatpak apps show their real names
+
+Second live run: Discord's voice stream showed as "WEBRTC
+VoiceEngine" (and its media as "Chromium"). Root cause, confirmed
+against this machine's PipeWire: Flatpak'd apps route audio through
+the sandbox's pulse proxy, so the addon's pid for those streams is
+either 0 (Spotify: no props at all) or a pid from inside the app's
+namespace — /proc/142 does not exist on the host, comm resolution
+dies, and the name falls back to Chromium's stream naming. But the
+node's own props (set by the app itself, carried by pipewire-pulse
+regardless of the socket peer) still say
+`application.process.binary: "Discord"` — visible via pw-dump,
+PipeWire's standard introspection tool (~15ms).
+
+Fix, in the naming layer's documented home (our wrapper, addon
+untouched):
+
+- `desktop/src/pwNodeProps.ts` (ours): `createNodeBinaryLookup()` —
+  TTL-cached (5s) `pw-dump Node` parse to source-id →
+  application.process.binary; concurrent callers share one dump;
+  missing pw-dump/junk output → empty map + ONE log line, names
+  fall back exactly as before. Never throws.
+- `appAudio.ts`: name precedence is now /proc comm → node binary →
+  self-report; the group key follows the resolution (host pid when
+  comm worked, else the RESOLVED name — sandboxed apps can share a
+  meaningless namespace pid, two different apps never share a
+  binary). Sources events publish AFTER the batched lookup (one
+  pw-dump per event at most, only when something is unresolved).
+  The picker shows the raw self-report for one push (~30ms) before
+  the resolved name lands.
+- `main.ts` wires the real lookup; unit tests inject fakes (no
+  subprocess in CI).
+
+Live-verified on this machine: Discord (binary), ffxiv_dx11.exe —
+a Wine game — via comm, Spotify via self-report. Tests: desktop 44
+(+6 — sandbox naming incl. two-namespace-pids-one-app folding,
+comm-paths skip the lookup, pwNodeProps parse/cache/TTL/degrade).
+Gates: typecheck + lint + build PASS; client/server/shared
+untouched by this fix.
+
+## 2026-10-05 · 5c review round: three structural refactors
+
+Folded before commit, behavior identical (client 190 / desktop 44
+green after each):
+
+- RoomLive extracted `useAppAudioChoice()` (beside the room pages,
+  like useAdminSnapshot beside admin): the live bridge list, the
+  persisted choice, toggle/mode/refresh handlers, and the
+  Share-time selection all live in the hook; RoomLive is wiring
+  only (~30 lines lighter).
+- ShareAudioPicker split into ModeRadios / AppRow / AppList; the
+  orchestrator is legend+refresh, radios, and the pick-mode list —
+  the triple-nested checklist is a row component now.
+- pwNodeProps: pure `parseBinaries()` at top level (throws on junk
+  JSON so a failed parse still warns exactly like a failed spawn),
+  `refreshCache()` owns the try/catch, the lookup itself is
+  ensureFresh + pick — no more closure-in-closure nesting.

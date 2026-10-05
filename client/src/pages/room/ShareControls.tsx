@@ -4,6 +4,8 @@ import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import { ProfileSelect } from "./ProfileSelect";
 import { SelfPreview } from "./SelfPreview";
+import { ShareAudioPicker } from "./ShareAudioPicker";
+import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 
 /** Share failure codes → copy keys: codes at the logic layer, prose at render.
  *
@@ -36,6 +38,7 @@ export function ShareControls({
   onProfileChange,
   onStart,
   onStop,
+  audio,
 }: {
   share: ScreenShareState;
   /** Selected share profile — the picker hides once sharing. */
@@ -43,21 +46,28 @@ export function ShareControls({
   onProfileChange: (id: ShareProfileId) => void;
   onStart: () => void;
   onStop: () => void;
+  /** The desktop shell's per-app audio choice; apps null hides it. */
+  audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
+  const audioPicker =
+    audio && audio.apps !== null ? <ShareAudioPicker {...audio} /> : null;
 
   switch (share.phase) {
     case "idle":
       return (
-        <div className="flex items-center justify-center gap-3">
-          <ProfileSelect profileId={profileId} onChange={onProfileChange} />
-          <button
-            type="button"
-            onClick={onStart}
-            className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
-          >
-            {t("room.live.share.action")}
-          </button>
+        <div className="flex flex-col items-center gap-3">
+          {audioPicker}
+          <div className="flex items-center justify-center gap-3">
+            <ProfileSelect profileId={profileId} onChange={onProfileChange} />
+            <button
+              type="button"
+              onClick={onStart}
+              className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-500"
+            >
+              {t("room.live.share.action")}
+            </button>
+          </div>
         </div>
       );
     case "starting":
@@ -93,8 +103,10 @@ export function ShareControls({
           <p role="alert" className="text-red-400">
             {t(ERROR_COPY_KEYS[share.code])}
           </p>
-          {/* Retry keeps the picker: lowering quality before trying
-              again is exactly the move a failed share calls for. */}
+          {/* Retry keeps the pickers: lowering quality or changing
+              the audio choice before trying again is exactly the move
+              a failed share calls for. */}
+          {audioPicker}
           <div className="flex items-center justify-center gap-3">
             <ProfileSelect profileId={profileId} onChange={onProfileChange} />
             <button

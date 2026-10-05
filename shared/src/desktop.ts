@@ -8,6 +8,31 @@
  * against it: the preload builds the object, the client consumes it.
  */
 
+/** One capturable application (5c): a process with its audio streams. */
+export interface DesktopAudioApp {
+  /** Owning process id, 0 when PipeWire could not tell. */
+  pid: number;
+  /** Real app name, resolved from /proc/<pid>/comm by the shell. */
+  name: string;
+  /** The app's audio source ids (a selection maps these to taps). */
+  sourceIds: string[];
+}
+
+/** What a share wants tapped (mirrors the shell-side wrapper). */
+export interface DesktopAudioSelection {
+  mode: "none" | "all" | "ids";
+  /** Source ids for "ids" mode. */
+  ids?: string[];
+}
+
+/** One chunk of interleaved Float32 PCM from a tapped app. */
+export interface DesktopAudioFrame {
+  sourceId: string;
+  samples: Float32Array;
+  channels: number;
+  sampleRate: number;
+}
+
 /** Capabilities the shell currently reports. Grows with 5b/5c. */
 export interface DesktopBridge {
   /** Present only in the desktop shell — the detection flag. */
@@ -16,6 +41,21 @@ export interface DesktopBridge {
   readonly platform: string;
   /** The shell package version. */
   readonly appVersion: string;
+  /** Current per-app audio sources (empty off Linux / no addon). */
+  getAudioApps(): Promise<DesktopAudioApp[]>;
+  /** Re-reads the audio world (reconnect + re-enumerate); snapshot
+   *  back, pushes follow. The picker's Refresh button. */
+  refreshAudioApps(): Promise<DesktopAudioApp[]>;
+  /** Live app list while the picker is open; returns an unsubscriber. */
+  onAudioApps(cb: (apps: DesktopAudioApp[]) => void): () => void;
+  /** Begin tapping per the selection (validates nothing — 5c). */
+  startShareAudio(selection: DesktopAudioSelection): void;
+  /** Stop tapping and drop the frame handler. */
+  stopShareAudio(): void;
+  /** The one frame sink; null detaches. Audio frames stop without it. */
+  setAudioDataHandler(
+    cb: ((frame: DesktopAudioFrame) => void) | null,
+  ): void;
 }
 
 declare global {

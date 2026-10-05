@@ -86,6 +86,15 @@ export interface AppAudioDeps {
   loadCapture?: () => AudioCaptureCtor;
   /** Reads /proc/<pid>/comm; injectable so tests never touch /proc. */
   readComm?: (pid: number) => string | undefined;
+  /**
+   * Resolves application.process.binary per source id (pw-dump) —
+   * the name source for sandboxed apps whose pid is 0 or a
+   * namespace pid (Flatpak Discord: no /proc entry on the host).
+   * Injectable; absent = skip (names fall back to self-reports).
+   */
+  nodeBinaries?: (
+    sourceIds: readonly string[],
+  ) => Promise<Map<string, string>>;
   /** The shell's own pid (skipped by "all" mode). */
   ownPid?: number;
   log?: (message: string) => void;
@@ -95,6 +104,13 @@ export interface AppAudio {
   /** Connect to PipeWire and begin emitting source groups. */
   start(): void;
   stop(): void;
+  /**
+   * Full re-enumeration: reconnect and re-emit. The addon pushes
+   * "sources" on change, but if its one-shot enumeration raced a
+   * stream into existence (paused app at boot), only a reconnect
+   * re-reads the world. Manual + on-room-entry, never a poll.
+   */
+  refresh(): void;
   /** Current raw sources (application kind only). */
   getSources(): AudioSourceLike[];
   /** Sources folded by process, names resolved from /proc. */
@@ -142,6 +158,7 @@ const defaultReadComm = (pid: number): string | undefined => {
 export function createAppAudio(deps: AppAudioDeps = {}): AppAudio {
   const loadCapture = deps.loadCapture ?? defaultLoadCapture;
   const readComm = deps.readComm ?? defaultReadComm;
+  const nodeBinaries = deps.nodeBinaries;
   const ownPid = deps.ownPid ?? process.pid;
   const log =
     deps.log ?? ((message: string) => console.log(`[desktop] ${message}`));
@@ -161,14 +178,19 @@ export function createAppAudio(deps: AppAudioDeps = {}): AppAudio {
 
   let sources: AudioSourceLike[] = [];
   let selection: AppAudioSelection = { mode: "none" };
+  /** Last-known application.process.binary per source id. */
+  let binaryBySource = new Map<string, string>();
   const groupListeners = new Set<(groups: AppAudioGroup[]) => void>();
   const dataListeners = new Set<(frame: AudioFrameLike) => void>();
 
   /**
-   * Folds sources into per-app groups. Unknown pids (real: Spotify
-   * reports 0) group by self-reported name — the best key left.
-   * Names come from /proc/<pid>/comm: the actual binary, never
-   * Chromium's stream naming.
+   * Folds sources into per-app groups. Name precedence: /proc comm
+   * (real binary, host pid) → application.process.binary (real
+   * binary, sandboxed pid/none) → the app's self-report (may be
+   * Chromium's stream naming, not the app's). Group key follows the
+   * resolution: host pid when comm worked, else the resolved name —
+   * sandboxed apps can share a meaningless namespace pid, but two
+   * different apps never share a binary.
    */
   const computeGroups = (): {
     groups: AppAudioGroup[];
@@ -183,11 +205,11 @@ export function createAppAudio(deps: AppAudioDeps = {}): AppAudio {
     const nameBySource = new Map<string, string>();
 
     for (const source of sources) {
-      const name =
-        source.pid > 0 ? (commFor(source.pid) ?? source.name) : source.name;
+      const comm = source.pid > 0 ? commFor(source.pid) : undefined;
+      const name = comm ?? binaryBySource.get(source.id) ?? source.name;
       nameBySource.set(source.id, name);
 
-      const key = source.pid > 0 ? `pid:${source.pid}` : `name:${source.name}`;
+      const key = comm ? `pid:${source.pid}` : `name:${name}`;
       const group = byKey.get(key);
       if (group) group.sourceIds.push(source.id);
       else byKey.set(key, { pid: source.pid, name, sourceIds: [source.id] });
@@ -226,10 +248,18 @@ export function createAppAudio(deps: AppAudioDeps = {}): AppAudio {
   if (cap) {
     cap.on("sources", (next) => {
       sources = next.filter((s) => s.kind === "application");
-      applySelection();
-      const groups = getGroups();
-      log(`audio apps: ${groups.map((g) => g.name).join(", ") || "none"}`);
-      for (const cb of groupListeners) cb(groups);
+      // Stale binaries (vanished sources) never outlive their source.
+      binaryBySource = new Map(
+        [...binaryBySource].filter(([id]) =>
+          sources.some((s) => s.id === id),
+        ),
+      );
+      void resolveNamesThen(() => {
+        applySelection();
+        const groups = getGroups();
+        log(`audio apps: ${groups.map((g) => g.name).join(", ") || "none"}`);
+        for (const cb of groupListeners) cb(groups);
+      });
     });
     cap.on("data", (frame) => {
       for (const cb of dataListeners) cb(frame);
@@ -239,16 +269,47 @@ export function createAppAudio(deps: AppAudioDeps = {}): AppAudio {
     });
   }
 
+  /**
+   * Sources whose comm failed (sandboxed: pid 0 or a namespace pid)
+   * get their application.process.binary looked up before groups
+   * publish — one pw-dump covers the batch, and absence of the dep
+   * (plain unit tests) skips straight through.
+   */
+  async function resolveNamesThen(publish: () => void): Promise<void> {
+    if (nodeBinaries) {
+      const unresolved = sources.filter(
+        (s) =>
+          !(s.pid > 0 && readComm(s.pid) !== undefined) &&
+          !binaryBySource.has(s.id),
+      );
+      if (unresolved.length > 0) {
+        const found = await nodeBinaries(unresolved.map((s) => s.id));
+        for (const [id, binary] of found) binaryBySource.set(id, binary);
+      }
+    }
+    publish();
+  }
+
   return {
     start() {
       if (!cap) return;
-      cap.start();
-      log("app audio: start");
+      // start() === false means the PipeWire connect failed — say
+      // so; an empty picker with a silent failure is undiagnosable.
+      const ok = cap.start();
+      log(ok ? "app audio: start" : "app audio: start FAILED (PipeWire?)");
     },
     stop() {
       if (!cap) return;
       cap.stop();
+      sources = [];
+      for (const cb of groupListeners) cb([]);
       log("app audio: stop");
+    },
+    refresh() {
+      if (!cap) return;
+      cap.stop();
+      cap.start();
+      log("app audio: refresh");
     },
     getSources: () => [...sources],
     getGroups,

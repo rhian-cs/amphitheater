@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { fakeDesktopBridge } from "./testing/fakeDesktopBridge";
 import {
   ensureDisplayName,
   forgetDisplayName,
@@ -87,11 +88,7 @@ describe("ensureDisplayName", () => {
 });
 
 describe("per-instance identity (desktop shell)", () => {
-  const DESKTOP: Bridge = {
-    isDesktop: true,
-    platform: "linux",
-    appVersion: "0",
-  };
+  const DESKTOP: Bridge = fakeDesktopBridge();
 
   afterEach(() => {
     delete (window as { amphiDesktop?: Bridge }).amphiDesktop;

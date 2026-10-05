@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
 import { InstancePicker } from "./InstancePicker";
 import {
   clearInstance,
@@ -21,11 +22,7 @@ import "../i18n"; // initializes i18next for useTranslation
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
-const DESKTOP: Bridge = {
-  isDesktop: true,
-  platform: "linux",
-  appVersion: "9.9.9",
-};
+const DESKTOP: Bridge = fakeDesktopBridge({ appVersion: "9.9.9" });
 
 /** The chooser commits by reloading; jsdom's reload is unimplemented. */
 function stubReload() {

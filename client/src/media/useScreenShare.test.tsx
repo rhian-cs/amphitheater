@@ -46,7 +46,11 @@ describe("useScreenShare", () => {
 
     act(() => result.current.start(SHARE_PROFILES["1440p30"]));
 
-    expect(starter).toHaveBeenCalledWith(TRANSPORT, SHARE_PROFILES["1440p30"]);
+    expect(starter).toHaveBeenCalledWith(
+      TRANSPORT,
+      SHARE_PROFILES["1440p30"],
+      undefined, // no audio deps ride along (desktop-only, 5c)
+    );
   });
 
   it("walks idle → starting → sharing with the live stream", async () => {

@@ -7,6 +7,7 @@ import type { WatchedShare } from "../../media/watchClient";
 import { RenameForm } from "./RenameForm";
 import { Roster } from "./Roster";
 import { ShareControls } from "./ShareControls";
+import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
 /** Ended reasons → copy keys: codes at the logic layer, prose at render.
@@ -33,6 +34,7 @@ export function RoomStatus({
   watched,
   onStartShare,
   onStopShare,
+  audio,
 }: {
   connection: RoomConnection;
   rename: (displayName: string) => void;
@@ -43,6 +45,8 @@ export function RoomStatus({
   watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
+  /** The desktop shell's per-app audio choice (5c). */
+  audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
 
@@ -65,6 +69,7 @@ export function RoomStatus({
           watched={watched}
           onStartShare={onStartShare}
           onStopShare={onStopShare}
+          audio={audio}
         />
       );
     case "ended":
@@ -86,6 +91,7 @@ function JoinedRoom({
   watched,
   onStartShare,
   onStopShare,
+  audio,
 }: {
   you: string;
   peers: PeerView[];
@@ -96,6 +102,7 @@ function JoinedRoom({
   watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
+  audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
 
@@ -114,6 +121,7 @@ function JoinedRoom({
         onProfileChange={onShareProfileChange}
         onStart={onStartShare}
         onStop={onStopShare}
+        audio={audio}
       />
       {watched.length > 0 ? (
         <ShareTiles shares={watched} nameOf={nameOf} />

@@ -9,6 +9,7 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
 import { Landing } from "./Landing";
 import { setInstance } from "../instance";
 import "../i18n"; // initializes i18next for useTranslation
@@ -16,7 +17,7 @@ import "../i18n"; // initializes i18next for useTranslation
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
-const DESKTOP: Bridge = { isDesktop: true, platform: "linux", appVersion: "0" };
+const DESKTOP: Bridge = fakeDesktopBridge();
 
 /** The change-instance button commits by reloading; jsdom's is unimplemented. */
 function stubReload() {

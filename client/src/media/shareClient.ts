@@ -6,6 +6,8 @@ import type {
   ServerMessage,
 } from "@amphi/shared/protocol";
 import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
+import type { DesktopAudioSelection } from "@amphi/shared/desktop";
+import { createDesktopAudioTrack } from "./desktopAudio";
 import {
   DEFAULT_SHARE_PROFILE_ID,
   SHARE_PROFILES,
@@ -123,9 +125,10 @@ export function defaultCapture(
 
 /**
  * Captures the screen and produces every track (screen video, plus
- * tab/system audio if the picker included it) on one send transport.
- * On any failure everything captured is torn back down and a
- * ShareError with a copy-ready code is thrown.
+ * tab/system audio if the picker included it — or, in the desktop
+ * shell, a per-app audio track from the 5c feeder) on one send
+ * transport. On any failure everything captured is torn back down and
+ * a ShareError with a copy-ready code is thrown.
  */
 export async function startScreenShare(
   transport: ShareTransport,
@@ -134,6 +137,13 @@ export async function startScreenShare(
     /** Screen + screen-audio capture — injectable so tests never touch real capture. */
     capture?: () => Promise<MediaStream>;
     createDevice?: () => DeviceLike;
+    /** Per-app audio choice (desktop shell only; 5c). */
+    audio?: DesktopAudioSelection;
+    /** Builds the feeder track — injectable so tests never touch the bridge. */
+    attachAudio?: () => Promise<{
+      track: MediaStreamTrack;
+      dispose(): void;
+    } | null>;
   } = {},
 ): Promise<ScreenShare> {
   // Screen share with audio: video at the chosen profile + whatever
@@ -146,6 +156,12 @@ export async function startScreenShare(
   // subset this module relies on.
   const createDevice: () => DeviceLike =
     deps.createDevice ?? (() => new Device());
+  // The per-app feeder (5c): default builds from the audio choice —
+  // a feeder failure is its own null (logged there), never a dead
+  // share. `audio: {mode: "none"}` attaches nothing.
+  const attachAudio =
+    deps.attachAudio ??
+    (deps.audio ? () => createDesktopAudioTrack(deps.audio!) : null);
 
   let stream: MediaStream;
 
@@ -161,6 +177,16 @@ export async function startScreenShare(
     }
 
     throw new ShareError("capture-failed");
+  }
+
+  let audioDispose: (() => void) | undefined;
+
+  // Attached after capture so a dismissed portal picker never starts
+  // a feeder; the track joins the stream, so produce/stop carry it.
+  const audio = attachAudio ? await attachAudio() : null;
+  if (audio) {
+    audioDispose = audio.dispose;
+    stream.addTrack(audio.track);
   }
 
   let transportLike: SendTransportLike | undefined;
@@ -236,8 +262,15 @@ export async function startScreenShare(
       );
     }
 
-    return finishShare(transport, stream, transportLike, producers);
+    return finishShare(
+      transport,
+      stream,
+      transportLike,
+      producers,
+      audioDispose,
+    );
   } catch (err) {
+    audioDispose?.();
     transportLike?.close();
     for (const track of stream.getTracks()) {
       track.stop();
@@ -252,6 +285,7 @@ function finishShare(
   stream: MediaStream,
   sendTransport: SendTransportLike,
   producers: { id: string; close(): void }[],
+  disposeAudio?: () => void,
 ): ScreenShare {
   let stopped = false;
   const endedListeners: Array<() => void> = [];
@@ -259,6 +293,9 @@ function finishShare(
   const stop = (): void => {
     if (stopped) return;
     stopped = true;
+
+    // The feeder goes first: stop tapping before the world notices.
+    disposeAudio?.();
 
     for (const track of stream.getTracks()) {
       track.removeEventListener("ended", onTrackEnded);

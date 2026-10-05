@@ -168,6 +168,14 @@
         "youAre": "You are sharing",
         "previewLabel": "Preview of your screen share",
         "retry": "Try again",
+        "audio": {
+          "legend": "App audio",
+          "refresh": "Refresh",
+          "none": "No audio",
+          "all": "All apps",
+          "pick": "Choose apps",
+          "empty": "No apps are playing audio right now."
+        },
         "errors": {
           "capture-failed": "Screen capture didn't start — pick a screen or window and try again.",
           "unknown-transport": "Sharing hit a problem — try again.",

@@ -7,7 +7,12 @@
  * sandbox stays on (it's the more isolated preload mode).
  */
 const { contextBridge, ipcRenderer } = require("electron");
-import type { DesktopBridge } from "@amphi/shared/desktop";
+import type {
+  DesktopAudioApp,
+  DesktopAudioFrame,
+  DesktopAudioSelection,
+  DesktopBridge,
+} from "@amphi/shared/desktop";
 
 // Identity comes from the main process so the preload never guesses.
 const info = ipcRenderer.sendSync("amphi:app-info") as {
@@ -15,8 +20,31 @@ const info = ipcRenderer.sendSync("amphi:app-info") as {
   appVersion: string;
 };
 
+// The one frame sink (5c). Frames arrive from the main process only
+// while a share is tapping; null detaches and stops the flow.
+let audioFrameHandler: ((frame: DesktopAudioFrame) => void) | null = null;
+ipcRenderer.on("amphi:audio-frame", (_e: unknown, frame: DesktopAudioFrame) => {
+  audioFrameHandler?.(frame);
+});
+
 contextBridge.exposeInMainWorld("amphiDesktop", {
   isDesktop: true,
   platform: info.platform,
   appVersion: info.appVersion,
+
+  getAudioApps: () => ipcRenderer.invoke("amphi:get-audio-apps"),
+  refreshAudioApps: () => ipcRenderer.invoke("amphi:refresh-audio-apps"),
+  onAudioApps: (cb: (apps: DesktopAudioApp[]) => void) => {
+    const listener = (_e: unknown, apps: DesktopAudioApp[]) => cb(apps);
+    ipcRenderer.on("amphi:audio-apps", listener as never);
+    return () => {
+      ipcRenderer.removeListener("amphi:audio-apps", listener as never);
+    };
+  },
+  startShareAudio: (selection: DesktopAudioSelection) =>
+    ipcRenderer.send("amphi:audio-start", selection),
+  stopShareAudio: () => ipcRenderer.send("amphi:audio-stop"),
+  setAudioDataHandler: (cb: ((frame: DesktopAudioFrame) => void) | null) => {
+    audioFrameHandler = cb;
+  },
 } satisfies DesktopBridge);

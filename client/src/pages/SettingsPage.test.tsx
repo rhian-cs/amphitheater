@@ -9,6 +9,7 @@ import {
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
 import { SettingsPage } from "./SettingsPage";
 import { ensureDisplayName } from "../displayName";
 import {
@@ -24,7 +25,7 @@ import "../i18n"; // initializes i18next for useTranslation
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
-const DESKTOP: Bridge = { isDesktop: true, platform: "linux", appVersion: "0" };
+const DESKTOP: Bridge = fakeDesktopBridge();
 
 function stubReload() {
   const reload = vi.fn();

@@ -6,6 +6,7 @@ import { useScreenShare } from "../../media/useScreenShare";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { useRoomSocket } from "../../useRoomSocket";
 import { RoomStatus } from "./RoomStatus";
+import { useAppAudioChoice } from "./useAppAudioChoice";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
@@ -15,6 +16,10 @@ export function RoomLive({ room }: { room: RoomView }) {
   // The chosen profile sticks across visits (versioned storage
   // layer) — a sharer picks their quality once, not once per room.
   const [profileId, setProfileId] = useStoredValue(shareProfileStorage);
+
+  // Per-app audio choice (5c): live list + persisted pick + the
+  // Share-time selection — all owned by the hook, not this page.
+  const audio = useAppAudioChoice();
 
   const you =
     session.connection.phase === "joined" ? session.connection.you : undefined;
@@ -40,10 +45,23 @@ export function RoomLive({ room }: { room: RoomView }) {
         rename={session.rename}
         share={share}
         watched={watched}
-        onStartShare={() => start(SHARE_PROFILES[profileId])}
+        onStartShare={() =>
+          start(
+            SHARE_PROFILES[profileId],
+            audio.selection ? { audio: audio.selection } : undefined,
+          )
+        }
         onStopShare={stop}
         shareProfileId={profileId}
         onShareProfileChange={setProfileId}
+        audio={{
+          apps: audio.apps,
+          mode: audio.mode,
+          picked: audio.picked,
+          onModeChange: audio.setMode,
+          onToggleApp: audio.toggleApp,
+          onRefresh: audio.refresh,
+        }}
       />
     </main>
   );

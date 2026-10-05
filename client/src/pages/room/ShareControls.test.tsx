@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import { ShareControls } from "./ShareControls";
+import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import "../../i18n"; // initializes i18next for useTranslation
 
 afterEach(cleanup);
@@ -11,7 +12,14 @@ const onStart = vi.fn();
 const onStop = vi.fn();
 const onProfileChange = vi.fn();
 
-function renderControls(share: ScreenShareState): void {
+const onModeChange = vi.fn();
+const onToggleApp = vi.fn();
+const onRefresh = vi.fn();
+
+function renderControls(
+  share: ScreenShareState,
+  audio?: ShareAudioPickerProps,
+): void {
   render(
     <ShareControls
       share={share}
@@ -19,6 +27,7 @@ function renderControls(share: ScreenShareState): void {
       onProfileChange={onProfileChange}
       onStart={onStart}
       onStop={onStop}
+      audio={audio}
     />,
   );
 }
@@ -104,5 +113,76 @@ describe("ShareControls", () => {
 
       expect(onStart).toHaveBeenCalledTimes(1);
     }
+  });
+});
+
+describe("ShareControls app audio (desktop Linux)", () => {
+  const APPS: ShareAudioPickerProps["apps"] = [
+    { pid: 100, name: "firefox", sourceIds: ["80"] },
+    { pid: 0, name: "Spotify", sourceIds: ["90"] },
+  ];
+
+  function audioProps(
+    overrides: Partial<ShareAudioPickerProps> = {},
+  ): ShareAudioPickerProps {
+    return {
+      apps: APPS,
+      mode: "none",
+      picked: [],
+      onModeChange,
+      onToggleApp,
+      onRefresh,
+      ...overrides,
+    };
+  }
+
+  it("hides the audio picker for browsers and when sharing", () => {
+    renderControls({ phase: "idle" }); // no audio prop at all
+    expect(screen.queryByText("App audio")).toBeNull();
+
+    cleanup();
+    renderControls({ phase: "idle" }, audioProps({ apps: null }));
+    expect(screen.queryByText("App audio")).toBeNull();
+
+    cleanup();
+    renderControls({ phase: "starting" }, audioProps());
+    expect(screen.queryByText("App audio")).toBeNull();
+  });
+
+  it("offers none/all/pick and lists live apps once pick is chosen", () => {
+    renderControls({ phase: "idle" }, audioProps());
+
+    expect(screen.getByLabelText("No audio")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Choose apps"));
+
+    // Controlled component: the mode change reports out; the list
+    // renders once the owner feeds the new mode back in.
+    expect(onModeChange).toHaveBeenCalledWith("pick");
+    cleanup();
+    renderControls({ phase: "idle" }, audioProps({ mode: "pick" }));
+
+    expect(screen.getByLabelText("firefox")).toBeTruthy();
+    expect(screen.getByLabelText("Spotify")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Spotify"));
+    expect(onToggleApp).toHaveBeenCalledWith("name:Spotify");
+  });
+
+  it("offers a manual refresh beside the legend", () => {
+    renderControls({ phase: "idle" }, audioProps());
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when no apps are playing audio", () => {
+    renderControls(
+      { phase: "idle" },
+      audioProps({ mode: "pick", apps: [] }),
+    );
+
+    expect(
+      screen.getByText("No apps are playing audio right now."),
+    ).toBeTruthy();
   });
 });

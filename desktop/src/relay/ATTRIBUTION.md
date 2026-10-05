@@ -42,6 +42,13 @@ through the narrow interfaces their file headers document.
   copy of upstream `@relay/audio` (dist + linux-x64 prebuild; the
   win32 prebuild is dropped for v1 — Windows uses native Chromium
   screen audio instead). The package carries no install scripts.
+- Vendored worklet: `client/public/app-audio-worklet.js` is the
+  upstream webapp's `appAudioWorklet.js`, body byte-identical, only
+  the vendor header rewritten (no URLs/names beyond Relay). It
+  drains PCM frames per app, rate-converts each source to the
+  AudioContext rate, and mixes into the output — the per-source
+  buffering design is upstream's hard-won fix for multi-source
+  starvation.
 
 ## License status
 

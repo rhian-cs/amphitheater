@@ -16,8 +16,9 @@ import {
   wsUrlFor,
 } from "./instance";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { fakeDesktopBridge } from "./testing/fakeDesktopBridge";
 
-const DESKTOP: Bridge = { isDesktop: true, platform: "linux", appVersion: "0" };
+const DESKTOP: Bridge = fakeDesktopBridge();
 
 function asDesktop(on: boolean): void {
   if (on) {

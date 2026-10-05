@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { DesktopAudioSelection } from "@amphi/shared/desktop";
 import {
   startScreenShare,
   toShareError,
@@ -17,8 +18,15 @@ export type ScreenShareState =
 
 export type ScreenShareSession = {
   share: ScreenShareState;
-  /** Captures and publishes the screen at a profile; no-op unless idle. */
-  start: (profile: ShareProfile) => void;
+  /**
+   * Captures and publishes the screen at a profile; no-op unless
+   * idle. The deps ride through to the starter (per-app audio
+   * choice in the desktop shell — 5c).
+   */
+  start: (
+    profile: ShareProfile,
+    deps?: { audio?: DesktopAudioSelection },
+  ) => void;
   /** Stops the live share (idle again once the teardown settles). */
   stop: () => void;
 };
@@ -34,6 +42,7 @@ export function useScreenShare(
   starter: (
     transport: ShareTransport,
     profile: ShareProfile,
+    deps?: { audio?: DesktopAudioSelection },
   ) => Promise<ScreenShare> = startScreenShare,
 ): ScreenShareSession {
   const [share, setShare] = useState<ScreenShareState>({ phase: "idle" });
@@ -47,13 +56,13 @@ export function useScreenShare(
   }, []);
 
   const start = useCallback(
-    (profile: ShareProfile) => {
+    (profile: ShareProfile, deps?: { audio?: DesktopAudioSelection }) => {
       if (busyRef.current) return;
       busyRef.current = true;
 
       setShare({ phase: "starting" });
 
-      starter(transport, profile)
+      starter(transport, profile, deps)
         .then((active) => {
           activeRef.current = active;
           active.onEnded(() => {
