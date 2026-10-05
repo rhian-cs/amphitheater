@@ -12,7 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@amphi/shared": "workspace:*"
+    "@amphi/shared": "workspace:*",
+    "@relay/audio": "file:./vendor/relay-audio"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

@@ -23,13 +23,25 @@ through the narrow interfaces their file headers document.
   Screen audio on Linux comes from the per-app audio module (5c), not
   this path.
 
-## `appAudio.ts` + vendored runtime (5c slices 2–3, planned)
+## `appAudio.ts` + vendored runtime (5c slice 2)
 
-- Will wrap the upstream `@relay/audio` native addon (PipeWire on Linux)
-  for selective per-app audio capture, plus Amphitheater's own
-  PID→`/proc/<pid>/comm` naming/grouping layer (lives here, not
-  upstream). The addon runtime will be vendored under
-  `desktop/vendor/relay-audio/` (runtime-only copy, linux-x64 prebuild).
+- Files of origin: the wrapper derives from the predecessor's
+  `desktop/src/relay-app-audio.js` (selection semantics, own-stream
+  tagging, the kind filter), which itself derives from the upstream
+  Relay client's audio wrapper around `@relay/audio` (its
+  `audio/src/index.ts` + `loader.ts`).
+- Adapted: ES-module TypeScript, structural `AudioCaptureLike` DI so
+  tests fake the addon without loading it, lazy addon loading (a
+  missing prebuilt degrades to "no app audio", never a dead shell),
+  and our observability logging.
+- Ours, not upstream's: the PID→`/proc/<pid>/comm` naming and
+  per-process grouping (stream names are app self-reports — "WebRTC…"
+  is Chromium's naming, not the app's), unknown-pid fallback grouping
+  by self-reported name, sorted stable group order.
+- Vendored runtime: `desktop/vendor/relay-audio/` is a runtime-only
+  copy of upstream `@relay/audio` (dist + linux-x64 prebuild; the
+  win32 prebuild is dropped for v1 — Windows uses native Chromium
+  screen audio instead). The package carries no install scripts.
 
 ## License status
 

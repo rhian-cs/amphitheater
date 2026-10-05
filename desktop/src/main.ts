@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
+import { tagOwnStreams } from "./relay/appAudio.js";
 import {
   applyCaptureSwitches,
   installDisplayCapture,
@@ -132,6 +133,11 @@ function createWindow() {
 const userDataDir = process.env.AMPHI_DESKTOP_USER_DATA;
 
 if (userDataDir) app.setPath("userData", resolve(userDataDir));
+
+// Audio stream tagging must land before anything spawns: every
+// stream Electron creates then carries our pid, so "all audio"
+// can skip our own playback (no echo of the share we're watching).
+tagOwnStreams();
 
 // Capture switches must land before app ready: they decide how the
 // window itself is created (native Wayland client vs X11).

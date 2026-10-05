@@ -1123,3 +1123,53 @@ sends the forcing header; probe verdicts for wrong-server/bad-status/
 network-throw). Gates: typecheck + lint PASS, browser e2e 7, desktop
 e2e 1 — the desktop e2e's picker-connect now proves the preflighted
 probe passes the real server's CORS end-to-end.
+
+## 2026-10-05 · Task 5c slice 2: per-app audio runtime
+
+Vendored the upstream `@relay/audio` addon and wrapped it. The
+shell can now, in principle, tap a specific app's playback — the
+groundwork the slice-3 picker UI will stand on.
+
+- `desktop/vendor/relay-audio/` — runtime-only copy (dist + the
+  linux-x64 prebuild; the win32 prebuild is dropped for v1 since
+  Windows gets native Chromium screen audio). Package carries no
+  install scripts; wired as `file:./vendor/relay-audio` (one local
+  pnpm install, no network). Smoke-tested on the dev box against
+  real PipeWire: `start() → true`, live sources flowing — and the
+  wild immediately confirmed a design assumption: **Spotify reports
+  `pid: 0`**, so the unknown-pid grouping fallback is real, not
+  theoretical.
+- `desktop/src/relay/appAudio.ts` — wrapper, derived from the
+  predecessor's `relay-app-audio.js` (itself upstream-derived):
+  same selection semantics (`none`/`all`/`ids`, all-mode always
+  skips our own pid — the echo lesson — with exclusions by app
+  name) and same kind filter (application streams only). Ours, not
+  upstream's: groups. Stream names are app self-reports ("WebRTC
+  PipeWire Stream" was named by Chromium, not the app), so groups
+  resolve real names via `/proc/<pid>/comm` and key on the process;
+  unknown pids fold by self-reported name; order is sorted for a
+  stable picker. Structural `AudioCaptureLike` DI so tests fake
+  the addon without loading it; addon loads lazily via
+  `createRequire` — a missing prebuilt degrades to a logged empty
+  session, never a dead shell (the predecessor would have crashed
+  at require time on an unsupported platform). Everything logs:
+  start/stop/apps/selections/errors.
+- `tagOwnStreams()` called first in `main.ts`, before anything
+  spawns — PULSE_PROP tags every stream Electron creates with our
+  pid, which is what makes all-mode's self-exclusion possible.
+- Tests: desktop 31 (+13 — tag/env both branches, grouping +
+  comm fallback, all four selection modes incl. exclusion-by-
+  resolved-name, re-apply on source churn, onGroups/onData
+  unsubscribe, the logging surface, and the degraded no-addon
+  path). The fixture's one trap, pinned: `loadCapture` must return
+  a *constructor*, not an instance — `new (instance)()` throws,
+  and because construction is inside the wrapper's try/catch every
+  test silently ran the degraded path (empty groups everywhere)
+  until the fixture returned `function () { return fake; }`.
+- Gates: typecheck + lint + build PASS; browser e2e 7, desktop
+  e2e 1 unaffected. Deps: `@relay/audio` (vendored upstream runtime
+  — the whole point of the slice; attribution in
+  `desktop/src/relay/ATTRIBUTION.md`).
+- Next: slice 3 — renderer bridge (preload channels + shared
+  DesktopBridge shape), the upstream worklet vendored unmodified,
+  the PCM feeder, and the in-page per-app picker in ShareControls.
