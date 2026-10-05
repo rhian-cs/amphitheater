@@ -4,6 +4,7 @@ import type {
   CreateAccountResponse,
 } from "@amphi/shared/admin";
 import type { RoomView } from "@amphi/shared/rooms";
+import { apiFetch } from "./instance";
 
 /** The server forgot this room: bad id, expired, or never existed. */
 export class RoomNotFoundError extends Error {
@@ -31,7 +32,7 @@ export class AuthRequiredError extends Error {
 
 /** Mint a room on the server. */
 export async function createRoom(): Promise<RoomView> {
-  const res = await fetch("/api/rooms", { method: "POST" });
+  const res = await apiFetch("/api/rooms", { method: "POST" });
 
   if (res.status === 503) throw new RoomCapacityError();
   if (res.status === 401) throw new AuthRequiredError();
@@ -42,7 +43,7 @@ export async function createRoom(): Promise<RoomView> {
 
 /** Fetch the slim view of a room. */
 export async function getRoom(id: string): Promise<RoomView> {
-  const res = await fetch(`/api/rooms/${encodeURIComponent(id)}`);
+  const res = await apiFetch(`/api/rooms/${encodeURIComponent(id)}`);
 
   if (res.status === 404) throw new RoomNotFoundError();
   if (!res.ok) throw new Error(`unexpected status ${res.status}`);
@@ -74,7 +75,7 @@ export class LastAdminError extends Error {
 }
 
 async function adminJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await apiFetch(url, init);
 
   if (res.status === 403) throw new AdminForbiddenError();
   if (res.status === 409) throw new UsernameTakenError();
@@ -84,13 +85,17 @@ async function adminJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export async function listAdminRooms(): Promise<AdminRoomView[]> {
-  const { rooms } = await adminJson<{ rooms: AdminRoomView[] }>("/api/admin/rooms");
+  const { rooms } = await adminJson<{ rooms: AdminRoomView[] }>(
+    "/api/admin/rooms",
+  );
 
   return rooms;
 }
 
 export async function listAdminUsers(): Promise<AdminUserView[]> {
-  const { users } = await adminJson<{ users: AdminUserView[] }>("/api/admin/users");
+  const { users } = await adminJson<{ users: AdminUserView[] }>(
+    "/api/admin/users",
+  );
 
   return users;
 }
@@ -109,11 +114,14 @@ export async function setAdminAccountRole(
   id: string,
   role: "admin" | "user",
 ): Promise<void> {
-  const res = await fetch(`/api/admin/users/${encodeURIComponent(id)}/role`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ role }),
-  });
+  const res = await apiFetch(
+    `/api/admin/users/${encodeURIComponent(id)}/role`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role }),
+    },
+  );
 
   if (res.status === 403) throw new AdminForbiddenError();
   if (res.status === 409) throw new LastAdminError();
@@ -121,7 +129,7 @@ export async function setAdminAccountRole(
 }
 
 export async function deleteAdminAccount(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/admin/users/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
 

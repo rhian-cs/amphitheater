@@ -10,7 +10,7 @@ import {
   user as userTable,
   verification,
 } from "./db/schema.js";
-import { DEV_ALLOWED_ORIGINS } from "./origins.js";
+import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
 
 /** Users in the database — drives closed registration and first-user-is-admin. */
 async function countUsers(db: Db): Promise<number> {
@@ -53,7 +53,11 @@ export function createAuth(
     // when it lapses rather than us stretching expiry for every
     // session, web included.
     plugins: [username(), admin(), bearer()],
-    trustedOrigins: [...DEV_ALLOWED_ORIGINS, ...(options.allowedOrigins ?? [])],
+    trustedOrigins: [
+      ...DEV_ALLOWED_ORIGINS,
+      ...DESKTOP_ALLOWED_ORIGINS,
+      ...(options.allowedOrigins ?? []),
+    ],
     hooks: {
       // 1.7.x takes a single always-matched function (the {matcher,
       // handler} array shape is plugin-only). The hook context type

@@ -13,7 +13,7 @@ import {
   isMediaClientMessage,
 } from "../mediaSignaling/index.js";
 import type { Media } from "../media/index.js";
-import { DEV_ALLOWED_ORIGINS } from "../origins.js";
+import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "../origins.js";
 import type { RoomRegistry } from "../rooms.js";
 import { broadcastFrame, sendFrame } from "../wire.js";
 
@@ -59,6 +59,12 @@ export function isOriginAllowed(
   return (
     origin === `http://${host}` ||
     origin === `https://${host}` ||
+    // The desktop shell joins rooms from app://shell — same standing
+    // as the dev Vite origins (its Origin has no http host, so the
+    // same-host checks can't cover it).
+    DESKTOP_ALLOWED_ORIGINS.includes(
+      origin as (typeof DESKTOP_ALLOWED_ORIGINS)[number],
+    ) ||
     extraOrigins.includes(origin)
   );
 }

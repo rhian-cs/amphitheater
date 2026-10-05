@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  apiFetch,
+  clearAuthToken,
+  clearInstance,
+  currentInstanceOrigin,
+  normalizeInstanceUrl,
+  readAuthToken,
+  setInstance,
+  storeAuthToken,
+  wsUrlFor,
+} from "./instance";
+import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+
+const DESKTOP: Bridge = { isDesktop: true, platform: "linux", appVersion: "0" };
+
+function asDesktop(on: boolean): void {
+  if (on) {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+  } else {
+    delete (window as { amphiDesktop?: Bridge }).amphiDesktop;
+  }
+}
+
+afterEach(() => {
+  asDesktop(false);
+  clearInstance();
+  clearAuthToken("https://amphi.example");
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("normalizeInstanceUrl", () => {
+  it("keeps the origin and drops everything else", () => {
+    expect(normalizeInstanceUrl("https://amphi.example")).toBe(
+      "https://amphi.example",
+    );
+    expect(normalizeInstanceUrl("https://amphi.example/rooms/abc?x=1")).toBe(
+      "https://amphi.example",
+    );
+    expect(normalizeInstanceUrl("http://localhost:3000/")).toBe(
+      "http://localhost:3000",
+    );
+  });
+
+  it("rejects scheme-less, wrong-scheme, and garbage input", () => {
+    expect(normalizeInstanceUrl("amphi.example")).toBeNull();
+    expect(normalizeInstanceUrl("app://shell")).toBeNull();
+    expect(normalizeInstanceUrl("ftp://amphi.example")).toBeNull();
+    expect(normalizeInstanceUrl("not a url")).toBeNull();
+    expect(normalizeInstanceUrl("")).toBeNull();
+  });
+});
+
+describe("currentInstanceOrigin", () => {
+  it("is same-origin in browsers, even if a value somehow sits in storage", () => {
+    localStorage.setItem("amphi.instance", '"https://amphi.example"');
+
+    expect(currentInstanceOrigin()).toBe("");
+  });
+
+  it("is the stored origin in the desktop shell", () => {
+    asDesktop(true);
+    expect(setInstance("https://amphi.example/whatever")).toBe(true);
+
+    expect(currentInstanceOrigin()).toBe("https://amphi.example");
+  });
+
+  it("is empty in the desktop shell before a choice (and on stored garbage)", () => {
+    asDesktop(true);
+
+    expect(currentInstanceOrigin()).toBe("");
+    expect(setInstance("junk")).toBe(false);
+
+    localStorage.setItem("amphi.instance", JSON.stringify({ v: 1, value: 42 }));
+    expect(currentInstanceOrigin()).toBe("");
+  });
+});
+
+describe("setInstance", () => {
+  it("writes a v1 envelope holding the normalized origin", () => {
+    asDesktop(true);
+
+    setInstance("https://amphi.example:8443/path");
+
+    expect(localStorage.getItem("amphi.instance")).toBe(
+      JSON.stringify({ v: 1, value: "https://amphi.example:8443" }),
+    );
+  });
+});
+
+describe("auth tokens", () => {
+  it("round-trips per instance", () => {
+    storeAuthToken("https://amphi.example", "tok-1");
+
+    expect(readAuthToken("https://amphi.example")).toBe("tok-1");
+    expect(readAuthToken("https://other.example")).toBe("");
+
+    clearAuthToken("https://amphi.example");
+
+    expect(readAuthToken("https://amphi.example")).toBe("");
+  });
+});
+
+describe("apiFetch", () => {
+  it("passes same-origin requests through untouched", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("/api/rooms", { method: "POST" });
+
+    // Byte-identical: no base, no headers added.
+    expect(fetchMock).toHaveBeenCalledWith("/api/rooms", { method: "POST" });
+  });
+
+  it("targets the instance with the bearer token in the desktop shell", async () => {
+    asDesktop(true);
+    setInstance("https://amphi.example");
+    storeAuthToken("https://amphi.example", "tok-1");
+
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("/api/rooms", { method: "POST" });
+
+    expect(fetchMock).toHaveBeenCalledWith("https://amphi.example/api/rooms", {
+      method: "POST",
+      headers: { Authorization: "Bearer tok-1" },
+    });
+  });
+
+  it("captures the set-auth-token header into the instance's slot", async () => {
+    asDesktop(true);
+    setInstance("https://amphi.example");
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response("{}", { headers: { "set-auth-token": "fresh-token" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("/api/auth/sign-in/username", { method: "POST" });
+
+    expect(readAuthToken("https://amphi.example")).toBe("fresh-token");
+  });
+
+  it("never persists tokens in the browser (same-origin)", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response("{}", {
+          headers: { "set-auth-token": "should-not-store" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("/api/auth/sign-in/username", { method: "POST" });
+
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("leaves absolute URLs alone (better-auth with a baseURL)", async () => {
+    asDesktop(true);
+    setInstance("https://amphi.example");
+    storeAuthToken("https://amphi.example", "tok-1");
+
+    const fetchMock = vi.fn(async () => new Response("{}"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await apiFetch("https://amphi.example/api/auth/get-session");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://amphi.example/api/auth/get-session",
+      { headers: { Authorization: "Bearer tok-1" } },
+    );
+  });
+});
+
+describe("wsUrlFor", () => {
+  it("mirrors the page origin in browsers", () => {
+    // jsdom default location: http://localhost:3000/
+    expect(wsUrlFor("/api/rooms/abc/ws")).toBe(
+      "ws://localhost:3000/api/rooms/abc/ws",
+    );
+  });
+
+  it("upgrades the instance scheme in the desktop shell", () => {
+    asDesktop(true);
+    setInstance("https://amphi.example");
+
+    expect(wsUrlFor("/api/rooms/abc/ws")).toBe(
+      "wss://amphi.example/api/rooms/abc/ws",
+    );
+
+    clearInstance();
+    setInstance("http://localhost:4318");
+
+    expect(wsUrlFor("/api/rooms/abc/ws")).toBe(
+      "ws://localhost:4318/api/rooms/abc/ws",
+    );
+  });
+});

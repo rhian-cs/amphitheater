@@ -8,6 +8,7 @@ import type {
   ServerMessage,
   WelcomeMessage,
 } from "@amphi/shared/protocol";
+import { wsUrlFor } from "./instance";
 import {
   PROTOCOL_VERSION,
   isMediaErrorCode,
@@ -83,11 +84,13 @@ const MEDIA_REPLY_TYPE: Record<
   "get-router-capabilities": "router-capabilities",
 };
 
-/** ws/wss mirrors the page's own origin (dev: Vite proxies ws too). */
+/**
+ * The room ws URL: same-origin in browsers (ws/wss mirrors the page,
+ * and dev's Vite proxies ws too), the chosen instance in the desktop
+ * shell — instance.ts owns the rule.
+ */
 function roomSocketUrl(roomId: string): string {
-  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-
-  return `${scheme}//${window.location.host}/api/rooms/${roomId}/ws`;
+  return wsUrlFor(`/api/rooms/${roomId}/ws`);
 }
 
 /**

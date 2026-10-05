@@ -7,6 +7,9 @@ import type { DesktopBridge } from "@amphi/shared/desktop";
 
 /** The bridge when running inside the Electron shell, else undefined. */
 export function desktopBridge(): DesktopBridge | undefined {
+  // Non-DOM contexts (node-environment tests) have no window at all.
+  if (typeof window === "undefined") return undefined;
+
   return window.amphiDesktop;
 }
 

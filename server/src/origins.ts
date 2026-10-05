@@ -11,6 +11,15 @@ export const DEV_ALLOWED_ORIGINS = [
   "http://[::1]:5173",
 ] as const;
 
+/**
+ * The desktop shell's fixed origin (Task 5): the Electron app serves
+ * the client from its own app://shell protocol, so every cross-origin
+ * gate (CORS, the ws origin gate, Better Auth's trustedOrigins) sees
+ * exactly this string. Ours, constant, unclaimable by web content —
+ * allowed everywhere the dev Vite origins are.
+ */
+export const DESKTOP_ALLOWED_ORIGINS = ["app://shell"] as const;
+
 export function extraOriginsFromEnv(
   env: { AMPHI_ALLOWED_ORIGINS?: string } = process.env,
 ): string[] {

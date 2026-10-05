@@ -1,3 +1,4 @@
+import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -5,6 +6,7 @@ import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import type { Auth } from "./auth.js";
 import type { Db } from "./db/connection.js";
 import { createMedia } from "./media/index.js";
+import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
 import { createRegistry, type RegistryOptions } from "./rooms.js";
 import { registerAdminApi } from "./routes/admin.js";
 import { registerAuthRoutes } from "./routes/auth.js";
@@ -65,6 +67,31 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.addHook("onClose", () => media.close());
 
   await app.register(helmet);
+
+  // Cross-origin REST for the desktop shell (5b): the app://shell
+  // origin — plus the dev Vite origins and any env extras — gets real
+  // CORS. credentials stay on (harmless for token auth, correct for
+  // any cookie flow), and set-auth-token must be EXPOSED or the
+  // desktop could never read its sign-in token (3f). Same-origin
+  // browsers never send an Origin on GET and are untouched.
+  const corsOrigins = new Set<string>([
+    ...DEV_ALLOWED_ORIGINS,
+    ...DESKTOP_ALLOWED_ORIGINS,
+    ...(opts.allowedOrigins ?? []),
+  ]);
+
+  await app.register(cors, {
+    origin: (origin, callback) => {
+      // No Origin header = same-origin/non-browser: no CORS headers
+      // needed; the request proceeds untouched.
+      if (origin === undefined) return callback(null, false);
+
+      callback(null, corsOrigins.has(origin));
+    },
+    credentials: true,
+    exposedHeaders: ["set-auth-token"],
+  });
+
   // `options` lands in the ws server constructor: oversized frames are
   // dropped with 1009 before any handler runs.
   await app.register(websocket, {

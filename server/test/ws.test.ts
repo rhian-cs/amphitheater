@@ -24,7 +24,9 @@ const clients: WebSocket[] = [];
 let baseUrl = "";
 let sessionCookie = "";
 
-async function startServer(opts: Partial<AppOptions> = {}): Promise<FastifyInstance> {
+async function startServer(
+  opts: Partial<AppOptions> = {},
+): Promise<FastifyInstance> {
   const { app } = await buildTestApp(opts);
   sessionCookie = await bootstrapAdmin(app);
 
@@ -70,7 +72,9 @@ function opened(socket: WebSocket): Promise<void> {
 
 function nextMessage<T = ServerFrame>(socket: WebSocket): Promise<T> {
   return new Promise((resolve) => {
-    socket.once("message", (data: Buffer) => resolve(JSON.parse(data.toString())));
+    socket.once("message", (data: Buffer) =>
+      resolve(JSON.parse(data.toString())),
+    );
   });
 }
 
@@ -287,14 +291,20 @@ describe("ws room core (2c-1)", () => {
     const first = await joinRoom(roomId);
     const second = await joinRoom(roomId);
 
-    const before = await app.inject({ method: "GET", url: `/api/rooms/${roomId}` });
+    const before = await app.inject({
+      method: "GET",
+      url: `/api/rooms/${roomId}`,
+    });
 
     expect(before.json().peerCount).toBe(2);
 
     await closed(first.socket);
     await nextMessage<PeerLeftMessage>(second.socket); // server processed the leave
 
-    const after = await app.inject({ method: "GET", url: `/api/rooms/${roomId}` });
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/rooms/${roomId}`,
+    });
 
     expect(after.json().peerCount).toBe(1);
   });
@@ -345,6 +355,25 @@ describe("ws room core (2c-1)", () => {
 
     expect(welcome.type).toBe("welcome");
     expect(welcome.peers).toEqual([]);
+  });
+
+  it("admits the desktop shell origin (app://shell) despite having no http host", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const socket = connect(roomId, { origin: "app://shell" });
+
+    await opened(socket);
+    socket.send(
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
+    );
+
+    const welcome = await nextMessage<WelcomeMessage>(socket);
+
+    expect(welcome.type).toBe("welcome");
   });
 
   it("admits extra origins from the allowlist option", async () => {
@@ -457,7 +486,9 @@ describe("identity: display names + rename (2d)", () => {
       );
     }
 
-    socket.send(JSON.stringify({ type: "rename", displayName: "one-too-many" }));
+    socket.send(
+      JSON.stringify({ type: "rename", displayName: "one-too-many" }),
+    );
 
     // The whole burst can land in one event-loop turn (2c lesson): a
     // standing collector, not once-per-await, or frames get dropped.

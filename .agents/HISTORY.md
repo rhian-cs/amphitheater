@@ -921,3 +921,41 @@ answered by one ipc sendSync round-trip at preload init — 5b/5c add
 invoke channels on the amphi: namespace. e2e unchanged (Playwright-
 Electron is 5b per plan). Gates: server 79, client 135 (desktop
 detection +2), desktop 10, e2e 7, typecheck + lint PASS.
+
+Task 5b slice 1 (cross-origin plumbing): before this, the desktop
+shell could load the client but talk to nothing — every path was
+same-origin by construction (fetch("/api/..."), location-based ws
+URL, cookie-only auth) and the server had NO CORS machinery at all.
+Server: @fastify/cors (new dep, one line of justification: the
+standard Fastify plugin — hand-rolling CORS is the exact bespoke
+security code this project refuses). Gotchas pinned: the option is
+exposedHeaders (with D — exposeHeaders fails every overload via
+excess-property check, and the error message points elsewhere); the
+origin delegate is (origin, callback) in v11 types. Origin allowlist
+= DEV_ALLOWED_ORIGINS + new DESKTOP_ALLOWED_ORIGINS ("app://shell" —
+ours, constant, web content can't claim a custom scheme) + env; the
+ws gate and Better Auth trustedOrigins admit the same origin (the ws
+test proves a join from app://shell; the trustedOrigins test proves
+sign-in from it returns set-auth-token — untested, that line was
+dead). Client: instance.ts. Decisions: browsers are same-origin
+ALWAYS (currentInstanceOrigin returns "" without consulting storage
+— a browser is served BY its instance); tokens are per-instance keys
+(amphi.authToken.<origin>) stored ONLY in the desktop case — a
+browser's httpOnly cookie is strictly better and localStorage tokens
+would be an XSS downgrade; apiFetch preserves exact call shape
+same-origin (one arg when the caller passed no init — pinned by
+api.test's exact-arg assertions); current envelopes aren't
+re-validated by the storage layer, so the domain validates on use.
+better-auth 1.7.7 names the custom-fetch hook customFetchImpl
+(customFetch is newer better-auth); FetchEsque also takes Request
+objects, so apiFetch widened to match with a Request-clone path for
+header injection. authClient is a module singleton with
+baseURL=instance → switching instances reloads the window: simpler
+and more honest than hot-swapping auth state (documented for 5b
+slice 2, which owns the switch UX). Gates: server 86 (+7: 5 CORS, ws
+desktop origin, trustedOrigins sign-in), client 149 (+14: normalize,
+browser-always-same-origin, desktop stored/garbage, envelope write,
+token round-trip, apiFetch passthrough/target/capture/no-browser-
+persistence/absolute-URL, wsUrlFor browser + both desktop schemes),
+e2e 7, typecheck + lint PASS. Slice 2 next: first-run picker, offline
+states, per-instance display-name namespacing, Playwright-Electron.
