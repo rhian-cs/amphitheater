@@ -18,6 +18,38 @@
     "errorFull": "This server is full — try again in a little while.",
     "errorUnreachable": "Could not reach the server."
   },
+  "picker": {
+    "title": "Connect to your Amphitheater instance",
+    "body": "This is the desktop client — it needs an Amphitheater server to talk to. Enter the address where yours is hosted.",
+    "listHeading": "Your instances",
+    "placeholder": "https://amphi.example.com",
+    "addLabel": "Add an instance",
+    "connect": "Connect",
+    "connecting": "Checking…",
+    "remove": "Remove {{origin}}",
+    "rowUnreachable": "unreachable",
+    "offlineTitle": "{{origin}} is unreachable",
+    "offlineBody": "It may be down, or its address changed. Pick another instance below — or continue and retry from inside the app.",
+    "offlineContinue": "Continue anyway",
+    "errorInvalid": "That doesn't look like a server address — it should start with http:// or https://.",
+    "errorUnreachable": "Couldn't reach that address. Check that the server is running and reachable from this machine.",
+    "errorNotAmphi": "That's a server, but it isn't an Amphitheater instance.",
+    "versionNote": "Desktop client v{{version}}"
+  },
+  "settings": {
+    "link": "Settings",
+    "title": "Settings",
+    "instanceHeading": "Instance",
+    "instanceCurrent": "Connected to {{origin}}.",
+    "changeInstance": "Change instance",
+    "webClient": "You're using the web client, served by {{origin}} — the server is chosen for you.",
+    "nameHeading": "Display name",
+    "nameHelp": "How you appear in rooms before renaming yourself there. Kept per instance.",
+    "nameInvalid": "Names are 1–32 characters with no leading or trailing spaces.",
+    "save": "Save",
+    "saved": "Saved.",
+    "back": "Back"
+  },
   "admin": {
     "title": "Administration",
     "notAuthorized": "This page is for the server's administrator.",

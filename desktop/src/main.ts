@@ -1,6 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, session } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  session,
+} from "electron";
 import { existsSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
 import { DESKTOP_CSP, DESKTOP_DEV_CSP } from "./csp.js";
@@ -19,7 +27,9 @@ const START_URL = `${SCHEME}://${HOST}/`;
  */
 const DEV_URL = process.env.AMPHI_DESKTOP_DEV_URL?.replace(/\/?$/, "/");
 
-const CLIENT_ROOT = fileURLToPath(new URL("../../client/dist/", import.meta.url));
+const CLIENT_ROOT = fileURLToPath(
+  new URL("../../client/dist/", import.meta.url),
+);
 
 // Content types the client ships, set explicitly so the protocol
 // never depends on net.fetch's internal file sniffing.
@@ -38,10 +48,7 @@ const log = (message: string) => console.log(`[desktop] ${message}`);
 
 function serveClient() {
   protocol.handle(SCHEME, (request) => {
-    const resolved = resolveAppFile(
-      CLIENT_ROOT,
-      new URL(request.url).pathname,
-    );
+    const resolved = resolveAppFile(CLIENT_ROOT, new URL(request.url).pathname);
 
     if (!resolved) {
       return new Response("not found", { status: 404 });
@@ -114,6 +121,12 @@ function createWindow() {
 }
 
 // Single instance: a second launch focuses the first instead.
+// A distinct userData dir (e2e isolation, future portable installs).
+// Must precede the single-instance lock — the lock keys off this path.
+const userDataDir = process.env.AMPHI_DESKTOP_USER_DATA;
+
+if (userDataDir) app.setPath("userData", resolve(userDataDir));
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

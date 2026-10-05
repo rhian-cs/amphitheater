@@ -5,8 +5,11 @@ import {
   clearAuthToken,
   clearInstance,
   currentInstanceOrigin,
+  forgetInstance,
+  listInstances,
   normalizeInstanceUrl,
   readAuthToken,
+  rememberInstance,
   setInstance,
   storeAuthToken,
   wsUrlFor,
@@ -198,5 +201,49 @@ describe("wsUrlFor", () => {
     expect(wsUrlFor("/api/rooms/abc/ws")).toBe(
       "ws://localhost:4318/api/rooms/abc/ws",
     );
+  });
+});
+
+describe("saved instance list", () => {
+  it("starts empty and remembers most-recently-used first", () => {
+    expect(listInstances()).toEqual([]);
+
+    rememberInstance("https://a.example");
+    rememberInstance("https://b.example");
+
+    expect(listInstances()).toEqual(["https://b.example", "https://a.example"]);
+
+    // Re-remembering moves to front, never duplicates.
+    rememberInstance("https://a.example");
+
+    expect(listInstances()).toEqual(["https://a.example", "https://b.example"]);
+  });
+
+  it("forgets without touching the selection (removal is a UI call)", () => {
+    asDesktop(true);
+    rememberInstance("https://a.example");
+    setInstance("https://a.example");
+
+    forgetInstance("https://a.example");
+
+    expect(listInstances()).toEqual([]);
+    expect(currentInstanceOrigin()).toBe("https://a.example");
+  });
+
+  it("drops tampered entries on read instead of trusting them", () => {
+    localStorage.setItem(
+      "amphi.instances",
+      JSON.stringify({
+        v: 1,
+        value: [
+          "https://good.example",
+          "https://evil.example/path",
+          "not a url",
+          42,
+        ],
+      }),
+    );
+
+    expect(listInstances()).toEqual(["https://good.example"]);
   });
 });

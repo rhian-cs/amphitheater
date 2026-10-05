@@ -89,6 +89,73 @@ export function clearAuthToken(origin: string): void {
   createStore(tokenDeclaration(origin)).remove();
 }
 
+/* ---- saved instances (Minecraft-style server list) ---------------- */
+
+const instancesDeclaration: StorageDeclaration<string[]> = {
+  key: "amphi.instances",
+  entry: { version: 1, fallback: [] },
+};
+
+/**
+ * The saved-instance list, most-recently-used first. Entries are
+ * validated on use like every read here — tampered junk is dropped,
+ * never trusted.
+ */
+export function listInstances(): string[] {
+  return createStore(instancesDeclaration)
+    .read()
+    .filter((origin) => normalizeInstanceUrl(origin) === origin);
+}
+
+/** Add (or move to front). The chosen instance always belongs here. */
+export function rememberInstance(origin: string): void {
+  createStore(instancesDeclaration).write([
+    origin,
+    ...listInstances().filter((o) => o !== origin),
+  ]);
+}
+
+export function forgetInstance(origin: string): void {
+  createStore(instancesDeclaration).write(
+    listInstances().filter((o) => o !== origin),
+  );
+}
+
+/* ---- health probe -------------------------------------------------- */
+
+/** Reachability timeout — a LAN instance answers far faster. */
+export const HEALTH_TIMEOUT_MS = 5_000;
+
+export type HealthVerdict = "ok" | "unreachable" | "notAmphitheater";
+
+/**
+ * Ask an origin "are you Amphitheater, and alive?" — the first-run
+ * choice and the boot-time reachability check share one probe. Plain
+ * fetch on purpose: apiFetch targets the *stored* instance, and this
+ * call is what decides whether that store gets written.
+ */
+export async function probeInstance(origin: string): Promise<HealthVerdict> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(`${origin}/api/health`, {
+      signal: controller.signal,
+    });
+
+    if (!res.ok) return "unreachable";
+
+    // Any server can 200; only Amphitheater introduces itself.
+    const health = (await res.json()) as { name?: string };
+
+    return health.name === "amphitheater" ? "ok" : "notAmphitheater";
+  } catch {
+    return "unreachable";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* ---- fetch + ws plumbing ------------------------------------------ */
 
 function resolveUrl(input: string | URL, origin: string): string {

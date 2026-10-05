@@ -959,3 +959,95 @@ token round-trip, apiFetch passthrough/target/capture/no-browser-
 persistence/absolute-URL, wsUrlFor browser + both desktop schemes),
 e2e 7, typecheck + lint PASS. Slice 2 next: first-run picker, offline
 states, per-instance display-name namespacing, Playwright-Electron.
+
+Task 5b slice 2 (instance UX): the desktop half of 5b — picker,
+settings, per-instance identity, offline escapes, and the
+Playwright-Electron proof. The big find: **5a's desktop verification
+had a hole**. Better Auth's getClientConfig resolves a missing baseURL
+AT CONSTRUCTION (getBaseURL → window.location.origin fallback), and
+its URL validation rejects app://shell ("URL must include http(s)").
+auth.ts is imported by App → Landing, so the module threw at eval and
+React never rendered — the 5a live check logged "[desktop] client
+loaded" (main-process did-finish-load) and never looked at the page.
+Found it only when the Electron e2e came online and #root sat empty;
+reproduced with a console/pageerror-capturing debug launch. Fix:
+picker-state desktop constructs authClient with a never-called
+placeholder base (only the picker mounts pre-choice, it makes no auth
+calls; the post-choice reload rebuilds against the real instance);
+browsers keep the fallback (their origin is http(s) already). Lesson
+pinned: a load log isn't a render proof — assert on DOM, which is
+exactly what the new e2e does. Other gotchas: playwright's locator is
+getByLabel (getByLabelText is RTL's); @playwright/test floats its
+playwright-core (^ range) so the `playwright` dep must be pinned to
+the installed @playwright/test version or ElectronApplication types
+split across two copies; _electron.launch under pnpm needs explicit
+executablePath = require("electron") (which returns the binary path
+in node context) because playwright's own resolution doesn't see
+desktop's electron through the strict node_modules; the e2e userData
+must be thrown away per run — localStorage (the instance choice)
+lives under it AND the single-instance lock keys off it, hence the
+AMPHI_DESKTOP_USER_DATA env knob in desktop main (before the lock).
+Design decisions: picker is the whole app (App gates before the
+router — nothing auth-shaped can fire pre-choice); health check is
+plain fetch (apiFetch targets the STORED instance, there isn't one
+yet) and rejects wrong servers by name, not just bad status; display
+names namespace per instance on desktop only (browsers' storage is
+already origin-scoped — keep the historical bare key, zero
+migration); ChangeInstanceButton shared by Landing/RoomPage/Settings
+(desktop-only; browsers ARE their instance); desktop CSP grew http:
+ws: in connect-src — user-chosen instances on LANs/localhost are
+legitimately plain http, wss-only would lock them out (Jellyfin
+model). New deps (justifications in commit): playwright in e2e (the
+Electron launch API, _electron), electron in e2e (the binary
+_electron.launch runs; same 44.5.1 as desktop, pnpm reuses the store
+entry — no second download). Gates: client 163 (+14: picker
+render/refusals/commit+reload, settings browser/desktop incl.
+namespaced write, Landing desktop escape + browser plain-retry,
+displayName per-instance independence), desktop 10, server 86, e2e 7
+
+- NEW desktop e2e 1 (separate deliberate script — real window flashes
+  on this display; ozone headless segfaults), typecheck + lint PASS.
+  5b is functionally complete; remaining before "desktop ships":
+  5c capture/audio, Task 6 AppImage.
+
+Task 5b slice 2 addendum (user redesign — Minecraft server selector):
+the single-choice picker grew into a saved-instance LIST. User spec:
+picker on first boot; choice persisted; Settings selects the instance;
+picker returns automatically when the instance is offline; all stored
+instances listed when ≥1 exists. Implementation: amphi.instances
+(MRU-first, validated-on-use — tampered entries dropped, never
+trusted); probeInstance() extracted as the ONE probe (verdicts:
+ok/unreachable/notAmphitheater) reused by add-form, saved-row clicks,
+and the new App boot check; InstanceChooser is a single shared
+component embedded by both the picker shell and Settings (one way to
+pick an instance, one commit path: probe → remember → select →
+reload — reload remains the honest commit because authClient/apiFetch
+read the instance at module load). App gates: no instance OR boot
+probe failed → picker with offline banner ("Continue anyway" dismisses
+so nothing traps; pages' own error states take over). Removing the
+current instance = switching away (clear + reload into picker).
+jsdom gotcha again: async probe means tests must waitFor the commit,
+not assert synchronously after the click. e2e: label moved with the
+input (Add an instance), and the restart assertion now checks the
+saved-list row in Settings too. Gates: client 170 (+7 net: list
+storage MRU/forget/tamper-drop, row connect commit, row-unreachable
+marking, remove, offline banner variant, settings switch via list),
+desktop 10, server 86, e2e 7 + desktop 1, typecheck + lint PASS.
+
+Task 5b slice 2 review rounds (folded in pre-commit, per working
+agreement): (1) the user's Minecraft-server-selector spec — covered in
+the addendum above; (2) InstanceChooser nesting — render flattened
+into InstanceRow / SavedList / AddForm components, chooser itself now
+just state + handlers + three shallow children; (3) the e2e `rm`s
+felt dangerous, and they were: BOTH are gone. Freshness-by-mktemp
+replaces freshness-by-deletion — the webServer command runs
+AMPHI_DB_PATH="$(mktemp -d)/amphi-e2e.db", so every run gets a unique
+empty DB dir and no pre-existing file is ever removed (leftovers live
+in the OS temp dir, reaped by the system; the old "wipe lives here on
+purpose" comment was about config-module side effects — moot when
+there is no wipe). The desktop spec's rm -rf of a fixed userData path
+became testInfo.outputPath("user-data") — Playwright's per-test output
+dir, unique per run, nothing deleted; launchShell takes the dir as a
+parameter now. Both standard tools, zero hand-rolled cleanup. Gates
+re-run: client 170, desktop 10, server 86, e2e 7 + desktop 1,
+typecheck + lint PASS.

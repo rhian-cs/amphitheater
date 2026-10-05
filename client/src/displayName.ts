@@ -1,30 +1,44 @@
 import { generateDisplayName, isValidDisplayName } from "@amphi/shared/names";
+import { currentInstanceOrigin } from "./instance";
 import { createStore, type StorageDeclaration } from "./storage";
 
 /**
- * The guest identity for this browser: whatever is stored, or a
- * freshly minted adjective-noun name. Stored garbage (tampering, old
- * formats) is regenerated, never trusted — the server validates
- * anyway. v0 was a bare string (pre-storage-layer); the wrap
- * migration validates it.
+ * The guest identity: whatever is stored, or a freshly minted
+ * adjective-noun name. Stored garbage (tampering, old formats) is
+ * regenerated, never trusted — the server validates anyway. v0 was a
+ * bare string (pre-storage-layer); the wrap migration validates it.
+ *
+ * Browsers keep the historical bare key — their storage is already
+ * scoped by origin. The desktop shell namespaces per instance
+ * (5b-2): switching servers switches identity, and coming back
+ * restores the one you left.
  */
-const displayNameDeclaration: StorageDeclaration<string> = {
-  key: "amphi.displayName",
-  entry: {
-    version: 1,
-    fallback: "",
-    migrations: [
-      (raw) => {
-        if (typeof raw === "string" && isValidDisplayName(raw)) return raw;
+function displayNameDeclaration(origin: string): StorageDeclaration<string> {
+  return {
+    key: origin === "" ? "amphi.displayName" : `amphi.displayName.${origin}`,
+    entry: {
+      version: 1,
+      fallback: "",
+      migrations: [
+        (raw) => {
+          if (typeof raw === "string" && isValidDisplayName(raw)) return raw;
 
-        throw new Error("stored display name is invalid");
-      },
-    ],
-  },
-};
+          throw new Error("stored display name is invalid");
+        },
+      ],
+    },
+  };
+}
+
+function nameStore(storage?: Storage) {
+  return createStore(
+    displayNameDeclaration(currentInstanceOrigin()),
+    storage ?? undefined,
+  );
+}
 
 export function ensureDisplayName(storage?: Storage): string {
-  const store = createStore(displayNameDeclaration, storage ?? undefined);
+  const store = nameStore(storage);
 
   const stored = store.read();
 
@@ -40,5 +54,10 @@ export function ensureDisplayName(storage?: Storage): string {
 
 /** Test/escape hatch: forgets the stored identity. */
 export function forgetDisplayName(storage?: Storage): void {
-  createStore(displayNameDeclaration, storage ?? undefined).remove();
+  nameStore(storage).remove();
+}
+
+/** Persist the identity for this instance (Settings page). */
+export function storeDisplayName(name: string, storage?: Storage): void {
+  nameStore(storage).write(name);
 }

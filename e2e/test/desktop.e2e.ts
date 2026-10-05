@@ -1,0 +1,106 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { createRequire } from "node:module";
+import {
+  expect,
+  test,
+  type ElectronApplication,
+  type Page,
+} from "@playwright/test";
+import { _electron as electron } from "playwright";
+import { PORT } from "../webServer";
+
+/**
+ * The desktop shell's first-run story (5b): no instance until the user
+ * names one, then the choice sticks across restarts. Runs against the
+ * throwaway e2e instance — http, which also proves the shell CSP allows
+ * plain-http user-chosen instances (Jellyfin model).
+ */
+
+const require = createRequire(import.meta.url);
+
+const DESKTOP_DIR = path.resolve(import.meta.dirname, "..", "..", "desktop");
+
+/** Throwaway userData: isolates the single-instance lock AND the
+ * app://shell localStorage (where the instance choice lives).
+ * testInfo.outputPath is Playwright's per-test output dir — unique
+ * per run, so nothing is ever deleted to reset state. */
+function userDataDir(testInfo: { outputPath: (name: string) => string }) {
+  return testInfo.outputPath("user-data");
+}
+
+const INSTANCE = `http://127.0.0.1:${PORT}`;
+
+async function launchShell(userData: string): Promise<ElectronApplication> {
+  // require("electron") in a node context returns the binary path —
+  // deterministic under pnpm's strict node_modules, where playwright's
+  // own resolution wouldn't find desktop's electron.
+  const executablePath = require("electron") as unknown as string;
+
+  return electron.launch({
+    executablePath,
+    args: [DESKTOP_DIR],
+    env: { ...process.env, AMPHI_DESKTOP_USER_DATA: userData },
+  });
+}
+
+async function firstWindow(app: ElectronApplication): Promise<Page> {
+  const page = await app.firstWindow();
+
+  // A load that isn't logged didn't happen; a hung one neither.
+  expect(await app.evaluate(({ app: a }) => a.getVersion())).toBeTruthy();
+
+  return page;
+}
+
+test("first run: pick the instance, land on the lobby, remember it", async ({}, testInfo) => {
+  const USER_DATA = userDataDir(testInfo);
+
+  await mkdir(USER_DATA, { recursive: true });
+
+  // --- First launch: the picker is the whole app.
+  const app = await launchShell(USER_DATA);
+  const page = await firstWindow(app);
+
+  await expect(
+    page.getByText("Connect to your Amphitheater instance"),
+  ).toBeVisible();
+
+  // --- Garbage is refused without a network call.
+  await page.getByLabel("Add an instance").fill("not-a-url");
+  await page.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByRole("alert")).toContainText("doesn't look like");
+
+  // --- The throwaway instance answers and is committed (reload).
+  await page.getByLabel("Add an instance").fill(INSTANCE);
+  await page.getByRole("button", { name: "Connect" }).click();
+
+  // Fresh DB, no session: the lobby's join-only copy is the landing
+  // proof — the shell just talked to the instance cross-origin.
+  await expect(page.getByText("Creating a room needs an account")).toBeVisible({
+    timeout: 15_000,
+  });
+
+  // Settings names the instance the shell is bound to — and the
+  // chooser's saved list holds it.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByText(`Connected to ${INSTANCE}`)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: `Remove ${INSTANCE}` }),
+  ).toBeVisible();
+
+  await app.close();
+
+  // --- Second launch, same userData: the choice survived the restart.
+  const again = await launchShell(USER_DATA);
+  const relaunched = await firstWindow(again);
+
+  await expect(
+    relaunched.getByText("Creating a room needs an account"),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    relaunched.getByText("Connect to your Amphitheater instance"),
+  ).toHaveCount(0);
+
+  await again.close();
+});

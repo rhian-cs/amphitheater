@@ -9,8 +9,10 @@
  * Strict-by-default CSP for the desktop shell.
  *
  * - `default-src 'none'` — everything must be named explicitly.
- * - `connect-src https: wss:` — the Jellyfin model: the user chooses
- *   the instance at runtime, so remote origins can't be enumerated.
+ * - `connect-src http: https: ws: wss:` — the Jellyfin model: the
+ *   user chooses the instance at runtime, so remote origins can't be
+ *   enumerated — and can't be assumed https either (self-hosters run
+ *   plain http on LANs and localhost; wss-only would lock those out).
  *   `blob:` is where mediasoup-client fetches its wasm bundle.
  * - `style-src 'unsafe-inline'` — React inline styles (Radix
  *   positioning, tile layout) need it; script-src stays clean.
@@ -22,7 +24,7 @@ export const DESKTOP_CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "connect-src 'self' https: wss: blob:",
+  "connect-src 'self' http: https: ws: wss: blob:",
   "media-src blob:",
   "font-src 'self'",
   "object-src 'none'",

@@ -4,7 +4,9 @@ import { useTranslation } from "react-i18next";
 import { isRoomId } from "@amphi/shared/rooms";
 import type { RoomView } from "@amphi/shared/rooms";
 import { getRoom, RoomNotFoundError } from "../api";
+import { isDesktopClient } from "../desktop";
 import { RoomLive } from "./room/RoomLive";
+import { ChangeInstanceButton } from "./ChangeInstanceButton";
 
 type State =
   | { phase: "loading" }
@@ -108,6 +110,12 @@ function FailedRoom({ onRetry }: { onRetry: () => void }) {
       >
         {t("room.retry")}
       </button>
+      {/* Desktop: the unreachable instance may just be the wrong one. */}
+      {isDesktopClient() && (
+        <p className="mt-4 text-sm">
+          <ChangeInstanceButton />
+        </p>
+      )}
     </main>
   );
 }

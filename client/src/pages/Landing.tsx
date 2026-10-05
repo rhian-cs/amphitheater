@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { createRoom, RoomCapacityError } from "../api";
 import { signOut, useSessionUser } from "../auth";
+import { isDesktopClient } from "../desktop";
+import { ChangeInstanceButton } from "./ChangeInstanceButton";
 
 /**
  * The lobby. Signed-in visitors mint rooms; anonymous ones are
@@ -76,10 +78,21 @@ export function Landing() {
         </p>
       )}
 
+      <p className="mt-10 text-sm text-neutral-600">
+        <Link to="/settings" className="text-amber-300 underline">
+          {t("settings.link")}
+        </Link>
+      </p>
+
       {error && (
         <p role="alert" className="mt-4 text-sm text-red-400">
           {t(
             error === "full" ? "landing.errorFull" : "landing.errorUnreachable",
+          )}{" "}
+          {/* The unreachable case may be a wrong/dead instance choice —
+              only the desktop can do anything about that. */}
+          {error === "unreachable" && isDesktopClient() && (
+            <ChangeInstanceButton />
           )}
         </p>
       )}

@@ -11,7 +11,11 @@ describe("desktop CSP", () => {
 
   it("lets the desktop reach any user-chosen instance", () => {
     // Jellyfin model — instances can't be enumerated ahead of time.
-    expect(DESKTOP_CSP).toContain("connect-src 'self' https: wss: blob:");
+    // http/ws included: user-chosen instances may be plain http (LAN,
+    // localhost) — the Jellyfin model can't assume https.
+    expect(DESKTOP_CSP).toContain(
+      "connect-src 'self' http: https: ws: wss: blob:",
+    );
   });
 
   it("relaxes only scripts for Vite HMR in dev", () => {

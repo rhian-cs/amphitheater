@@ -270,6 +270,12 @@ importers:
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.4
+      electron:
+        specifier: 44.5.1
+        version: 44.5.1(supports-color@11.0.0)
+      playwright:
+        specifier: 1.63.0
+        version: 1.63.0
 
   server:
     dependencies:

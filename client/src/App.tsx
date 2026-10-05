@@ -1,5 +1,10 @@
+import { useEffect, useState } from "react";
 import { Link, Route, Routes } from "react-router";
 import { useTranslation } from "react-i18next";
+import { isDesktopClient } from "./desktop";
+import { currentInstanceOrigin, probeInstance } from "./instance";
+import { InstancePicker } from "./pages/InstancePicker";
+import { SettingsPage } from "./pages/SettingsPage";
 import { Landing } from "./pages/Landing";
 import { AdminPage } from "./pages/admin/AdminPage";
 import { LoginPage } from "./pages/login/LoginPage";
@@ -7,12 +12,51 @@ import { RoomPage } from "./pages/RoomPage";
 
 export default function App() {
   const { t } = useTranslation();
+  const desktop = isDesktopClient();
+  const instanceOrigin = currentInstanceOrigin();
+
+  // Offline desktop: probe the chosen instance once at boot. If it
+  // doesn't answer (or isn't Amphitheater), swap to the picker with
+  // the list — the user's only real move when their instance is down
+  // is picking (or re-picking) one. "Continue anyway" dismisses; the
+  // pages' own error states take it from there.
+  const [offline, setOffline] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!desktop || instanceOrigin === "") return;
+
+    let cancelled = false;
+
+    void probeInstance(instanceOrigin).then((verdict) => {
+      if (!cancelled && verdict !== "ok") setOffline(instanceOrigin);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [desktop, instanceOrigin]);
+
+  // First-run desktop: with no instance chosen, nothing else can work
+  // — every API call would target app://shell, which 404s /api/* by
+  // design (fail loud). The picker is the whole app until it commits,
+  // and it's a lone card: true-center it, no content-page top bias.
+  if (desktop && (instanceOrigin === "" || offline !== null)) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center px-6">
+        <InstancePicker
+          offlineOrigin={offline}
+          onDismiss={offline === null ? null : () => setOffline(null)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-dvh flex-col items-center px-6 pt-24">
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/r/:id" element={<RoomPage />} />
         <Route

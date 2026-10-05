@@ -13,6 +13,7 @@
     "typecheck": "pnpm --filter @amphi/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @amphi/shared build && pnpm -r test",
     "test:e2e": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/e2e e2e",
+    "test:e2e:desktop": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/desktop build && pnpm --filter @amphi/e2e e2e:desktop",
     "lint": "oxlint .",
     "format": "prettier --write ."
   },

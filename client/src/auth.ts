@@ -1,6 +1,7 @@
 import { createAuthClient } from "better-auth/react";
-import { apiFetch, clearAuthToken, currentInstanceOrigin } from "./instance";
 import { adminClient, usernameClient } from "better-auth/client/plugins";
+import { isDesktopClient } from "./desktop";
+import { apiFetch, clearAuthToken, currentInstanceOrigin } from "./instance";
 
 /**
  * The browser half of Better Auth. Same-origin throughout (dev rides
@@ -11,11 +12,28 @@ import { adminClient, usernameClient } from "better-auth/client/plugins";
  * so switching instances means reloading the window (documented in
  * 5b; simpler and more honest than hot-swapping auth state).
  */
-export const authClient = createAuthClient({
-  baseURL: currentInstanceOrigin() || undefined,
-  plugins: [usernameClient(), adminClient()],
-  fetchOptions: { customFetchImpl: apiFetch },
-});
+const instanceOrigin = currentInstanceOrigin();
+
+export const authClient = createAuthClient(
+  instanceOrigin === ""
+    ? {
+        // Better-auth resolves a missing baseURL AT CONSTRUCTION via
+        // window.location.origin — and "app://shell" fails its
+        // http(s) validation, so a picker-state desktop must name a
+        // base. The placeholder is never called: before an instance
+        // exists only the picker mounts, and it makes no auth
+        // requests. The post-choice reload rebuilds this module
+        // against the real instance. Browsers keep the fallback —
+        // their origin already is http(s).
+        ...(isDesktopClient() ? { baseURL: "http://127.0.0.1" } : {}),
+        plugins: [usernameClient(), adminClient()],
+      }
+    : {
+        baseURL: instanceOrigin,
+        plugins: [usernameClient(), adminClient()],
+        fetchOptions: { customFetchImpl: apiFetch },
+      },
+);
 
 /** Session seam for the UI (mocked in tests): pending → known state. */
 export function useSessionUser(): {
