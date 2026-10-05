@@ -41,6 +41,9 @@ export interface DesktopBridge {
   readonly platform: string;
   /** The shell package version. */
   readonly appVersion: string;
+  /** The shell's THIRD_PARTY_NOTICES.txt (generated at build; empty
+   *  string when absent — the About card explains). */
+  getDesktopNotices(): Promise<string>;
   /** Current per-app audio sources (empty off Linux / no addon). */
   getAudioApps(): Promise<DesktopAudioApp[]>;
   /** Re-reads the audio world (reconnect + re-enumerate); snapshot

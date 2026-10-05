@@ -16,9 +16,11 @@
     "test:e2e:desktop": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/desktop build && pnpm --filter @amphi/e2e e2e:desktop",
     "lint": "oxlint .",
     "format": "prettier --write .",
-    "dist:linux": "pnpm --filter @amphi/shared --filter @amphi/client --filter @amphi/desktop build && pnpm --filter @amphi/desktop dist"
+    "dist:linux": "pnpm --filter @amphi/shared --filter @amphi/client --filter @amphi/desktop build && pnpm --filter @amphi/desktop dist",
+    "licenses": "generate-license-file --input desktop/package.json --output desktop/THIRD_PARTY_NOTICES.txt --overwrite && generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite"
   },
   "devDependencies": {
+    "generate-license-file": "^4.2.5",
     "oxlint": "^1.81.0",
     "prettier": "^3.6.0",
     "typescript": "~6.0.3"

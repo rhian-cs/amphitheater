@@ -48,7 +48,15 @@
     "nameInvalid": "Names are 1–32 characters with no leading or trailing spaces.",
     "save": "Save",
     "saved": "Saved.",
-    "back": "Back"
+    "back": "Back",
+    "about": {
+      "heading": "About",
+      "version": "Amphitheater {{version}}",
+      "versionDesktop": "Amphitheater {{version}} · shell {{shell}}",
+      "licenses": "Open-source licenses (web client)",
+      "notices": "Desktop notices",
+      "licensesMissing": "License list not available — generated at build time (run pnpm run build)."
+    }
   },
   "admin": {
     "title": "Administration",

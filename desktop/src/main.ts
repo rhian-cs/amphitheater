@@ -10,7 +10,8 @@ import {
   session,
 } from "electron";
 import { existsSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
 import { resolveClientRoot } from "./clientRoot.js";
@@ -45,6 +46,14 @@ const CLIENT_ROOT = resolveClientRoot({
   isPackaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
 });
+
+// dist/../THIRD_PARTY_NOTICES.txt — the layout is identical in dev
+// (desktop/) and packaged (asar root), so one path serves both.
+const NOTICES_PATH = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "THIRD_PARTY_NOTICES.txt",
+);
 
 // Content types the client ships, set explicitly so the protocol
 // never depends on net.fetch's internal file sniffing.
@@ -183,6 +192,20 @@ if (!app.requestSingleInstanceLock()) {
       platform: process.platform,
       appVersion: app.getVersion(),
     };
+  });
+
+  // §4.11: the shell's generated notices (desktop's npm tree — the
+  // scanner-invisible parts are the About card's curated credits).
+  // Same relative layout dev (desktop/) and packaged (asar root):
+  // dist/../THIRD_PARTY_NOTICES.txt. Empty when never generated —
+  // the card says "not available" rather than pretending.
+  ipcMain.handle("amphi:get-notices", async () => {
+    try {
+      return await readFile(NOTICES_PATH, "utf8");
+    } catch {
+      log("license notices absent (generate with pnpm run licenses)");
+      return "";
+    }
   });
 
   app.whenReady().then(() => {

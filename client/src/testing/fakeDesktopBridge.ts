@@ -14,6 +14,7 @@ export function fakeDesktopBridge(
     isDesktop: true,
     platform: "linux",
     appVersion: "0",
+    getDesktopNotices: async () => "",
     getAudioApps: async () => [],
     refreshAudioApps: async () => [],
     onAudioApps: (cb) => {

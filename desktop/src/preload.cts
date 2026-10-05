@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld("amphiDesktop", {
   platform: info.platform,
   appVersion: info.appVersion,
 
+  getDesktopNotices: () => ipcRenderer.invoke("amphi:get-notices"),
+
   getAudioApps: () => ipcRenderer.invoke("amphi:get-audio-apps"),
   refreshAudioApps: () => ipcRenderer.invoke("amphi:refresh-audio-apps"),
   onAudioApps: (cb: (apps: DesktopAudioApp[]) => void) => {

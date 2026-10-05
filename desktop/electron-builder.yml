@@ -11,6 +11,9 @@ directories:
 files:
   - dist/**/*
   - package.json
+  # The shell's generated notices (§4.11): dist/../ layout must match
+  # main.ts's NOTICES_PATH — asar root here, package root in dev.
+  - THIRD_PARTY_NOTICES.txt
 # The built client rides OUTSIDE the asar as plain resources/web —
 # static files, resolved by desktop/src/clientRoot.ts.
 extraResources:

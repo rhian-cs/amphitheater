@@ -6,6 +6,7 @@ import { ensureDisplayName, storeDisplayName } from "../displayName";
 import { isDesktopClient } from "../desktop";
 import { currentInstanceOrigin } from "../instance";
 import { InstanceChooser } from "./InstanceChooser";
+import { AboutCard } from "./AboutCard";
 
 /**
  * Settings: your identity, and — desktop only — which instance it
@@ -101,6 +102,8 @@ export function SettingsPage() {
           </p>
         )}
       </section>
+
+      <AboutCard />
 
       <p className="mt-12 text-sm text-neutral-500">
         <Link to="/" className="text-amber-300 underline">

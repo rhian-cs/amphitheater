@@ -1365,3 +1365,45 @@ nothing in amphitheater consumes it until 5d/host-mode land
 publishing home undecided (human queue). Custom icon deferred to
 the polish pass (ships the Electron default). Public release of
 the artifact stays gated on the upstream license conversation.
+
+## 2026-10-05 · Task 6b: About & open-source licenses
+
+The §4.11 three-layer design, one Settings surface, web + desktop:
+
+- Generated, never hand-maintained: client bundle licenses via
+  rollup-plugin-license in the Vite build (dist/third-party-
+  licenses.txt, served by Fastify static AND app://shell — both
+  serve dist/, one fetch, CSP already allows 'self'); desktop +
+  server npm trees via generate-license-file → committed
+  THIRD_PARTY_NOTICES.txt (CI regenerate-and-diff becomes possible
+  later). Desktop's is honestly near-empty — its two deps are
+  scanner-invisible (ours + the vendored-unlicensed one), which is
+  exactly what the curated layer exists for. Server notices are
+  generated but Docker-gated (backlog) until there's an image to
+  bake them into.
+- Curated (client/src/about/credits.ts, typed): Electron & Chromium
+  (full texts ship in the app distribution) and the Relay-derived
+  modules (attribution + the redistribution-waits-on-upstream-license
+  status). Desktop-only entries; Space Grotesk dropped — amphitheater
+  ships no custom fonts (predecessor carryover).
+- UI: SettingsPage grows the AboutCard — version lines (web: app
+  version; desktop: + shell version from the bridge), licenses in
+  <details>, desktop notices via a new getDesktopNotices() bridge
+  method (amphi:get-notices handle reads dist/../THIRD_PARTY_
+  NOTICES.txt — same relative layout dev and asar root; absent →
+  "" + log, the card says "not available" rather than pretending).
+  Dev builds have no generated files — honest copy.
+
+Tooling fights worth remembering: rollup-plugin-license's CJS build
+pairs with an ESM-style default in its types (nodenext can't call it
+— createRequire + Plugin cast in vite.config), and its bare-filename
+output dies on mkdir('') under rolldown (absolute path fixed it).
+Also: client/tsconfig.node.json didn't extend base — esModuleInterop
+added.
+
+Verified: client build emits 1848-line licenses file; AppImage asar
+carries THIRD_PARTY_NOTICES.txt at root and resources/web carries
+third-party-licenses.txt. Manual row added: open Settings → About in
+the packaged shell. Tests: client 193 (+3 AboutCard: web render +
+fetch, missing-file honesty, desktop credits/notices/shell version).
+Gates: typecheck + lint + desktop 46 PASS; scrub 0.
