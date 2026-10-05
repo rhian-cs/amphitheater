@@ -5,6 +5,7 @@ const AUTH_FAILURE_COPY_KEYS = {
   INVALID_USERNAME_OR_PASSWORD: "login.errors.invalidCredentials",
   USER_ALREADY_EXISTS: "login.errors.usernameTaken",
   INVALID_USERNAME: "login.errors.invalidUsername",
+  FETCH_FAILED: "login.errors.unreachable",
   UNEXPECTED: "login.errors.unexpected",
 } as const;
 

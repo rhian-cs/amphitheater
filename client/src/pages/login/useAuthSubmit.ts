@@ -8,15 +8,18 @@ import { copyKeyForAuthFailure } from "../../authErrors";
  * Shared form plumbing for the two auth forms: first submission wins,
  * failure codes become typed copy, success navigates home.
  */
-export function useAuthSubmit(
-  run: () => Promise<AuthResult>,
-): { busy: boolean; errorText: string | null; onSubmit: (event: FormEvent) => void } {
+export function useAuthSubmit(run: () => Promise<AuthResult>): {
+  busy: boolean;
+  errorText: string | null;
+  onSubmit: (event: FormEvent) => void;
+} {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<Extract<AuthResult, { ok: false }> | null>(
-    null,
-  );
+  const [failure, setFailure] = useState<Extract<
+    AuthResult,
+    { ok: false }
+  > | null>(null);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -28,7 +31,16 @@ export function useAuthSubmit(
     setBusy(true);
     setFailure(null);
 
-    const result = await run();
+    // No rejection may ever leave the form stuck on "Working…" —
+    // run()'s implementations catch their own network errors, but
+    // the hook stays panic-proof anyway.
+    let result: AuthResult;
+
+    try {
+      result = await run();
+    } catch {
+      result = { ok: false, code: "UNEXPECTED" };
+    }
 
     if (result.ok) {
       navigate("/");

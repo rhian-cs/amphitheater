@@ -1,5 +1,6 @@
 import { authClient } from "./auth";
 import { syntheticEmail } from "@amphi/shared/names";
+import { apiFetch } from "./instance";
 
 /**
  * The thin, injectable seam between the UI and Better Auth's client.
@@ -23,7 +24,9 @@ export type AuthActions = {
 
 export const authActions: AuthActions = {
   async needsSetup() {
-    const response = await fetch("/api/setup");
+    // apiFetch, not a bare fetch: in the desktop shell a relative
+    // URL hits app://shell/api/* and 404s by design (fail loud).
+    const response = await apiFetch("/api/setup");
 
     if (!response.ok) {
       throw new Error(`setup check: ${response.status}`);
@@ -33,21 +36,39 @@ export const authActions: AuthActions = {
   },
 
   async signIn(username, password) {
-    const { error } = await authClient.signIn.username({ username, password });
+    // Better Auth resolves server-side failures as {error} but THROWS
+    // on network failure — an uncaught throw here left the form stuck
+    // on "Working…" forever. Network failure is a typed failure too.
+    try {
+      const { error } = await authClient.signIn.username({
+        username,
+        password,
+      });
 
-    return error ? { ok: false, code: error.code ?? "UNKNOWN" } : { ok: true };
+      return error
+        ? { ok: false, code: error.code ?? "UNKNOWN" }
+        : { ok: true };
+    } catch {
+      return { ok: false, code: "FETCH_FAILED" };
+    }
   },
 
   async setupAccount(fields) {
-    const { error } = await authClient.signUp.email({
-      username: fields.username,
-      password: fields.password,
-      name: fields.name ?? fields.username,
-      // The server overwrites this; sending it just satisfies the
-      // client-side shape before the hook runs.
-      email: syntheticEmail(fields.username),
-    });
+    try {
+      const { error } = await authClient.signUp.email({
+        username: fields.username,
+        password: fields.password,
+        name: fields.name ?? fields.username,
+        // The server overwrites this; sending it just satisfies the
+        // client-side shape before the hook runs.
+        email: syntheticEmail(fields.username),
+      });
 
-    return error ? { ok: false, code: error.code ?? "UNKNOWN" } : { ok: true };
+      return error
+        ? { ok: false, code: error.code ?? "UNKNOWN" }
+        : { ok: true };
+    } catch {
+      return { ok: false, code: "FETCH_FAILED" };
+    }
   },
 };

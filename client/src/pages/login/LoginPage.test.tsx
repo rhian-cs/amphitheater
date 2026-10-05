@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoginPage } from "./LoginPage";
@@ -49,7 +55,10 @@ describe("LoginPage (3b/3c)", () => {
   it("sign-in failures map their code to copy", async () => {
     renderLogin(
       actionsWith({
-        signIn: async () => ({ ok: false, code: "INVALID_USERNAME_OR_PASSWORD" }),
+        signIn: async () => ({
+          ok: false,
+          code: "INVALID_USERNAME_OR_PASSWORD",
+        }),
       }),
     );
 
@@ -62,6 +71,62 @@ describe("LoginPage (3b/3c)", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("Wrong username or password.");
+  });
+
+  it("a rejecting sign-in never sticks on Working — copy + retry", async () => {
+    // Belt-and-braces path: run() itself threw. The hook must still
+    // land on copy and release the form (the real network case is
+    // FETCH_FAILED below; a raw throw maps to the generic line).
+    const signIn = vi.fn((): Promise<AuthResult> =>
+      Promise.reject(new TypeError("Failed to fetch")),
+    );
+
+    renderLogin(
+      actionsWith({ signIn: signIn as unknown as AuthActions["signIn"] }),
+    );
+
+    fireEvent.change(await screen.findByLabelText("Username"), {
+      target: { value: "root" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Something went wrong/);
+    // And the form is usable again, not stuck mid-submit (no
+    // jest-dom here — the attribute is the honest check).
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole("button", { name: "Sign in" })
+          .hasAttribute("disabled"),
+      ).toBe(false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(signIn).toHaveBeenCalledTimes(2));
+  });
+
+  it("network failure (FETCH_FAILED) names the unreachable server", async () => {
+    // The real-world shape: authActions caught the fetch throw.
+    renderLogin(
+      actionsWith({
+        signIn: async () => ({ ok: false, code: "FETCH_FAILED" }),
+      }),
+    );
+
+    fireEvent.change(await screen.findByLabelText("Username"), {
+      target: { value: "root" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct horse" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/Couldn't reach the server/);
   });
 
   it("successful sign-in sends trimmed credentials and navigates home", async () => {

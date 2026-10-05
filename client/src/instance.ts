@@ -139,8 +139,14 @@ export async function probeInstance(origin: string): Promise<HealthVerdict> {
   const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
 
   try {
+    // The custom header forces a CORS preflight on cross-origin
+    // calls — the exact path real traffic takes from the shell. A
+    // door that serves /api/health but can't pass a preflight (a
+    // dev-server proxy, say) would pass a plain probe and then break
+    // on every real call; it fails here instead, at pick time.
     const res = await fetch(`${origin}/api/health`, {
       signal: controller.signal,
+      headers: { "x-amphi-probe": "1" },
     });
 
     if (!res.ok) return "unreachable";

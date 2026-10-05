@@ -1051,3 +1051,75 @@ dir, unique per run, nothing deleted; launchShell takes the dir as a
 parameter now. Both standard tools, zero hand-rolled cleanup. Gates
 re-run: client 170, desktop 10, server 86, e2e 7 + desktop 1,
 typecheck + lint PASS.
+
+Task 5c slice 1 (on the bench): display capture — the desktop shell
+can finally share its screen. desktop/src/relay/ born as the
+Relay-derived module directory (rule 5): displayCapture.ts ported
+from Relay's index.ts/platform.ts (files of origin recorded in
+relay/ATTRIBUTION.md, alongside the license gate note: upstream
+carried no LICENSE at copy time, derived with the upstream author's knowledge,
+public release blocked on the license conversation). Adaptations:
+TS/ESM, structural AppLike/SessionLike/MenuLike/DesktopCapturerLike
+types so the module unit-tests without booting electron, observability
+logging on every handler resolution, and Relay's autoplay-policy
+switch dropped as a no-op here (Electron defaults to
+no-user-gesture-required AND our tiles start muted by design).
+Semantics kept: ozone-platform-hint=auto + WebRTCPipeWireCapturer
+(portal, never the broken X11 fallback), thumbnailSize 0 (thumbnails
+poke the Wayland portal — Relay's broken-preview/5s-timeout lesson),
+Wayland → sources[0] because the portal opens its own picker, X11 +
+others → native menu with first-settle-wins, empty/cancel →
+callback({}) deny, permission allowlist gains clipboard-sanitized-
+write (the admin OTP card copies; without it writeText no-ops).
+Client: defaultCapture(profile) exported from shareClient — video-
+only when isDesktopClient(): Electron's display-media handler has no
+Linux screen audio, and per-app audio (5c slices 2-3) is the designed
+path; browsers keep audio:true. Tests: desktop 18 (+8: wayland
+detection, switches, menu template/pick/first-settle, permission
+allow+deny, empty-sources deny + thumbnailSize-0 assertion, Wayland
+first-source, X11 cancel-deny — the async handler needs a microtask
+flush before clicking the menu), client 173 (+3: browser audio:true /
+desktop audio:false / honest NotFoundError when getDisplayMedia is
+missing; jsdom has no MediaStream so the stub resolves a cast stub).
+Gates: typecheck + lint PASS, browser e2e 7, desktop e2e 1. Also
+fixed docs drift: CONTEXT's status line + desktop-row parenthetical
+still said '5a done; 5b next' after the 5b commit.
+
+Task 5c slice 1 review round — user hit a stuck "Working…" login in
+the live shell, tracing to three real bugs, all fixed on the bench:
+
+1. STUCK-AUTH: better-auth's client resolves server-side auth errors
+   as {error} but THROWS on network failure ("TypeError: Failed to
+   fetch") — authActions.signIn/setupAccount let that rejection
+   propagate, useAuthSubmit's `await run()` died mid-submit, and busy
+   stayed true forever. Fix at three layers: authActions catches
+   throws → {ok:false, code:"FETCH_FAILED"} (new copy key
+   login.errors.unreachable: "Couldn't reach the server…"); the hook
+   itself is panic-proof (try/catch → UNEXPECTED copy + busy reset —
+   no injection, no future edit, can stick the form); needsSetup also
+   moved from a bare relative fetch to apiFetch (in the shell that
+   relative call hit app://shell/api/setup and 404'd by design — a
+   5b-1 rewiring miss; the user's console showed exactly that 404).
+
+2. WRONG DOOR ACCEPTED: the user had picked the Vite dev server
+   (http://localhost:5173) as their instance. The health probe passed
+   — /api/health proxied through to the real API — but real traffic
+   from app://shell is cross-origin WITH custom headers/preflight,
+   which the Vite layer refused (no ACAO on the preflight), so
+   sign-in died at the network level. probeInstance now sends
+   `x-amphi-probe: 1` — a custom header forces the CORS preflight on
+   cross-origin calls, i.e. the probe now exercises the exact path
+   real shell traffic takes. A door that can't pass it fails at PICK
+   time as "unreachable" instead of committing and dying at login.
+   (Same-origin browser calls are unaffected: no preflight needed.)
+
+3. Console forensics: the two log lines mapped to the two halves —
+   api/setup 404 = the relative-fetch bug; CORS preflight block + the
+   uncaught TypeError = bugs 2 and 1 respectively.
+
+Tests: client 177 (+4: rejecting signIn → generic copy + form
+released + resubmit works; FETCH_FAILED → unreachable copy; probe
+sends the forcing header; probe verdicts for wrong-server/bad-status/
+network-throw). Gates: typecheck + lint PASS, browser e2e 7, desktop
+e2e 1 — the desktop e2e's picker-connect now proves the preflighted
+probe passes the real server's CORS end-to-end.

@@ -129,6 +129,7 @@
       "invalidCredentials": "Wrong username or password.",
       "usernameTaken": "That username is already taken.",
       "invalidUsername": "Usernames are 3–30 characters: letters, numbers, dots, or underscores.",
+      "unreachable": "Couldn't reach the server — check that it's up and your connection, then try again.",
       "unexpected": "Something went wrong — try again."
     }
   },

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiFetch,
+  probeInstance,
   clearAuthToken,
   clearInstance,
   currentInstanceOrigin,
@@ -245,5 +246,54 @@ describe("saved instance list", () => {
     );
 
     expect(listInstances()).toEqual(["https://good.example"]);
+  });
+});
+
+describe("probeInstance", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("accepts a healthy Amphitheater AND forces the preflight path", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true, name: "amphitheater" }), {
+          status: 200,
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await probeInstance("https://amphi.example")).toBe("ok");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://amphi.example/api/health",
+      // The custom header is the point: a cross-origin door that
+      // can't pass a preflight must fail HERE, not at first sign-in.
+      expect.objectContaining({ headers: { "x-amphi-probe": "1" } }),
+    );
+  });
+
+  it("refuses wrong servers, bad statuses, and network failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ name: "nginx" }), { status: 200 }),
+      ),
+    );
+    expect(await probeInstance("https://wrong.example")).toBe(
+      "notAmphitheater",
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("nope", { status: 502 })),
+    );
+    expect(await probeInstance("https://down.example")).toBe("unreachable");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    expect(await probeInstance("https://dead.example")).toBe("unreachable");
   });
 });
