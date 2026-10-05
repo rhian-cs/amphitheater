@@ -732,3 +732,25 @@ ice:connected, tile readyState 4).
 
 Gates: server 74, client 93, e2e 7, typecheck + lint PASS. Manual
 watch-side checklist appended to `.scratch/CAPTURE-CHECKLIST.md`.
+
+## 2026-10-05 · Task 3f: bearer auth — decision + endpoint
+
+Decision (user's call): **Better Auth's bearer plugin**, not API
+keys. The desktop app is a different origin, so cookies can't cross;
+bearer() lets the existing session token ride the Authorization
+header, and sign-in hands it to non-cookie clients in a `set-auth-token`
+response header. Zero new dependencies (ships in better-auth core,
+which mattered), zero route changes — `readSession` already forwards
+request headers to `getSession`, so rooms + admin gates accepted the
+header for free. Session lifetime stays at the 7-day Better Auth
+default: the desktop re-signs-in on lapse rather than stretching
+expiry globally. Room WS stays account-free (join is open to guests;
+WebSocket can't carry headers — a future need would be a protocol
+change, decided separately). API keys deliberately NOT taken: no
+second credential type to build UI for; revisit if device-revocation
+UX ever demands it.
+
+Server change: one import + one plugin entry in `src/auth.ts`. Tests
++5 (`test/bearerAuth.test.ts`): cookie-free sign-in → create room →
+admin API, garbage-token 401, anonymous 401. Gates: server 79, client
+93, e2e 7, typecheck + lint PASS.

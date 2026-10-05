@@ -1,6 +1,6 @@
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { admin, username } from "better-auth/plugins";
+import { admin, bearer, username } from "better-auth/plugins";
 import { count } from "drizzle-orm";
 import { syntheticEmail } from "@amphi/shared/names";
 import type { Db } from "./db/connection.js";
@@ -43,7 +43,16 @@ export function createAuth(
       },
     }),
     emailAndPassword: { enabled: true },
-    plugins: [username(), admin()],
+    // 3f: bearer() so non-cookie clients (the desktop app is a
+    // different origin — cookies can't cross) authenticate with the
+    // session token in the Authorization header. It also surfaces the
+    // token in a set-auth-token response header on sign-in, which is
+    // how a cross-origin client obtains it in the first place. Ships
+    // in better-auth core — no new dependency. Session lifetime stays
+    // at the Better Auth default (7 days): the desktop re-signs-in
+    // when it lapses rather than us stretching expiry for every
+    // session, web included.
+    plugins: [username(), admin(), bearer()],
     trustedOrigins: [...DEV_ALLOWED_ORIGINS, ...(options.allowedOrigins ?? [])],
     hooks: {
       // 1.7.x takes a single always-matched function (the {matcher,
