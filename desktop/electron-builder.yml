@@ -1,0 +1,37 @@
+# Task 6: the Linux AppImage target. electron-builder is the standard
+# Electron packager (VSCode-class tooling; AppImage now, the Windows
+# `portable` target in Task 7 reuses this file).
+appId: app.amphitheater.desktop
+productName: Amphitheater
+directories:
+  output: release
+# The app itself: compiled main/preload + package.json. Prod deps
+# (@amphi/shared workspace link, the vendored @relay/audio file: dep)
+# are collected by electron-builder automatically.
+files:
+  - dist/**/*
+  - package.json
+# The built client rides OUTSIDE the asar as plain resources/web —
+# static files, resolved by desktop/src/clientRoot.ts.
+extraResources:
+  - from: ../client/dist
+    to: web
+# The vendored addon's prebuilt .node cannot dlopen from inside an
+# asar; unpack it (smartUnpack usually catches this — explicit beats
+# a silent load failure in the wild).
+asarUnpack:
+  - "**/prebuilds/**"
+linux:
+  target: [AppImage]
+  category: Network;AudioVideo
+  executableName: amphitheater
+  syncDesktopName: true
+  # electron-builder's AppImage default executableArgs are
+  # ["--no-sandbox"], hardcoded into the desktop entry — which
+  # bypasses AppRun's own userns probe (the flag is only needed
+  # where unprivileged user namespaces are unavailable). An empty
+  # list replaces the default; AppRun still fails safe. Fedora
+  # verified: the shell boots sandboxed.
+  executableArgs: []
+  # No signing on Linux (task brief).
+  artifactName: amphitheater-${version}-${arch}.AppImage

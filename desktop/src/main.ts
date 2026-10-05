@@ -13,6 +13,7 @@ import { existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
+import { resolveClientRoot } from "./clientRoot.js";
 import { installAudioBridge } from "./audioBridge.js";
 import { createNodeBinaryLookup } from "./pwNodeProps.js";
 import {
@@ -40,9 +41,10 @@ const START_URL = `${SCHEME}://${HOST}/`;
  */
 const DEV_URL = process.env.AMPHI_DESKTOP_DEV_URL?.replace(/\/?$/, "/");
 
-const CLIENT_ROOT = fileURLToPath(
-  new URL("../../client/dist/", import.meta.url),
-);
+const CLIENT_ROOT = resolveClientRoot({
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+});
 
 // Content types the client ships, set explicitly so the protocol
 // never depends on net.fetch's internal file sniffing.

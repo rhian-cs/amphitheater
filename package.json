@@ -15,7 +15,8 @@
     "test:e2e": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/e2e e2e",
     "test:e2e:desktop": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/desktop build && pnpm --filter @amphi/e2e e2e:desktop",
     "lint": "oxlint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "dist:linux": "pnpm --filter @amphi/shared --filter @amphi/client --filter @amphi/desktop build && pnpm --filter @amphi/desktop dist"
   },
   "devDependencies": {
     "oxlint": "^1.81.0",

@@ -10,3 +10,6 @@ playwright-report/
 data/
 e2e/.auth/
 e2e/.tmp/
+
+# Task 6: electron-builder output
+desktop/release/

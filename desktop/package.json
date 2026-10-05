@@ -2,12 +2,16 @@
   "name": "@amphi/desktop",
   "version": "0.0.0",
   "private": true,
+  "description": "Amphitheater desktop shell — self-hosted screensharing",
+  "desktopName": "amphitheater",
   "type": "module",
   "main": "dist/main.js",
+  "author": "Amphitheater",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "electron .",
     "dev": "pnpm run build && electron .",
+    "dist": "electron-builder",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
@@ -18,6 +22,7 @@
   "devDependencies": {
     "@types/node": "^24.13.3",
     "electron": "^44.5.1",
+    "electron-builder": "^26.15.3",
     "typescript": "~6.0.2",
     "vitest": "^3.0.0"
   }

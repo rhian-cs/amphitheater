@@ -1321,3 +1321,47 @@ green after each):
   JSON so a failed parse still warns exactly like a failed spawn),
   `refreshCache()` owns the try/catch, the lookup itself is
   ensureFresh + pick — no more closure-in-closure nesting.
+
+## 2026-10-05 · Task 6a: the Linux AppImage
+
+electron-builder 26 (dep justification: THE standard Electron
+packager — AppImage now, Task 7's `portable` reuses the same
+config; the task brief names it). `desktop/electron-builder.yml`:
+client build staged as `resources/web` via extraResources (plain
+files outside the asar — no copy scripts, no asar fs semantics);
+app code + prod deps (workspace shared link, vendored @relay/audio)
+in the asar; the addon's .node prebuild asarUnpacked (dlopen can't
+read asar); `executableName: amphitheater`; no signing on Linux.
+
+Two findings worth keeping:
+
+- **pnpm 12 fails installs on unacknowledged build scripts**, and
+  electron-builder shells out to `pnpm install` — so electron-
+  builder's transitive helpers for targets we never build
+  (@prisma/client, better-sqlite3, electron-winstaller) had to be
+  declared: ignoredBuiltDependencies list + an explicit
+  `electron-winstaller: false` in allowBuilds. Nothing actually
+  runs those scripts; the declarations just acknowledge them.
+- **electron-builder's AppImage default hardcodes `--no-sandbox`
+  in the desktop entry**, bypassing AppRun's own userns probe (the
+  flag is only needed where unprivileged user namespaces are
+  unavailable). `linux.executableArgs: []` replaces the default —
+  verified the packaged shell boots fully sandboxed on this
+  machine (shell up, appAudio live against real PipeWire).
+  desktopName lives in package.json (the linux block rejects it).
+
+`desktop/src/clientRoot.ts` (ours, pure, tested): dev = workspace
+client/dist; packaged = resources/web. Root `pnpm run dist:linux`
+chains shared→client→desktop builds + electron-builder.
+
+Artifact verified by extraction (no launch): asar contents, the
+unpacked prebuild, resources/web incl. the worklet, desktop entry
+(Exec=AppRun %U, StartupWMClass=amphitheater, Network;AudioVideo).
+125 MB.
+
+Deviations from the task brief, flagged: NO ffmpeg bundled —
+nothing in amphitheater consumes it until 5d/host-mode land
+(predecessor ingest carryover; revisit then). CI deferred —
+publishing home undecided (human queue). Custom icon deferred to
+the polish pass (ships the Electron default). Public release of
+the artifact stays gated on the upstream license conversation.
