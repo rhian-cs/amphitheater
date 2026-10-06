@@ -7,7 +7,8 @@ import type {
   RoomErrorCode,
   ServerMessage,
 } from "@amphi/shared/protocol";
-import { ensureDisplayName } from "./displayName";
+import { useSessionUser } from "./auth";
+import { accountDisplayName, ensureDisplayName } from "./displayName";
 import {
   connectToRoom,
   type MediaClientMessage,
@@ -46,17 +47,29 @@ export type RoomSession = {
 
 /**
  * Owns the room socket for a mounted room page: connect on mount (and on
- * roomId change) under this browser's persistent guest identity, translate
- * frames into connection state, hang up on unmount. No auto-reconnect in
- * v1 — a lost connection shows an explicit reload prompt; the room page
+ * roomId change) under the identity this client carries — the account's
+ * name when signed in (the username IS the display name for accounts),
+ * the persistent guest identity otherwise — translate frames into
+ * connection state, hang up on unmount. No auto-reconnect in v1 — a
+ * lost connection shows an explicit reload prompt; the room page
  * is short-lived enough for that to be honest.
  */
 export function useRoomSocket(
   roomId: string,
   SocketCtor: typeof WebSocket = WebSocket,
 ): RoomSession {
+  // The join name must be known before the first frame: an account
+  // joining under the guest identity is a stale-name bug, so the
+  // socket waits out the session lookup.
+  const { isPending, user } = useSessionUser();
+
   // Lazy init: the stored identity is read once per mount, not per render.
-  const [displayName] = useState(() => ensureDisplayName());
+  const [guestName] = useState(() => ensureDisplayName());
+  const accountName = user
+    ? accountDisplayName(user.name, user.username)
+    : null;
+  const joinName = accountName ?? guestName;
+
   const [connection, setConnection] = useState<RoomConnection>({
     phase: "connecting",
   });
@@ -64,6 +77,10 @@ export function useRoomSocket(
   const socketRef = useRef<RoomSocket | null>(null);
 
   useEffect(() => {
+    // Pending session = no name to join under yet (an account's name
+    // arrives with the session). Stay on "connecting" until it lands.
+    if (isPending) return;
+
     // Reset when the roomId changes (mount included) — the socket IS an
     // external system, so the reset-in-effect pattern is the correct one.
     // oxlint-disable-next-line react(set-state-in-effect)
@@ -75,7 +92,7 @@ export function useRoomSocket(
 
     socketRef.current = connectToRoom(
       roomId,
-      displayName,
+      joinName,
       {
         onJoined: (welcome, joinedAs) => {
           if (!isLive) return;
@@ -190,7 +207,7 @@ export function useRoomSocket(
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [roomId, SocketCtor, displayName]);
+  }, [roomId, SocketCtor, joinName, isPending]);
 
   const rename = useCallback((newName: string) => {
     socketRef.current?.rename(newName);

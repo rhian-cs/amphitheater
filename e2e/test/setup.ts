@@ -12,13 +12,18 @@ test("bootstrap the administrator", async ({ page }) => {
 
   await page.getByLabel("Username").fill("e2e_admin");
   await page.getByLabel("Password").fill("e2e_admin_password");
-  await page.getByRole("button", { name: "Create administrator account" }).click();
+  // The optional display name, filled so the authed-join assertion in
+  // room.test.ts has a deterministic account name to look for.
+  await page.getByLabel("Display name (optional)").fill("E2E Admin");
+  await page
+    .getByRole("button", { name: "Create administrator account" })
+    .click();
 
   await page.waitForURL("/");
 
   // First-user-is-admin, straight from the horse's mouth — the
   // navbar carries the identity now (the landing footer is gone).
-  await expect(page.getByText("e2e_admin")).toBeVisible();
+  await expect(page.getByText("E2E Admin")).toBeVisible();
 
   await page.context().storageState({ path: ".auth/admin.json" });
 });

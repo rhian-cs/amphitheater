@@ -44,18 +44,24 @@ test("an account creates, a guest joins, they see each other", async ({
   await guestPage.goto(roomUrl);
 
   // Presence reads off the roster buttons' live counts…
-  await expect(page.getByRole("button", { name: "In the room" })).toContainText("2");
-  await expect(guestPage.getByRole("button", { name: "In the room" })).toContainText("2");
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "2",
+  );
+  await expect(
+    guestPage.getByRole("button", { name: "In the room" }),
+  ).toContainText("2");
 
-  // …and the panels confirm who, once opened.
+  // …and the panels confirm who, once opened. An account joins
+  // under its authed name — never the guest identity it may also
+  // have lying around in localStorage.
   const rosterA = await openRoster(page);
   const rosterB = await openRoster(guestPage);
 
   await expect(
     rosterA.getByRole("listitem").filter({ hasText: "(you)" }),
-  ).toHaveCount(1);
+  ).toContainText("E2E Admin");
   await expect(
-    rosterB.getByRole("listitem").filter({ hasText: "(you)" }),
+    rosterB.getByRole("listitem").filter({ hasText: "E2E Admin" }),
   ).toHaveCount(1);
 
   // Rename is a visitor move now (the navbar pencil; accounts carry
@@ -67,15 +73,15 @@ test("an account creates, a guest joins, they see each other", async ({
   await expect(rosterA).toContainText("e2e-renamed");
   // The pencil click outside the panel closed it (light dismiss) —
   // reopen for the (you) side of the fanout.
-  await expect(await openRoster(guestPage)).toContainText(
-    "e2e-renamed (you)",
-  );
+  await expect(await openRoster(guestPage)).toContainText("e2e-renamed (you)");
 
   // A parting shrinks the roster — the count badge drops first
   // (the renamed peer's entry goes with it, by design).
   await guest.close();
 
-  await expect(page.getByRole("button", { name: "In the room" })).toContainText("1");
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "1",
+  );
 });
 
 test("a malformed room link gets the friendly bad-id page", async ({
@@ -105,9 +111,7 @@ test("a guest joins from the landing with a pasted invite link", async ({
   const guestPage = await guest.newPage();
 
   await guestPage.goto("/");
-  await guestPage
-    .getByLabel("Room link or id")
-    .fill(page.url()); // the invite, exactly as shared
+  await guestPage.getByLabel("Room link or id").fill(page.url()); // the invite, exactly as shared
   await guestPage.getByRole("button", { name: "Join" }).click();
   await guestPage.waitForURL(/\/r\/[0-9a-f]{16}$/);
 

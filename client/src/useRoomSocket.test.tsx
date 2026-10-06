@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
 import { act, renderHook, type RenderHookResult } from "@testing-library/react";
 import { PROTOCOL_VERSION } from "@amphi/shared/protocol";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetDisplayName } from "./displayName";
 import { FAKE_WEBSOCKET, FakeWebSocket } from "./testing/fakeWebSocket";
 import { useRoomSocket, type RoomSession } from "./useRoomSocket";
 
 const ROOM_ID = "0123456789abcdef";
+
+const sessionState = {
+  isPending: false,
+  user: null as { username: string; name: string; role: string } | null,
+};
+
+vi.mock("./auth", () => ({
+  useSessionUser: () => sessionState,
+}));
 
 beforeEach(() => {
   forgetDisplayName();
@@ -16,6 +25,8 @@ beforeEach(() => {
 afterEach(() => {
   FakeWebSocket.instances.length = 0;
   forgetDisplayName();
+  sessionState.isPending = false;
+  sessionState.user = null;
 });
 
 function renderRoomHook(): RenderHookResult<RoomSession, undefined> {
@@ -43,7 +54,7 @@ function join(socket: FakeWebSocket): void {
 }
 
 describe("useRoomSocket", () => {
-  it("joins under the stored identity and tracks the roster", () => {
+  it("joins under the stored guest identity when no session", () => {
     const { result } = renderRoomHook();
     const socket = lastSocket();
 
@@ -227,6 +238,52 @@ describe("useRoomSocket", () => {
       }),
     );
 
-    expect(rendered.result.current.connection).toEqual({ phase: "connecting" });
+    expect(rendered.result.current.connection).toEqual({
+      phase: "connecting",
+    });
+  });
+
+  it("an account joins under its authed name, not the guest identity", () => {
+    sessionState.user = { username: "admin", name: "Admin", role: "admin" };
+
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => join(socket));
+
+    expect(socket.sent[0]).toBe(
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "Admin",
+      }),
+    );
+    expect(result.current.connection).toMatchObject({ yourName: "Admin" });
+  });
+
+  it("waits for the session to resolve before opening the socket", () => {
+    // Pending: connecting an account under the unknown-yet name would
+    // join it as the guest — the exact bug this gate exists for.
+    sessionState.isPending = true;
+    sessionState.user = { username: "admin", name: "Admin", role: "admin" };
+
+    const rendered = renderRoomHook();
+
+    expect(FakeWebSocket.instances.length).toBe(0);
+    expect(rendered.result.current.connection).toEqual({
+      phase: "connecting",
+    });
+
+    sessionState.isPending = false;
+    act(() => rendered.rerender());
+
+    const socket = lastSocket();
+
+    expect(socket.url).toContain(ROOM_ID);
+    expect(socket.sent).toEqual([]); // opened, not yet joined
+
+    act(() => join(socket));
+
+    expect(JSON.parse(socket.sent[0]!).displayName).toBe("Admin");
   });
 });

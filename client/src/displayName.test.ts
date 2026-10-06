@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { MAX_DISPLAY_NAME_LENGTH } from "@amphi/shared/names";
 import { fakeDesktopBridge } from "./testing/fakeDesktopBridge";
 import {
+  accountDisplayName,
   ensureDisplayName,
   forgetDisplayName,
   storeDisplayName,
@@ -122,5 +124,21 @@ describe("per-instance identity (desktop shell)", () => {
       JSON.parse(storage.dump.get("amphi.displayName.https://a.example")!)
         .value,
     ).toBe("bold-heron");
+  });
+});
+
+describe("accountDisplayName", () => {
+  it("prefers the account's display name when it fits the wire rules", () => {
+    expect(accountDisplayName("Admin", "admin")).toBe("Admin");
+  });
+
+  it("falls back to the username when the name can't cross the wire", () => {
+    const overlong = "a".repeat(MAX_DISPLAY_NAME_LENGTH + 1);
+
+    expect(accountDisplayName(overlong, "admin")).toBe("admin");
+  });
+
+  it("returns null when neither is usable — the guest identity stands", () => {
+    expect(accountDisplayName("", "")).toBeNull();
   });
 });

@@ -1869,3 +1869,44 @@ Cancel (spinner says in-flight, label says what clicking does;
 RoomLive → RoomStatus → RoomHeader → ShareControls. Gates: client
 229, server 89, desktop 47, browser e2e 8/8, desktop e2e 1/1,
 typecheck + lint PASS.
+
+## 2026-10-06 · Authed room join — accounts join under their account name
+
+Bug report: signed in as Admin, the room roster read
+`clever-ridge (you)`. `useRoomSocket` joined under
+`ensureDisplayName()` — the localStorage guest identity — no matter
+what the session said, so an account's first join frame carried a
+name the account doesn't own. The navbar already had it right
+(username for accounts, adjective-noun for visitors); the room page
+just never asked.
+
+Fix, client-side (`client/src/`):
+
+- `useRoomSocket.ts` now resolves `useSessionUser()` before
+  connecting: pending session → stay on "connecting" (the join name
+  is unknown until the lookup answers — connecting under the guest
+  name is the bug); resolved → join under the account name, or the
+  guest identity when there is no session. Effect deps
+  `[roomId, SocketCtor, joinName, isPending]`; a session flip
+  mid-room (sign-out) honestly reconnects under the other identity.
+- `displayName.ts` gained pure `accountDisplayName(name, username)`:
+  the account's display name when it fits the wire rules, else the
+  username, else null (guest identity stands). Not gold-plating —
+  setup's optional name input has no length cap and better-auth
+  defaults a missing one to the synthetic email, either of which can
+  outrun the 32-char `isValidDisplayName` limit and would get the
+  join frame rejected as `invalid-message` (a dead room).
+- Server untouched: it still validates name format only. A crafted
+  client can still wear any valid name (visitor or account) — true
+  before and after this slice; server-side name pinning for authed
+  peers is a possible follow-up, deliberately not taken here.
+
+Tests: `displayName.test` +3 (name wins / overlong falls back to
+username / both unusable → null); `useRoomSocket.test` gained the
+auth mock (same pattern as Navbar/Landing/Admin tests) +3 (visitor
+join unchanged, account joins as "Admin", no socket until the
+session resolves). e2e: setup now fills the admin's display name
+("E2E Admin") and the room flow asserts both rosters show it — the
+authed join is covered end-to-end. Gates: client 234, server 89,
+desktop 47, browser e2e 8/8, typecheck + lint PASS (the
+set-state-in-effect warning in useRoomSocket pre-dates this slice).

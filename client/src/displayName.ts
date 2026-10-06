@@ -56,6 +56,25 @@ export function forgetDisplayName(storage?: Storage): void {
   nameStore(storage).remove();
 }
 
+/* ---- the account name ---------------------------------------------- */
+
+/** The name an account joins a room under: the display name when it
+ * fits the wire rules, else the username, else null (the caller keeps
+ * the guest identity). Setup's optional name field carries no length
+ * cap and better-auth defaults a missing one to the synthetic email —
+ * either can outrun the 32-char wire limit, and an invalid name must
+ * never get the join frame rejected. */
+export function accountDisplayName(
+  name: string,
+  username: string,
+): string | null {
+  if (isValidDisplayName(name)) return name;
+
+  if (isValidDisplayName(username)) return username;
+
+  return null;
+}
+
 /** Persist the identity for this instance (Settings page). */
 export function storeDisplayName(name: string, storage?: Storage): void {
   nameStore(storage).write(name);
