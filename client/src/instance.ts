@@ -68,6 +68,26 @@ export function clearInstance(): void {
   createStore(instanceDeclaration).remove();
 }
 
+/**
+ * Probe, and only on a healthy Amphitheater commit: remember + select
+ * + reload. THE connect path — the picker's rows, its add form, and
+ * the landing's foreign-link action all funnel here, because every
+ * module-level decision reads the instance at load time (the 5b
+ * switch story: committing means reloading). Callers own the waiting
+ * UI; on "ok" this never returns to them — the page is gone.
+ */
+export async function connectInstance(origin: string): Promise<HealthVerdict> {
+  const verdict = await probeInstance(origin);
+
+  if (verdict === "ok") {
+    rememberInstance(origin);
+    setInstance(origin);
+    window.location.reload();
+  }
+
+  return verdict;
+}
+
 /* ---- bearer tokens (3f), one per instance ------------------------ */
 
 // One key per instance: switching instances never crosses token

@@ -1522,3 +1522,51 @@ pencil); "Signed in as X." anchors in setup.ts + admin.test.ts became
 the navbar chip; guest context cleaned. Gates: server 89, client 200,
 desktop 46, browser e2e 7/7, typecheck + lint PASS. Not committed —
 awaiting review.
+
+## 2026-10-05 · D2: landing copy + join form — one paste box for everyone
+
+Third design-overhaul slice. The homepage becomes the plan's centered
+hero: h1 "Welcome to Amphitheater" / h2 "Share your screen to your
+friends!" (landing.title/tagline values; the tagline is now a real h2),
+both-axis centered via my-auto inside the shell's content column. The
+new join row — input + primary Join button, disabled while blank —
+sits under the copy for EVERYONE (visitors included): paste a bare
+16-hex room id or a full http(s) link and Join navigates to /r/:id.
+The brain is a new pure module, `client/src/joinInput.ts`
+(parseJoinInput(input, ownOrigin) → room | foreign | invalid; origin
+injected so tests need no DOM). Same-origin /r/:id links navigate
+(query/hash/trailing-slash tolerated); same-origin links to anything
+else are invalid; foreign-origin links stop with the round-1 notice
+"That's another instance — rooms live on the server that created
+them." — and on the desktop shell only, the notice grows an
+**Add instance** action that feeds the link's origin through
+connectInstance() (probe → remember + select + reload), reporting the
+origin inline if the probe fails. Browsers show no such action: a
+browser IS its instance.
+
+To keep "exactly one way to connect an instance" true at the code
+level too, the probe→commit sequence moved into instance.ts as
+`connectInstance(origin)` — InstanceChooser's row-click and add-form
+paths now funnel through it (their duplicated commit bodies deleted),
+and the landing's new action reuses it unchanged.
+
+Session split, per the closed-registration story: accounts keep the
+Create room button below the join row (unchanged flow — busy lockout,
+full/unreachable errors, desktop Change-instance escape); visitors
+get the quiet "Log in to create a room →" line replacing the old
+two-sentence authRequired copy + Sign in link. en.json: 8 new
+landing.* keys; authRequired/signIn/signOut/signedInAs deleted
+(orphaned since D1's navbar).
+
+Tests: joinInput.test.ts — 9 parser cases (ids, trimming, same-origin
+links incl. :443 normalization, foreign incl. non-room paths, garbage/
+partial/uppercase, non-http schemes, scheme-less hosts). Landing.test —
+visitor copy updated; +7: two navigation cases, foreign notice with no
+browser add-action, garbage error line, blank-disabled, and on the
+desktop-bridge path the Add-instance commit (healthy probe →
+remembered + selected + reload asserted) and its failure (origin
+reported, nothing committed). e2e: +1 — "a guest joins from the
+landing with a pasted invite link" (guest pastes the account's full
+room URL into the row; both rosters reach (2)). Gates: server 89,
+client 216, desktop 46, browser e2e 8/8, typecheck + lint PASS. Not
+committed — awaiting review.

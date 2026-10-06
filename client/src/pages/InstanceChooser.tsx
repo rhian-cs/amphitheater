@@ -2,13 +2,11 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   clearInstance,
+  connectInstance,
   currentInstanceOrigin,
   forgetInstance,
   listInstances,
   normalizeInstanceUrl,
-  probeInstance,
-  rememberInstance,
-  setInstance,
   type HealthVerdict,
 } from "../instance";
 
@@ -187,24 +185,17 @@ export function InstanceChooser() {
   const [busy, setBusy] = useState(false);
   const [addError, setAddError] = useState<AddError | null>(null);
 
-  function commit(origin: string): void {
-    rememberInstance(origin);
-    setInstance(origin);
-    window.location.reload();
-  }
-
   async function connectSaved(origin: string): Promise<void> {
     setBadRow(null);
     setChecking(origin);
 
-    const verdict = await probeInstance(origin);
+    const verdict = await connectInstance(origin);
 
     setChecking(null);
 
     // Stay on the list with the row marked on failure — the server
     // may simply be rebooting; nothing is lost by not committing.
-    if (verdict === "ok") commit(origin);
-    else setBadRow(origin);
+    if (verdict !== "ok") setBadRow(origin);
   }
 
   async function onAdd(event: FormEvent) {
@@ -220,12 +211,11 @@ export function InstanceChooser() {
     setBusy(true);
     setAddError(null);
 
-    const verdict = await probeInstance(origin);
+    const verdict = await connectInstance(origin);
 
     setBusy(false);
 
-    if (verdict === "ok") commit(origin);
-    else setAddError(VERDICT_TO_ADD_ERROR[verdict]);
+    if (verdict !== "ok") setAddError(VERDICT_TO_ADD_ERROR[verdict]);
   }
 
   function onRemove(origin: string): void {

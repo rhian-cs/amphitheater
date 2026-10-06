@@ -63,6 +63,39 @@ test("a malformed room link gets the friendly bad-id page", async ({
 });
 
 /**
+ * The D2 join row, end to end: the guest never opens the deep link —
+ * they paste the invite URL into the landing box and Join navigates
+ * them into the same room.
+ */
+test("a guest joins from the landing with a pasted invite link", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  const guest = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
+  const guestPage = await guest.newPage();
+
+  await guestPage.goto("/");
+  await guestPage
+    .getByLabel("Room link or id")
+    .fill(page.url()); // the invite, exactly as shared
+  await guestPage.getByRole("button", { name: "Join" }).click();
+  await guestPage.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  await expect(
+    guestPage.getByRole("region", { name: "In the room" }),
+  ).toContainText("(2)");
+  await expect(
+    page.getByRole("region", { name: "In the room" }),
+  ).toContainText("(2)");
+});
+
+/**
  * The cancelled-picker path, in a real browser: NotAllowedError from
  * getDisplayMedia (Cancel/Escape in the picker; injected here because
  * headless Chromium has no picker of its own) is quiet — no error

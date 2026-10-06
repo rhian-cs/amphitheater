@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
 import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
 import { Landing } from "./Landing";
@@ -67,19 +67,16 @@ function renderLanding() {
 }
 
 describe("Landing session flip (3d)", () => {
-  it("anonymous visitors are join-only: sign-in copy, no create button", () => {
+  it("anonymous visitors are join-only: log-in hint, no create button", () => {
     sessionState.isPending = false;
     sessionState.user = null;
 
     renderLanding();
 
     expect(
-      screen.getByText(
-        "Creating a room needs an account — ask this server's administrator for one.",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Sign in" }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: "Log in to create a room →" })
+        .getAttribute("href"),
     ).toBe("/login");
     expect(screen.queryByRole("button", { name: "Create a room" })).toBeNull();
   });
@@ -153,5 +150,159 @@ describe("Landing offline state (5b desktop)", () => {
 
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByText("Change instance")).toBeNull();
+  });
+});
+
+describe("Landing join row (D2)", () => {
+  beforeEach(() => {
+    sessionState.isPending = false;
+    sessionState.user = null;
+  });
+
+  it("joins straight from a bare room id", () => {
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "0123456789abcdef" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+
+    expect(screen.getByText("room sentinel")).toBeTruthy();
+  });
+
+  it("joins from a same-origin room link", () => {
+    // jsdom serves this suite from localhost:3000.
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "http://localhost:3000/r/0123456789abcdef" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+
+    expect(screen.getByText("room sentinel")).toBeTruthy();
+  });
+
+  it("stops a foreign link with the notice — browsers get no add-instance action", () => {
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "https://elsewhere.example/r/0123456789abcdef" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+
+    expect(
+      screen.getByText(
+        "That's another instance — rooms live on the server that created them.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("status").textContent,
+    ).not.toContain("Add instance");
+    expect(screen.queryByText("room sentinel")).toBeNull();
+  });
+
+  it("rejects garbage with the error line and stays put", () => {
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "hello world" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+
+    expect(
+      screen.getByText("That doesn't look like a room link or id."),
+    ).toBeTruthy();
+    expect(screen.queryByText("room sentinel")).toBeNull();
+  });
+
+  it("keeps Join disabled until the input has something", () => {
+    renderLanding();
+
+    expect(
+      (screen.getByRole("button", { name: "Join" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "  " },
+    });
+
+    expect(
+      (screen.getByRole("button", { name: "Join" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+});
+
+describe("Landing join row on the desktop shell (D2)", () => {
+  beforeEach(() => {
+    sessionState.isPending = false;
+    sessionState.user = null;
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+  });
+
+  afterEach(() => {
+    delete (window as { amphiDesktop?: Bridge }).amphiDesktop;
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("Add instance on the foreign notice commits the probe → connect path", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({ ok: true, name: "amphitheater", version: "1.0.0" }),
+          { status: 200 },
+        ),
+      ),
+    );
+    const restore = stubReload();
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "https://elsewhere.example/r/0123456789abcdef" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add instance" }));
+
+    // Connected: the choice AND the memory both carry the origin, and
+    // the commit reloaded into it.
+    await waitFor(() => {
+      expect(
+        (window.location as unknown as { reload: ReturnType<typeof vi.fn> })
+          .reload,
+      ).toHaveBeenCalled();
+    });
+    expect(localStorage.getItem("amphi.instance")).toContain(
+      "https://elsewhere.example",
+    );
+    expect(localStorage.getItem("amphi.instances")).toContain(
+      "https://elsewhere.example",
+    );
+    restore();
+  });
+
+  it("a failed probe reports the origin and does not commit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("refused");
+      }),
+    );
+    const restore = stubReload();
+    renderLanding();
+
+    fireEvent.change(screen.getByLabelText("Room link or id"), {
+      target: { value: "https://gone.example/r/0123456789abcdef" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Join" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add instance" }));
+
+    const alert = await screen.findByRole("alert");
+
+    expect(alert.textContent).toContain("https://gone.example");
+    expect(localStorage.getItem("amphi.instance")).toBeNull();
+    restore();
   });
 });
