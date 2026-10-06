@@ -75,7 +75,7 @@ function LoadingRoom() {
   const { t } = useTranslation();
 
   return (
-    <main className="text-center">
+    <main className="my-auto w-full text-center">
       <p className="animate-pulse text-neutral-400">{t("room.checking")}</p>
     </main>
   );
@@ -85,7 +85,7 @@ function MissingRoom() {
   const { t } = useTranslation();
 
   return (
-    <main className="w-full max-w-md text-center">
+    <main className="my-auto w-full max-w-md text-center">
       <h1 className="text-xl font-semibold">{t("room.gone.title")}</h1>
       <p className="mt-2 text-neutral-400">{t("room.gone.body")}</p>
       <Link to="/" className={PILL}>
@@ -99,7 +99,7 @@ function FailedRoom({ onRetry }: { onRetry: () => void }) {
   const { t } = useTranslation();
 
   return (
-    <main className="w-full max-w-md text-center">
+    <main className="my-auto w-full max-w-md text-center">
       <p role="alert" className="text-red-400">
         {t("room.errorUnreachable")}
       </p>
@@ -124,7 +124,7 @@ function BadLinkPanel() {
   const { t } = useTranslation();
 
   return (
-    <main className="w-full max-w-md text-center">
+    <main className="my-auto w-full max-w-md text-center">
       <h1 className="text-xl font-semibold">{t("room.badLink.title")}</h1>
       <p className="mt-2 text-neutral-400">{t("room.badLink.body")}</p>
       <Link to="/" className={PILL}>

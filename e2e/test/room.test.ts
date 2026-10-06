@@ -1,4 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/**
+ * The roster lives behind its header button since D4 — open the
+ * panel and hand back the dialog locator.
+ */
+async function openRoster(page: Page) {
+  // Ensure-open, never toggle: a stray open panel must not turn the
+  // "open" click into a close (Playwright would poll the detached
+  // node's frozen text — a maddening stale-read).
+  const button = page.getByRole("button", { name: "In the room" });
+
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+
+  return page.getByRole("dialog", { name: "In the room" });
+}
 
 /**
  * The sharing loop across the served build: an account mints the room
@@ -27,11 +43,14 @@ test("an account creates, a guest joins, they see each other", async ({
 
   await guestPage.goto(roomUrl);
 
-  const rosterA = page.getByRole("region", { name: "In the room" });
-  const rosterB = guestPage.getByRole("region", { name: "In the room" });
+  // Presence reads off the roster buttons' live counts…
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText("2");
+  await expect(guestPage.getByRole("button", { name: "In the room" })).toContainText("2");
 
-  await expect(rosterA).toContainText("(2)");
-  await expect(rosterB).toContainText("(2)");
+  // …and the panels confirm who, once opened.
+  const rosterA = await openRoster(page);
+  const rosterB = await openRoster(guestPage);
+
   await expect(
     rosterA.getByRole("listitem").filter({ hasText: "(you)" }),
   ).toHaveCount(1);
@@ -46,12 +65,17 @@ test("an account creates, a guest joins, they see each other", async ({
   await guestPage.getByLabel("Display name").press("Enter");
 
   await expect(rosterA).toContainText("e2e-renamed");
-  await expect(rosterB).toContainText("e2e-renamed (you)");
+  // The pencil click outside the panel closed it (light dismiss) —
+  // reopen for the (you) side of the fanout.
+  await expect(await openRoster(guestPage)).toContainText(
+    "e2e-renamed (you)",
+  );
 
-  // A parting shrinks the roster.
+  // A parting shrinks the roster — the count badge drops first
+  // (the renamed peer's entry goes with it, by design).
   await guest.close();
 
-  await expect(rosterA).toContainText("(1)");
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText("1");
 });
 
 test("a malformed room link gets the friendly bad-id page", async ({
@@ -88,11 +112,11 @@ test("a guest joins from the landing with a pasted invite link", async ({
   await guestPage.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
   await expect(
-    guestPage.getByRole("region", { name: "In the room" }),
-  ).toContainText("(2)");
-  await expect(
-    page.getByRole("region", { name: "In the room" }),
-  ).toContainText("(2)");
+    guestPage.getByRole("button", { name: "In the room" }),
+  ).toContainText("2");
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "2",
+  );
 });
 
 /**
@@ -128,8 +152,8 @@ test("a cancelled screen capture is swallowed and the room lives on", async ({
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   // The room survived.
-  await expect(page.getByRole("region", { name: "In the room" })).toContainText(
-    "(1)",
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "1",
   );
 });
 
@@ -152,8 +176,8 @@ test("a capture that cannot start shows honest copy, not a dead room", async ({
   );
 
   // The room survived: roster still shows, and a retry is offered.
-  await expect(page.getByRole("region", { name: "In the room" })).toContainText(
-    "(1)",
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "1",
   );
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
@@ -208,11 +232,16 @@ test("a shared screen arrives as a live tile on another page", async ({
 
   // The quality picker rides the share flow too (the injected
   // capture ignores the constraints). A non-default pick proves the
-  // select is live end to end.
+  // select is live end to end. D4: it lives behind the header
+  // popover now.
+  await page.getByRole("button", { name: "Quality" }).click();
   await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
 
   await page.getByRole("button", { name: "Share your screen" }).click();
-  await expect(page.getByText("You are sharing")).toBeVisible();
+  // The button flipping to Stop sharing IS the sharing state now.
+  await expect(
+    page.getByRole("button", { name: "Stop sharing" }),
+  ).toBeVisible();
 
   // A fresh context joins AFTER the share started — the late-join
   // snapshot is the path under test.

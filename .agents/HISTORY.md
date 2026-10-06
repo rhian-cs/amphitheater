@@ -1625,3 +1625,74 @@ real-shell pass now covers picker→Add→landing hint→Settings row
 (current marker, Remove aria-label unchanged). Gates: server 89,
 client 219, desktop 46, browser e2e 8/8, desktop e2e 1/1, workspace
 typecheck + lint PASS. Not committed — awaiting review.
+
+## 2026-10-05 · D4: room header + declutter — one row of chrome, popovers for the rest
+
+Fifth design-overhaul slice. The joined room reorganizes around ONE
+header row (new `pages/room/RoomHeader.tsx`): left = `Room ID
+<id>` in mono + an icon-only copy button that writes the FULL room
+URL — `${currentInstanceOrigin() || location.origin}/r/<id>`, the
+exact string the D2 join parser round-trips — and flips Copy → Check
+for 1.5 s. Right = the decluttered control cluster:
+
+- ROSTER (`Roster.tsx` reworked): users icon + live count on a quiet
+  button; the panel (popover) keeps you-first ordering and `(you)`.
+  Zero footprint closed — the old always-visible chips row is gone.
+- QUALITY: sliders icon + tiny badge of the current pick
+  (`1080p30` → `1080·30`); the panel embeds the existing
+  ProfileSelect unchanged (labels incl. the best-quality annotation).
+- APP AUDIO (desktop only): headphones icon → panel embeds the
+  existing ShareAudioPicker (radios + checklist + Refresh).
+- Both pickers render in idle AND failed (lower quality before a
+  retry stays possible) and fold away while starting/sharing.
+- SHARE (ShareControls reworked): ONE button whose state is the whole
+  story — `Share your screen` (primary, monitor-up icon) →
+  `Starting…` (disabled) → `Stop sharing` (red, square icon); failed
+  flips back to a primary `Try again`, with the failure's prose as a
+  slim alert under the header (ERROR_COPY_KEYS moved to an export the
+  header area consumes). The `You are sharing` pulse line and the
+  always-on pickers die here.
+
+The popovers are a new ~40-line `pages/room/Popover.tsx` (React owns
+open state — testable; outside pointer-down + Escape close;
+aria-expanded/haspopup wired): three small non-modal panels don't
+justify a dependency, and if a modal need appears the answer becomes
+Radix, not growth of this file.
+
+Layout: RoomLive's main fills the content column (flex-1, min-h-0)
+and the joined room is a column of header → content area; the
+"Nobody is sharing yet" pitch and every non-live phase (checking/
+gone/bad-link/error, via my-auto) center BOTH axes; the self-preview
+renders constrained (max-w-md) in the content area while sharing —
+D5 gives it the stage-corner tile. RoomLive's old bare id line dies
+(header owns it). i18n: +3 keys (idLabel/copyLink/copied); −3 dead
+(youAre, and displayName/rename orphaned since D1's navbar pencil).
+
+Tests: Popover.test (4: closed start, toggle+aria-expanded, Escape,
+outside-pointer). RoomStatus.test reworked around the header (id +
+copy→clipboard with the full URL asserted; roster count badge +
+opened panel; Stop-sharing/preview while sharing WITH the pickers
+folded; failed prose under the header + retry; quality/app-audio
+popovers incl. browser-hidden audio). ShareControls.test slimmed to
+the single button's four phases. E2E: roster anchors became the
+count badge + an `openRoster` helper (ensure-open, never toggle —
+Playwright polling a toggle-closed dialog's detached node reads
+frozen text, which cost a debugging session); the live-tile test
+opens the quality popover before selectOption; "You are sharing"
+anchors became the Stop button. The wild confirming the design: the
+light-dismiss popover closed on the navbar pencil click exactly as
+it should. Gates: server 89, client 221, desktop 46, browser e2e
+8/8, typecheck + lint PASS. Not committed — awaiting review.
+
+### D4 review round 1 (same change, pre-commit)
+
+Three review notes folded in: (1) one size for the whole header
+cluster — popover toggles and the Share/Stop button now share h-9 +
+text-sm + size-4 icons (the primary button had been default-font
+sized, visibly taller than its neighbors); (2) the Quality popover's
+select no longer overflows the panel to the right — ProfileSelect is
+now block layout (small heading + full-width min-w-0 select, which
+also gives it the focus ring the bare select lacked); (3) Popover's
+dismiss effect extracted to `usePopoverDismiss(open, onClose)` in the
+same file, owning the root ref — one hook per concern, house style.
+Gates: client 221, typecheck 4/4, lint, browser e2e 8/8.

@@ -1,22 +1,27 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
+import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../useRoomSocket";
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
+const ROOM_ID = "0123456789abcdef";
+
 function renderStatus(
   connection: RoomConnection,
   share: ScreenShareState = { phase: "idle" },
   watched: readonly WatchedShare[] = [],
+  audio?: ShareAudioPickerProps,
 ): HTMLElement {
   const { container } = render(
     <RoomStatus
+      roomId={ROOM_ID}
       connection={connection}
       share={share}
       shareProfileId="1080p30"
@@ -24,6 +29,7 @@ function renderStatus(
       watched={watched}
       onStartShare={vi.fn()}
       onStopShare={vi.fn()}
+      audio={audio}
     />,
   );
 
@@ -40,6 +46,11 @@ const JOINED: Extract<RoomConnection, { phase: "joined" }> = {
   ],
 };
 
+function openRoster(): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: "In the room" }));
+  return screen.getByRole("dialog", { name: "In the room" });
+}
+
 describe("RoomStatus", () => {
   it("shows a pulse while connecting", () => {
     expect(renderStatus({ phase: "connecting" }).textContent).toContain(
@@ -47,20 +58,47 @@ describe("RoomStatus", () => {
     );
   });
 
-  it("renders the roster: you first, then peers by name", () => {
-    const text = renderStatus(JOINED).textContent ?? "";
+  it("heads the room with the id and a copy-the-link button", () => {
+    renderStatus(JOINED);
 
-    expect(text).toContain("amber-otter (you)");
-    expect(text).toContain("bold-lynx");
-    expect(text).toContain("swift-heron");
-    expect(text).toContain("In the room (3)");
+    expect(screen.getByText(ROOM_ID)).toBeTruthy();
+    expect(screen.getByText("Room ID")).toBeTruthy();
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy room link" }));
+
+    expect(writeText).toHaveBeenCalledWith(
+      `http://localhost:3000/r/${ROOM_ID}`,
+    );
   });
 
-  it("shows the share affordance and waiting copy while joined", () => {
-    const text = renderStatus(JOINED).textContent ?? "";
+  it("carries the roster behind its button: you first, then peers", () => {
+    renderStatus(JOINED);
 
-    expect(text).toContain("Share your screen");
-    expect(text).toContain("Nobody is sharing yet");
+    // Closed, the button still carries the live count.
+    expect(
+      screen.getByRole("button", { name: "In the room" }).textContent,
+    ).toContain("3");
+
+    const panel = openRoster();
+
+    expect(panel.textContent).toContain("amber-otter (you)");
+    expect(panel.textContent).toContain("bold-lynx");
+    expect(panel.textContent).toContain("swift-heron");
+  });
+
+  it("shows the share button and waiting copy while joined", () => {
+    renderStatus(JOINED);
+
+    expect(
+      screen.getByRole("button", { name: "Share your screen" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
   });
 
   it("shows watched tiles instead of waiting copy while others share", () => {
@@ -72,22 +110,44 @@ describe("RoomStatus", () => {
       screen.getByRole("list", { name: "Live screen shares" }).tagName,
     ).toBe("DIV");
     expect(container.querySelectorAll("video")).toHaveLength(1);
-    // The sharer's name is on the roster AND the tile — both, not one.
+    // The sharer's name is on the roster (opened) AND the tile — both.
+    openRoster();
     expect(screen.getAllByText("bold-lynx")).toHaveLength(2);
     // The waiting pitch yields to the real thing.
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
-  it("hides the waiting copy while this peer is sharing", () => {
+  it("swaps to Stop sharing with a preview while this peer shares — and folds the pickers", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
-    const text =
-      renderStatus(JOINED, {
-        phase: "sharing",
-        stream,
-      }).textContent ?? "";
 
-    expect(text).toContain("You are sharing");
-    expect(text).not.toContain("Nobody is sharing yet");
+    renderStatus(JOINED, { phase: "sharing", stream }, [], {
+      apps: [
+        { pid: 1, name: "firefox", sourceIds: ["1"] },
+      ],
+      mode: "none",
+      picked: [],
+      onModeChange: vi.fn(),
+      onToggleApp: vi.fn(),
+      onRefresh: vi.fn(),
+    });
+
+    expect(screen.getByRole("button", { name: "Stop sharing" })).toBeTruthy();
+    expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
+    expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
+
+    // Set-once concerns fold away mid-share.
+    expect(
+      screen.queryByRole("button", { name: "Quality" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
+  });
+
+  it("keeps the quality popover in idle and failed, reporting changes", () => {
+    renderStatus(JOINED);
+
+    fireEvent.click(screen.getByRole("button", { name: "Quality" }));
+
+    expect(screen.getByRole("dialog", { name: "Quality" })).toBeTruthy();
   });
 
   it("announces each ended reason with its own copy", () => {
@@ -109,5 +169,40 @@ describe("RoomStatus", () => {
     renderStatus({ phase: "ended", reason: "room-full" });
 
     expect(screen.getByRole("alert")).toBeTruthy();
+  });
+
+  it("puts the failed share's prose under the header, retry attached", () => {
+    renderStatus(JOINED, { phase: "failed", code: "capture-failed" });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Screen capture didn't start",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // Lowering quality before the retry stays possible.
+    expect(screen.getByRole("button", { name: "Quality" })).toBeTruthy();
+  });
+
+  it("carries the app-audio popover when the shell reports apps", () => {
+    renderStatus(JOINED, { phase: "idle" }, [], {
+      apps: [
+        { pid: 1, name: "firefox", sourceIds: ["1"] },
+      ],
+      mode: "pick",
+      picked: [],
+      onModeChange: vi.fn(),
+      onToggleApp: vi.fn(),
+      onRefresh: vi.fn(),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "App audio" }));
+
+    expect(screen.getByRole("dialog", { name: "App audio" })).toBeTruthy();
+    expect(screen.getByLabelText("firefox")).toBeTruthy();
+  });
+
+  it("hides the app-audio popover for browsers", () => {
+    renderStatus(JOINED);
+
+    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
   });
 });

@@ -1,20 +1,17 @@
 import { useTranslation } from "react-i18next";
+import { MonitorUp, Square } from "lucide-react";
 import type { ShareErrorCode } from "../../media/shareClient";
-import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
-import { ProfileSelect } from "./ProfileSelect";
-import { SelfPreview } from "./SelfPreview";
-import { ShareAudioPicker } from "./ShareAudioPicker";
-import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 
 /** Share failure codes → copy keys: codes at the logic layer, prose at render.
  *
- * `capture-cancelled` is absent BY TYPE — the hook lands it in idle
+ * The four media codes are absent BY TYPE — the hook lands it in idle
  * before it could ever render. Fatal room error codes reuse the
  * ended copy — if one of those fails a share, the session is ending
- * too and the same prose is the truth.
+ * too and the same prose is the truth. (D4: the FAILED LINE renders
+ * beside the header in RoomStatus; this map is the shared truth.)
  */
-const ERROR_COPY_KEYS = {
+export const ERROR_COPY_KEYS = {
   "capture-failed": "room.live.share.errors.capture-failed",
   "unknown-transport": "room.live.share.errors.unknown-transport",
   "unknown-producer": "room.live.share.errors.unknown-producer",
@@ -31,93 +28,67 @@ const ERROR_COPY_KEYS = {
   string
 >;
 
-/** Presentational: the share affordance in each of its phases. */
+/**
+ * Presentational: THE share affordance (D4) — one button whose state
+ * is the whole story: Share screen → Starting… → Stop sharing, plus
+ * Try again on failure. Quality and app-audio pickers moved to the
+ * header's popovers; the self-preview renders beside the tiles.
+ */
 export function ShareControls({
   share,
-  profileId,
-  onProfileChange,
   onStart,
   onStop,
-  audio,
 }: {
   share: ScreenShareState;
-  /** Selected share profile — the picker hides once sharing. */
-  profileId: ShareProfileId;
-  onProfileChange: (id: ShareProfileId) => void;
   onStart: () => void;
   onStop: () => void;
-  /** The desktop shell's per-app audio choice; apps null hides it. */
-  audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
-  const audioPicker =
-    audio && audio.apps !== null ? <ShareAudioPicker {...audio} /> : null;
 
   switch (share.phase) {
     case "idle":
       return (
-        <div className="flex flex-col items-center gap-3">
-          {audioPicker}
-          <div className="flex items-center justify-center gap-3">
-            <ProfileSelect profileId={profileId} onChange={onProfileChange} />
-            <button
-              type="button"
-              onClick={onStart}
-              className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong"
-            >
-              {t("room.live.share.action")}
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={onStart}
+          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 transition hover:bg-primary-strong"
+        >
+          <MonitorUp className="size-4" aria-hidden />
+          {t("room.live.share.action")}
+        </button>
       );
     case "starting":
       return (
         <button
           type="button"
           disabled
-          className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 opacity-60"
+          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 opacity-60"
         >
+          <MonitorUp className="size-4" aria-hidden />
           {t("room.live.share.starting")}
         </button>
       );
     case "sharing":
       return (
-        <div className="space-y-3">
-          <p className="flex items-center justify-center gap-2 text-sm text-neutral-300">
-            <span className="size-2.5 animate-pulse rounded-full bg-red-500" />
-            {t("room.live.share.youAre")}
-          </p>
-          <SelfPreview stream={share.stream} />
-          <button
-            type="button"
-            onClick={onStop}
-            className="rounded-lg bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-500"
-          >
-            {t("room.live.share.stop")}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onStop}
+          className="flex h-9 items-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-medium text-white transition hover:bg-red-500"
+        >
+          <Square className="size-4" aria-hidden />
+          {t("room.live.share.stop")}
+        </button>
       );
     case "failed":
       return (
-        <div className="space-y-3">
-          <p role="alert" className="text-red-400">
-            {t(ERROR_COPY_KEYS[share.code])}
-          </p>
-          {/* Retry keeps the pickers: lowering quality or changing
-              the audio choice before trying again is exactly the move
-              a failed share calls for. */}
-          {audioPicker}
-          <div className="flex items-center justify-center gap-3">
-            <ProfileSelect profileId={profileId} onChange={onProfileChange} />
-            <button
-              type="button"
-              onClick={onStart}
-              className="rounded-lg bg-primary px-4 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong"
-            >
-              {t("room.live.share.retry")}
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={onStart}
+          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 transition hover:bg-primary-strong"
+        >
+          <MonitorUp className="size-4" aria-hidden />
+          {t("room.live.share.retry")}
+        </button>
       );
   }
 }

@@ -34,8 +34,10 @@ export function ProfileSelect({
   }
 
   return (
-    <label className="flex items-center gap-2 text-sm text-neutral-300">
-      {t("room.live.share.profileLabel")}
+    <label className="block w-full text-sm text-neutral-300">
+      <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+        {t("room.live.share.profileLabel")}
+      </span>
       <select
         value={profileId}
         onChange={(event) => {
@@ -45,7 +47,7 @@ export function ProfileSelect({
             onChange(next as ShareProfileId);
           }
         }}
-        className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-2 text-neutral-100"
+        className="mt-1.5 w-full min-w-0 rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-2 text-neutral-100 outline-none focus:border-primary"
       >
         {SHARE_PROFILE_IDS.map((id) => (
           <option key={id} value={id}>

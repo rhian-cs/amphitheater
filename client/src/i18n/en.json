@@ -172,8 +172,6 @@
       "connecting": "Connecting to the room…",
       "roster": "In the room",
       "you": "(you)",
-      "displayName": "Display name",
-      "rename": "Rename",
       "ended": {
         "connectionLost": "Connection lost — reload the page to rejoin.",
         "protocolMismatch": "This page and the server are out of sync — reload to pick up the new version.",
@@ -186,7 +184,6 @@
         "action": "Share your screen",
         "starting": "Starting the share…",
         "stop": "Stop sharing",
-        "youAre": "You are sharing",
         "previewLabel": "Preview of your screen share",
         "retry": "Try again",
         "audio": {
@@ -229,7 +226,10 @@
         "pip": "Picture in picture",
         "exitPip": "Exit picture in picture",
         "unknownSharer": "Someone"
-      }
+      },
+      "idLabel": "Room ID",
+      "copyLink": "Copy room link",
+      "copied": "Copied"
     },
     "waiting": {
       "title": "Nobody is sharing yet",

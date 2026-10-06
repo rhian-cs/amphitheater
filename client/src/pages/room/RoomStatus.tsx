@@ -4,8 +4,9 @@ import type { EndedReason, RoomConnection } from "../../useRoomSocket";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
-import { Roster } from "./Roster";
-import { ShareControls } from "./ShareControls";
+import { ERROR_COPY_KEYS } from "./ShareControls";
+import { RoomHeader } from "./RoomHeader";
+import { SelfPreview } from "./SelfPreview";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
@@ -25,6 +26,7 @@ const ENDED_COPY_KEYS = {
 
 /** Presentational: one component per connection phase (tested directly). */
 export function RoomStatus({
+  roomId,
   connection,
   share,
   shareProfileId,
@@ -34,6 +36,7 @@ export function RoomStatus({
   onStopShare,
   audio,
 }: {
+  roomId: string;
   connection: RoomConnection;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
@@ -57,6 +60,7 @@ export function RoomStatus({
     case "joined":
       return (
         <JoinedRoom
+          roomId={roomId}
           you={connection.yourName}
           peers={connection.peers}
           share={share}
@@ -78,6 +82,7 @@ export function RoomStatus({
 }
 
 function JoinedRoom({
+  roomId,
   you,
   peers,
   share,
@@ -88,6 +93,7 @@ function JoinedRoom({
   onStopShare,
   audio,
 }: {
+  roomId: string;
   you: string;
   peers: PeerView[];
   share: ScreenShareState;
@@ -107,9 +113,11 @@ function JoinedRoom({
     t("room.live.watch.unknownSharer");
 
   return (
-    <>
-      <Roster you={you} peers={peers} />
-      <ShareControls
+    <div className="flex flex-1 flex-col text-left">
+      <RoomHeader
+        roomId={roomId}
+        you={you}
+        peers={peers}
         share={share}
         profileId={shareProfileId}
         onProfileChange={onShareProfileChange}
@@ -117,17 +125,37 @@ function JoinedRoom({
         onStop={onStopShare}
         audio={audio}
       />
-      {watched.length > 0 ? (
-        <ShareTiles shares={watched} nameOf={nameOf} />
-      ) : share.phase === "sharing" ? null : (
-        <>
-          <h1 className="mt-6 flex items-center justify-center gap-3 text-xl font-semibold">
-            <span className="size-2.5 animate-pulse rounded-full bg-primary" />
-            {t("room.waiting.title")}
-          </h1>
-          <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
-        </>
+
+      {/* The failed share's prose rides under the header — the
+          button already says Try again. */}
+      {share.phase === "failed" && (
+        <p role="alert" className="mt-3 text-sm text-red-400">
+          {t(ERROR_COPY_KEYS[share.code])}
+        </p>
       )}
-    </>
+
+      {/* Content area: what the room is showing. The waiting pitch
+          centers both axes; a self-preview keeps a constrained width
+          until D5 gives it a stage corner. */}
+      <div className="mt-6 flex min-h-0 flex-1 flex-col gap-4">
+        {share.phase === "sharing" && (
+          <div className="mx-auto w-full max-w-md">
+            <SelfPreview stream={share.stream} />
+          </div>
+        )}
+
+        {watched.length > 0 ? (
+          <ShareTiles shares={watched} nameOf={nameOf} />
+        ) : share.phase !== "sharing" ? (
+          <div className="m-auto text-center">
+            <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">
+              <span className="size-2.5 animate-pulse rounded-full bg-primary" />
+              {t("room.waiting.title")}
+            </h1>
+            <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }

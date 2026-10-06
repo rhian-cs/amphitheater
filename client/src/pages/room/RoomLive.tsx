@@ -43,9 +43,9 @@ export function RoomLive({ room }: { room: RoomView }) {
   }, [session.connection.phase, stop]);
 
   return (
-    <main className="w-full max-w-3xl text-center">
-      <p className="font-mono text-sm text-neutral-500">{room.id}</p>
+    <main className="flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       <RoomStatus
+        roomId={room.id}
         connection={session.connection}
         share={share}
         watched={watched}
