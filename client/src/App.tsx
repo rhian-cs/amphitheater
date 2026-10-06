@@ -3,6 +3,7 @@ import { Link, Route, Routes } from "react-router";
 import { useTranslation } from "react-i18next";
 import { isDesktopClient } from "./desktop";
 import { currentInstanceOrigin, probeInstance } from "./instance";
+import { Navbar } from "./components/Navbar";
 import { InstancePicker } from "./pages/InstancePicker";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Landing } from "./pages/Landing";
@@ -52,8 +53,12 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col items-center px-6 pt-24">
-      <Routes>
+    <div className="flex min-h-dvh flex-col">
+      <Navbar />
+      {/* pt-10 keeps pages where they were: the navbar is h-14
+          (56px), so content starts 96px down — the old pt-24 spot. */}
+      <div className="flex flex-1 flex-col items-center px-6 pt-10">
+        <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/settings" element={<SettingsPage />} />
@@ -74,7 +79,8 @@ export default function App() {
             </main>
           }
         />
-      </Routes>
+        </Routes>
+      </div>
     </div>
   );
 }

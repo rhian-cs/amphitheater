@@ -15,8 +15,14 @@ test("an account creates, a guest joins, they see each other", async ({
 
   const roomUrl = page.url();
 
-  // Fresh context = fresh localStorage = a second, anonymous person.
-  const guest = await browser.newContext();
+  // A second, anonymous person. Explicit empty storage state: the
+  // project's use.storageState (admin.json) ALSO applies to manual
+  // browser.newContext() calls — without this, the "guest" secretly
+  // arrives signed in as the admin, sharing its localStorage (found
+  // when D1 made the rename pencil visitor-only).
+  const guest = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
   const guestPage = await guest.newPage();
 
   await guestPage.goto(roomUrl);
@@ -33,12 +39,14 @@ test("an account creates, a guest joins, they see each other", async ({
     rosterB.getByRole("listitem").filter({ hasText: "(you)" }),
   ).toHaveCount(1);
 
-  // Rename fans out to both pages.
-  await page.getByLabel("Display name").fill("e2e-renamed");
-  await page.getByRole("button", { name: "Rename" }).click();
+  // Rename is a visitor move now (the navbar pencil; accounts carry
+  // their username) — and it fans out to both pages.
+  await guestPage.getByRole("button", { name: "Rename yourself" }).click();
+  await guestPage.getByLabel("Display name").fill("e2e-renamed");
+  await guestPage.getByLabel("Display name").press("Enter");
 
-  await expect(rosterA).toContainText("e2e-renamed (you)");
-  await expect(rosterB).toContainText("e2e-renamed");
+  await expect(rosterA).toContainText("e2e-renamed");
+  await expect(rosterB).toContainText("e2e-renamed (you)");
 
   // A parting shrinks the roster.
   await guest.close();

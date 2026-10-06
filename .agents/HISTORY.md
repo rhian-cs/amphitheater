@@ -1479,3 +1479,46 @@ only — no layout changes:
 Gates: client 193/193 (no test asserted color classes — count
 unchanged), typecheck + lint PASS, browser e2e 7/7 (classes-only
 slice; suite re-run to prove nothing moved).
+
+## 2026-10-05 · D1: AppShell + navbar — identity moves to the chrome
+
+Second design-overhaul slice. The app grows a navbar on every page
+(`components/Navbar.tsx`): instance host with the port stripped as the
+home link on the left (browser = location.hostname; desktop = the
+chosen instance's host; full origin rides the title); on the right the
+Admin link (role-gated, Shield icon), the identity chip, Log in/Log
+out, and the settings gear (aria-labeled, icon-only). App.tsx wraps
+Routes in the shell (navbar + flex-1 content column, pt-10 keeps pages
+at their old 96px offset); the desktop first-run/offline picker gate
+stays deliberately navbar-less (it must work before auth state is
+loadable). First lucide icons ship (Pencil/LogIn/LogOut/Settings/
+Shield — the D0 dep starts earning its keep).
+
+Identity model: account users show their username, no pencil (the
+username IS the display name); visitors show `name (visitor)` with a
+pencil that renames in place — Enter commits, Escape cancels — writing
+the stored per-instance name AND dispatching a new window event
+(`DISPLAY_NAME_CHANGED_EVENT`, added to displayName.ts with an
+`announceDisplayNameChanged` helper). Live rooms bridge that event onto
+the ws rename via `pages/room/useRoomRenameSync.ts` (RoomLive wires
+it); the server's echo updates yourName exactly as the old form did.
+The room's RenameForm is deleted (retirement, not duplication), and
+the landing loses its `signedInAs · sign out · Admin` footer and
+bottom Settings link — the navbar carries all of it.
+
+LIVE-REVIEW-ADJACENT CATCH (e2e): making rename visitor-only exposed
+a latent Playwright flaw — the room test's "anonymous guest"
+(`browser.newContext()`) was secretly signed in as the admin, because
+the main project's `use.storageState` applies to MANUAL contexts too,
+cookies AND localStorage (both roster peers showed the same minted
+name, which is why nothing ever noticed). Fixed with an explicit empty
+storageState on the guest context; probe-verified before and after.
+
+Tests: client 200 (+9 net: 7 Navbar incl. brand link/session states/
+visitor rename round-trips incl. Escape, 2 useRoomRenameSync; −2
+RenameForm tests retired with the form), RoomStatus.test updated (no
+rename prop). e2e: rename actor is the GUEST now (accounts get no
+pencil); "Signed in as X." anchors in setup.ts + admin.test.ts became
+the navbar chip; guest context cleaned. Gates: server 89, client 200,
+desktop 46, browser e2e 7/7, typecheck + lint PASS. Not committed —
+awaiting review.

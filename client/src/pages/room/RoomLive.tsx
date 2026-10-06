@@ -7,11 +7,16 @@ import { useWatchedShares } from "../../media/useWatchedShares";
 import { useRoomSocket } from "../../useRoomSocket";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
+import { useRoomRenameSync } from "./useRoomRenameSync";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
   const { share, start, stop } = useScreenShare(session.media);
+
+  // The navbar pencil owns renaming; while this page is live, a
+  // rename must also reach the server or the roster goes stale.
+  useRoomRenameSync(session.rename);
 
   // The chosen profile sticks across visits (versioned storage
   // layer) — a sharer picks their quality once, not once per room.
@@ -42,7 +47,6 @@ export function RoomLive({ room }: { room: RoomView }) {
       <p className="font-mono text-sm text-neutral-500">{room.id}</p>
       <RoomStatus
         connection={session.connection}
-        rename={session.rename}
         share={share}
         watched={watched}
         onStartShare={() =>

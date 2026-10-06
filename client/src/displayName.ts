@@ -1,7 +1,6 @@
 import { generateDisplayName, isValidDisplayName } from "@amphi/shared/names";
 import { currentInstanceOrigin } from "./instance";
 import { createStore, type StorageDeclaration } from "./storage";
-
 /**
  * The guest identity: whatever is stored, or a freshly minted
  * adjective-noun name. Stored garbage (tampering, old formats) is
@@ -60,4 +59,17 @@ export function forgetDisplayName(storage?: Storage): void {
 /** Persist the identity for this instance (Settings page). */
 export function storeDisplayName(name: string, storage?: Storage): void {
   nameStore(storage).write(name);
+}
+
+/* ---- the rename announcement (D1) ---------------------------------- */
+
+/** The navbar pencil owns renaming now; a live room listens for this
+ * window event to keep the server-side name in step — without it the
+ * roster would go stale until the next join. */
+export const DISPLAY_NAME_CHANGED_EVENT = "amphi:display-name-changed";
+
+export function announceDisplayNameChanged(name: string): void {
+  window.dispatchEvent(
+    new CustomEvent(DISPLAY_NAME_CHANGED_EVENT, { detail: name }),
+  );
 }

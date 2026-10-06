@@ -16,8 +16,9 @@ test("bootstrap the administrator", async ({ page }) => {
 
   await page.waitForURL("/");
 
-  // First-user-is-admin, straight from the horse's mouth.
-  await expect(page.getByText("Signed in as e2e_admin.")).toBeVisible();
+  // First-user-is-admin, straight from the horse's mouth — the
+  // navbar carries the identity now (the landing footer is gone).
+  await expect(page.getByText("e2e_admin")).toBeVisible();
 
   await page.context().storageState({ path: ".auth/admin.json" });
 });

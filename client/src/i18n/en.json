@@ -5,6 +5,15 @@
       "back": "Back to the lobby"
     }
   },
+  "navbar": {
+    "admin": "Admin",
+    "visitor": "(visitor)",
+    "rename": "Rename yourself",
+    "displayName": "Display name",
+    "logIn": "Log in",
+    "logOut": "Log out",
+    "settings": "Settings"
+  },
   "landing": {
     "title": "Amphitheater",
     "tagline": "Share your screen with a link — anything with a browser can watch.",

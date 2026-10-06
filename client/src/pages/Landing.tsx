@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { createRoom, RoomCapacityError } from "../api";
-import { signOut, useSessionUser } from "../auth";
+import { useSessionUser } from "../auth";
 import { isDesktopClient } from "../desktop";
 import { ChangeInstanceButton } from "./ChangeInstanceButton";
 
@@ -40,35 +40,14 @@ export function Landing() {
       {isPending ? (
         <p className="mt-8 text-neutral-500">{t("landing.loading")}</p>
       ) : user ? (
-        <>
-          <button
-            type="button"
-            onClick={onNewRoom}
-            disabled={busy}
-            className="mt-8 rounded-full bg-primary px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
-          >
-            {busy ? t("landing.creating") : t("landing.create")}
-          </button>
-
-          <p className="mt-6 text-sm text-neutral-500">
-            {t("landing.signedInAs", { name: user.name })}{" "}
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              className="text-primary-strong underline"
-            >
-              {t("landing.signOut")}
-            </button>
-            {user.role === "admin" && (
-              <>
-                {" · "}
-                <Link to="/admin" className="text-primary-strong underline">
-                  {t("admin.link")}
-                </Link>
-              </>
-            )}
-          </p>
-        </>
+        <button
+          type="button"
+          onClick={onNewRoom}
+          disabled={busy}
+          className="mt-8 rounded-full bg-primary px-6 py-2.5 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
+        >
+          {busy ? t("landing.creating") : t("landing.create")}
+        </button>
       ) : (
         <p className="mt-8 text-sm text-neutral-400">
           {t("landing.authRequired")}{" "}
@@ -77,12 +56,6 @@ export function Landing() {
           </Link>
         </p>
       )}
-
-      <p className="mt-10 text-sm text-neutral-600">
-        <Link to="/settings" className="text-primary-strong underline">
-          {t("settings.link")}
-        </Link>
-      </p>
 
       {error && (
         <p role="alert" className="mt-4 text-sm text-red-400">

@@ -41,7 +41,9 @@ test("admin pane end to end", async ({ page, browser }) => {
   await newcomerPage.getByRole("button", { name: "Sign in" }).click();
 
   await newcomerPage.waitForURL("/");
-  await expect(newcomerPage.getByText("Signed in as e2e_newcomer.")).toBeVisible();
+  // The landing's signed-in footer is gone (D1) — the navbar carries
+  // the identity now.
+  await expect(newcomerPage.getByText("e2e_newcomer")).toBeVisible();
 
   // …who can mint rooms (3d: any account)…
   await newcomerPage.getByRole("button", { name: "Create a room" }).click();

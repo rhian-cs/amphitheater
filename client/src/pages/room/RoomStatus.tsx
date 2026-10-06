@@ -4,7 +4,6 @@ import type { EndedReason, RoomConnection } from "../../useRoomSocket";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
-import { RenameForm } from "./RenameForm";
 import { Roster } from "./Roster";
 import { ShareControls } from "./ShareControls";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
@@ -27,7 +26,6 @@ const ENDED_COPY_KEYS = {
 /** Presentational: one component per connection phase (tested directly). */
 export function RoomStatus({
   connection,
-  rename,
   share,
   shareProfileId,
   onShareProfileChange,
@@ -37,7 +35,6 @@ export function RoomStatus({
   audio,
 }: {
   connection: RoomConnection;
-  rename: (displayName: string) => void;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
@@ -62,7 +59,6 @@ export function RoomStatus({
         <JoinedRoom
           you={connection.yourName}
           peers={connection.peers}
-          rename={rename}
           share={share}
           shareProfileId={shareProfileId}
           onShareProfileChange={onShareProfileChange}
@@ -84,7 +80,6 @@ export function RoomStatus({
 function JoinedRoom({
   you,
   peers,
-  rename,
   share,
   shareProfileId,
   onShareProfileChange,
@@ -95,7 +90,6 @@ function JoinedRoom({
 }: {
   you: string;
   peers: PeerView[];
-  rename: (displayName: string) => void;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
@@ -134,7 +128,6 @@ function JoinedRoom({
           <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
         </>
       )}
-      <RenameForm currentName={you} onRename={rename} />
     </>
   );
 }

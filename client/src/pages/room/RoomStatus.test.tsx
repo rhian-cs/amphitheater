@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
@@ -12,14 +12,12 @@ afterEach(cleanup);
 
 function renderStatus(
   connection: RoomConnection,
-  rename = vi.fn(),
   share: ScreenShareState = { phase: "idle" },
   watched: readonly WatchedShare[] = [],
 ): HTMLElement {
   const { container } = render(
     <RoomStatus
       connection={connection}
-      rename={rename}
       share={share}
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
@@ -66,7 +64,7 @@ describe("RoomStatus", () => {
   });
 
   it("shows watched tiles instead of waiting copy while others share", () => {
-    const container = renderStatus(JOINED, vi.fn(), { phase: "idle" }, [
+    const container = renderStatus(JOINED, { phase: "idle" }, [
       { peerId: "bbbb", video: {} as MediaStreamTrack },
     ]);
 
@@ -83,44 +81,13 @@ describe("RoomStatus", () => {
   it("hides the waiting copy while this peer is sharing", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
     const text =
-      renderStatus(JOINED, vi.fn(), {
+      renderStatus(JOINED, {
         phase: "sharing",
         stream,
       }).textContent ?? "";
 
     expect(text).toContain("You are sharing");
     expect(text).not.toContain("Nobody is sharing yet");
-  });
-
-  it("submits a trimmed rename through the form", () => {
-    const rename = vi.fn();
-
-    renderStatus(JOINED, rename);
-
-    const input = screen.getByLabelText("Display name");
-
-    fireEvent.change(input, { target: { value: "  bold-lynx  " } });
-    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
-
-    expect(rename).toHaveBeenCalledWith("bold-lynx");
-  });
-
-  it("disables the rename button for empty or overlong drafts", () => {
-    renderStatus(JOINED);
-
-    const input = screen.getByLabelText("Display name");
-    const button = screen.getByRole("button", {
-      name: "Rename",
-    }) as HTMLButtonElement;
-
-    fireEvent.change(input, { target: { value: "   " } });
-    expect(button.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "x".repeat(33) } });
-    expect(button.disabled).toBe(true);
-
-    fireEvent.change(input, { target: { value: "fine-name" } });
-    expect(button.disabled).toBe(false);
   });
 
   it("announces each ended reason with its own copy", () => {
