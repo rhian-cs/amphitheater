@@ -47,6 +47,11 @@ describe("normalizeInstanceUrl", () => {
     expect(normalizeInstanceUrl("http://localhost:3000/")).toBe(
       "http://localhost:3000",
     );
+    // The D3 story: a pasted room URL — the exact string the room
+    // Copy button produces — normalizes down to its origin.
+    expect(
+      normalizeInstanceUrl("https://amphi.example:5555/r/10e6a10755beb5a3"),
+    ).toBe("https://amphi.example:5555");
   });
 
   it("rejects scheme-less, wrong-scheme, and garbage input", () => {

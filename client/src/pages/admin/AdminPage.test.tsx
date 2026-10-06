@@ -8,23 +8,17 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubJsdomDialog } from "../../testing/jsdomDialog";
 import { AdminPage } from "./AdminPage";
 import type { AdminRoomView, AdminUserView } from "@amphi/shared/admin";import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
-// jsdom implements neither showModal nor close on <dialog> (a
-// long-standing gap); stub the two methods ConfirmDialog touches.
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-    this.removeAttribute("open");
-  };
-});
+// jsdom implements neither showModal nor close on <dialog> — the
+// shared stub covers the two methods ConfirmDialog touches.
+stubJsdomDialog();
 
 const sessionState = {
   isPending: false,

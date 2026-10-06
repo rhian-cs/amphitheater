@@ -1,25 +1,27 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
+import { ArrowLeft } from "lucide-react";
 import { version } from "../../package.json";
 import { CURATED_CREDITS } from "../about/credits";
 import { desktopBridge } from "../desktop";
 
 /**
- * About & open-source licenses (§4.11 layer 3): the one surface for
- * attribution, web and desktop alike. Generated license text is
- * fetched (client bundle licenses same-origin; the shell's notices
- * over the bridge) and the curated credits render below it. Dev
- * builds have no generated files yet — the card says so instead of
- * pretending.
+ * About & open-source licenses (§4.11 layer 3; D3: own page at
+ * /about, linked from Settings): the one surface for attribution,
+ * web and desktop alike. Generated license text is fetched (client
+ * bundle licenses same-origin; the shell's notices over the bridge)
+ * and the curated credits render below it. Dev builds have no
+ * generated files yet — the page says so instead of pretending.
  */
-export function AboutCard() {
+export function AboutPage() {
   const { t } = useTranslation();
   const bridge = desktopBridge();
   const [bundleLicenses, setBundleLicenses] = useState<string | null>(null);
   const [notices, setNotices] = useState<string | null>(null);
 
   useEffect(() => {
-    // Relative on purpose: works at /, /settings, and app://shell/…
+    // Relative on purpose: works at /, /about, and app://shell/…
     fetch("third-party-licenses.txt")
       .then((r) => (r.ok ? r.text() : null))
       .catch(() => null)
@@ -31,23 +33,30 @@ export function AboutCard() {
   }, [bridge]);
 
   return (
-    <section className="mt-10">
-      <h2 className="text-sm font-medium uppercase tracking-wide text-neutral-500">
-        {t("settings.about.heading")}
-      </h2>
+    <main className="w-full max-w-md">
+      <p>
+        <Link
+          to="/settings"
+          className="inline-flex items-center gap-1.5 text-sm text-neutral-400 transition hover:text-neutral-200"
+        >
+          <ArrowLeft className="size-4" aria-hidden />
+          {t("about.backSettings")}
+        </Link>
+      </p>
+
+      <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+        {t("about.title")}
+      </h1>
 
       <p className="mt-3 text-sm text-neutral-300">
         {bridge
-          ? t("settings.about.versionDesktop", {
-              version,
-              shell: bridge.appVersion,
-            })
-          : t("settings.about.version", { version })}
+          ? t("about.versionDesktop", { version, shell: bridge.appVersion })
+          : t("about.version", { version })}
       </p>
 
       <details className="mt-4">
         <summary className="cursor-pointer text-sm text-primary-strong">
-          {t("settings.about.licenses")}
+          {t("about.licenses")}
         </summary>
         <LicenseText text={bundleLicenses} />
       </details>
@@ -55,7 +64,7 @@ export function AboutCard() {
       {bridge && notices !== null && notices !== "" && (
         <details className="mt-2">
           <summary className="cursor-pointer text-sm text-primary-strong">
-            {t("settings.about.notices")}
+            {t("about.notices")}
           </summary>
           <LicenseText text={notices} />
         </details>
@@ -73,7 +82,7 @@ export function AboutCard() {
           ))}
         </ul>
       )}
-    </section>
+    </main>
   );
 }
 
@@ -83,7 +92,7 @@ function LicenseText({ text }: { text: string | null }) {
   if (text === null) {
     return (
       <p className="mt-2 text-xs text-neutral-500">
-        {t("settings.about.licensesMissing")}
+        {t("about.licensesMissing")}
       </p>
     );
   }

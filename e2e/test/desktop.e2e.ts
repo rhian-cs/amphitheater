@@ -68,23 +68,24 @@ test("first run: pick the instance, land on the lobby, remember it", async ({}, 
 
   // --- Garbage is refused without a network call.
   await page.getByLabel("Add an instance").fill("not-a-url");
-  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("alert")).toContainText("doesn't look like");
 
   // --- The throwaway instance answers and is committed (reload).
   await page.getByLabel("Add an instance").fill(INSTANCE);
-  await page.getByRole("button", { name: "Connect" }).click();
+  await page.getByRole("button", { name: "Add" }).click();
 
-  // Fresh DB, no session: the lobby's join-only copy is the landing
+  // Fresh DB, no session: the lobby's join-only hint is the landing
   // proof — the shell just talked to the instance cross-origin.
-  await expect(page.getByText("Creating a room needs an account")).toBeVisible({
+  await expect(page.getByText("Log in to create a room")).toBeVisible({
     timeout: 15_000,
   });
 
-  // Settings names the instance the shell is bound to — and the
-  // chooser's saved list holds it.
+  // Settings carries the saved list (the instance paragraph is gone,
+  // D3) — the row names the instance and marks it current.
   await page.getByRole("link", { name: "Settings" }).click();
-  await expect(page.getByText(`Connected to ${INSTANCE}`)).toBeVisible();
+  await expect(page.getByText(INSTANCE)).toBeVisible();
+  await expect(page.getByText("current")).toBeVisible();
   await expect(
     page.getByRole("button", { name: `Remove ${INSTANCE}` }),
   ).toBeVisible();
@@ -96,7 +97,7 @@ test("first run: pick the instance, land on the lobby, remember it", async ({}, 
   const relaunched = await firstWindow(again);
 
   await expect(
-    relaunched.getByText("Creating a room needs an account"),
+    relaunched.getByText("Log in to create a room"),
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     relaunched.getByText("Connect to your Amphitheater instance"),

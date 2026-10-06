@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
 import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
+import { stubJsdomDialog } from "../testing/jsdomDialog";
 import { SettingsPage } from "./SettingsPage";
-import { ensureDisplayName } from "../displayName";
 import {
   clearInstance,
   currentInstanceOrigin,
@@ -24,6 +18,9 @@ import "../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
+
+// ConfirmDialog needs showModal/close in jsdom.
+stubJsdomDialog();
 
 const DESKTOP: Bridge = fakeDesktopBridge();
 
@@ -64,83 +61,152 @@ function renderSettings() {
   );
 }
 
-describe("SettingsPage in the browser", () => {
-  it("explains the server is chosen for you, no change button", () => {
+function healthy() {
+  return vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({ ok: true, name: "amphitheater", version: "1.0.0" }),
+        { status: 200 },
+      ),
+  );
+}
+
+describe("SettingsPage in the browser (D3: slimmed)", () => {
+  it("is back-home, title, and the About link — nothing else", () => {
     renderSettings();
 
-    expect(screen.getByText(/web client, served by/)).toBeTruthy();
-    expect(screen.queryByText("Change instance")).toBeNull();
-  });
+    expect(
+      screen.getByRole("link", { name: "Home" }).getAttribute("href"),
+    ).toBe("/");
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "About Amphitheater →" }).getAttribute(
+        "href",
+      ),
+    ).toBe("/about");
 
-  it("edits and persists the display name", () => {
-    renderSettings();
-
-    fireEvent.change(screen.getByLabelText(/Display name/), {
-      target: { value: "neat-osprey" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(screen.getByText("Saved.")).toBeTruthy();
-    expect(ensureDisplayName()).toBe("neat-osprey");
-  });
-
-  it("refuses invalid names without touching storage", () => {
-    renderSettings();
-
-    fireEvent.change(screen.getByLabelText(/Display name/), {
-      target: { value: "  padded  " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(screen.getByRole("alert").textContent).toMatch(/1–32 characters/);
-    expect(ensureDisplayName()).not.toBe("  padded  ");
+    // The instance section is desktop-only; the name editor is gone
+    // (the navbar's pencil owns display names since D1).
+    expect(screen.queryByText("Instances")).toBeNull();
+    expect(screen.queryByLabelText(/Display name/)).toBeNull();
   });
 });
 
-describe("SettingsPage in the desktop shell", () => {
-  it("shows the chosen instance and switches via the saved list", async () => {
+describe("SettingsPage in the desktop shell (D3: chooser rows)", () => {
+  it("lists saved instances with the current one marked", () => {
     (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
     setInstance("https://current.example");
     rememberInstance("https://current.example");
     rememberInstance("https://other.example");
-    const { reload } = stubReload();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ ok: true, name: "amphitheater" }), {
-            status: 200,
-          }),
-      ),
-    );
     renderSettings();
 
+    expect(screen.getByText("Instances")).toBeTruthy();
+    expect(screen.getByText("https://current.example")).toBeTruthy();
+    expect(screen.getByText("https://other.example")).toBeTruthy();
+
+    // The chosen instance is marked; the other row isn't.
+    const currentRow = screen.getByText("https://current.example").closest("li");
+
+    expect(currentRow?.textContent).toContain("current");
     expect(
-      screen.getByText(/Connected to https:\/\/current\.example/),
-    ).toBeTruthy();
-
-    // The chooser lives here too — pick another saved instance.
-    fireEvent.click(await screen.findByText("https://other.example"));
-
-    // The click runs an async probe before committing.
-    await waitFor(() =>
-      expect(currentInstanceOrigin()).toBe("https://other.example"),
-    );
-    expect(reload).toHaveBeenCalled();
+      screen.getByText("https://other.example").closest("li")?.textContent,
+    ).not.toContain("current");
   });
 
-  it("namespaces the saved name to the instance", () => {
+  it("Connect on a saved row probes and commits (reload)", async () => {
     (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
-    setInstance("https://amphi.example");
+    rememberInstance("https://other.example");
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    const { reload, restore } = stubReload();
     renderSettings();
 
-    fireEvent.change(screen.getByLabelText(/Display name/), {
-      target: { value: "eager-otter" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // Rows no longer teleport on click — the button does the work.
+    fireEvent.click(screen.getByText("https://other.example"));
+    expect(reload).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://other.example/api/health",
+      expect.anything(),
+    );
+    expect(currentInstanceOrigin()).toBe("https://other.example");
+    restore();
+  });
+
+  it("remove asks first; Cancel keeps the instance", async () => {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+    rememberInstance("https://saved.example");
+    renderSettings();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove https://saved.example" }),
+    );
+
+    // The native <dialog> is open with the naming question.
     expect(
-      localStorage.getItem("amphi.displayName.https://amphi.example"),
-    ).toBe(JSON.stringify({ v: 1, value: "eager-otter" }));
+      screen.getByText(/Forget https:\/\/saved\.example\?/),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByText("Forget https://saved.example?")).toBeNull();
+    expect(screen.getByText("https://saved.example")).toBeTruthy();
+    expect(listInstances()).toEqual(["https://saved.example"]);
+  });
+
+  it("confirming Remove forgets the instance", async () => {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+    rememberInstance("https://saved.example");
+    rememberInstance("https://stays.example");
+    renderSettings();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove https://saved.example" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(screen.queryByText("https://saved.example")).toBeNull();
+    expect(listInstances()).toEqual(["https://stays.example"]);
+  });
+
+  it("removing the instance you're ON clears the choice and reloads", async () => {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+    setInstance("https://current.example");
+    rememberInstance("https://current.example");
+    const { reload, restore } = stubReload();
+    renderSettings();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove https://current.example" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(currentInstanceOrigin()).toBe("");
+    restore();
+  });
+
+  it("the add form accepts full links, normalized to the origin", async () => {
+    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    const { reload, restore } = stubReload();
+    renderSettings();
+
+    // A pasted room URL — the exact string Copy produces.
+    fireEvent.change(screen.getByLabelText("Add an instance"), {
+      target: { value: "https://amphi.example:5555/r/10e6a10755beb5a3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://amphi.example:5555/api/health",
+      expect.anything(),
+    );
+    restore();
   });
 });

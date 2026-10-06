@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
 import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
+import { stubJsdomDialog } from "../testing/jsdomDialog";
 import { InstancePicker } from "./InstancePicker";
 import {
   clearInstance,
@@ -21,6 +22,9 @@ import "../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
+
+// ConfirmDialog needs showModal/close in jsdom.
+stubJsdomDialog();
 
 const DESKTOP: Bridge = fakeDesktopBridge({ appVersion: "9.9.9" });
 
@@ -68,10 +72,10 @@ function renderPicker() {
 }
 
 describe("InstancePicker", () => {
-  it("offers Connect and names the shell version", () => {
+  it("offers Add and names the shell version", () => {
     renderPicker();
 
-    expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
     expect(screen.getByText(/v9\.9\.9/)).toBeTruthy();
   });
 
@@ -83,7 +87,7 @@ describe("InstancePicker", () => {
     fireEvent.change(screen.getByLabelText("Add an instance"), {
       target: { value: "amphi.example" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     const alert = await screen.findByRole("alert");
 
@@ -103,7 +107,7 @@ describe("InstancePicker", () => {
     fireEvent.change(screen.getByLabelText("Add an instance"), {
       target: { value: "https://down.example" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     const alert = await screen.findByRole("alert");
 
@@ -125,7 +129,7 @@ describe("InstancePicker", () => {
     fireEvent.change(screen.getByLabelText("Add an instance"), {
       target: { value: "https://other.example" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     const alert = await screen.findByRole("alert");
 
@@ -142,7 +146,7 @@ describe("InstancePicker", () => {
     fireEvent.change(screen.getByLabelText("Add an instance"), {
       target: { value: "https://amphi.example/ignored/path" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
       expect(
@@ -160,14 +164,21 @@ describe("InstancePicker", () => {
     restore();
   });
 
-  it("lists saved instances and connects by clicking one", async () => {
+  it("lists saved instances and connects via the row's Connect button", async () => {
     const restore = stubReload();
     rememberInstance("https://saved.example");
     const fetchMock = healthy();
     vi.stubGlobal("fetch", fetchMock);
     renderPicker();
 
+    // The row itself is inert text — clicking it does nothing.
     fireEvent.click(await screen.findByText("https://saved.example"));
+    expect(
+      (window.location as unknown as { reload: ReturnType<typeof vi.fn> })
+        .reload,
+    ).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     await waitFor(() =>
       expect(
@@ -195,20 +206,33 @@ describe("InstancePicker", () => {
     );
     renderPicker();
 
-    fireEvent.click(await screen.findByText("https://down.example"));
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
     expect(await screen.findByText("unreachable")).toBeTruthy();
     expect(currentInstanceOrigin()).toBe("");
     restore();
   });
 
-  it("removes a saved instance from the list", async () => {
+  it("removes a saved instance behind the confirm, cancel keeps it", async () => {
     rememberInstance("https://saved.example");
     renderPicker();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Remove https://saved.example" }),
     );
+
+    // Removal asks first (D3).
+    expect(
+      screen.getByText(/Forget https:\/\/saved\.example\?/),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("https://saved.example")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove https://saved.example" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
 
     expect(screen.queryByText("https://saved.example")).toBeNull();
     expect(listInstances()).toEqual([]);

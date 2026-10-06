@@ -6,6 +6,7 @@ import { currentInstanceOrigin, probeInstance } from "./instance";
 import { Navbar } from "./components/Navbar";
 import { InstancePicker } from "./pages/InstancePicker";
 import { SettingsPage } from "./pages/SettingsPage";
+import { AboutPage } from "./pages/AboutPage";
 import { Landing } from "./pages/Landing";
 import { AdminPage } from "./pages/admin/AdminPage";
 import { LoginPage } from "./pages/login/LoginPage";
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/about" element={<AboutPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/r/:id" element={<RoomPage />} />
         <Route

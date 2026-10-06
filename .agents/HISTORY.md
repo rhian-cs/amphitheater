@@ -1570,3 +1570,58 @@ landing with a pasted invite link" (guest pastes the account's full
 room URL into the row; both rosters reach (2)). Gates: server 89,
 client 216, desktop 46, browser e2e 8/8, typecheck + lint PASS. Not
 committed — awaiting review.
+
+## 2026-10-05 · D3: settings slim-down + /about — the page stops hoarding
+
+Fourth design-overhaul slice. Settings sheds everything the navbar
+and About page now own, and the instance chooser's rows get honest
+affordances.
+
+SETTINGS (pages/SettingsPage.tsx): the page is now back-link
+(ArrowLeft + "Home" → /), h1, the Instances section (desktop only —
+browser settings is just back + title + the About link), and an
+"About Amphitheater →" link. DELETED from it: the Instance paragraph
+("Connected to …" / web-client copy — the navbar brand shows the
+host), the whole Display-name editor + help line (the navbar pencil
+owns names since D1), the bottom Back link, and the embedded About
+card. i18n: settings.* lost 10 dead keys (incl. link/back, orphaned
+since D1) and gained backHome/instancesHeading/aboutLink.
+
+ABOUT (pages/AboutPage.tsx, /about route — AboutCard.tsx deleted,
+content moved): same version lines, licenses <details>, desktop
+notices + curated credits, license-fetching untouched (the relative
+fetch works at /about exactly as it did at /settings); now with the
+back pattern (ArrowLeft + "Settings" → /settings). Copy keys moved
+settings.about.* → new top-level about.*.
+
+CHOOSER ROWS (pages/InstanceChooser.tsx — one component, so the
+first-run picker and Settings both change): rows are inert text now,
+no teleport-on-click — a read-only "current" marker (Check icon +
+label) on the chosen instance, a quiet Connect button per row doing
+the same probe→commit via connectInstance(), and the remove ✕ is a
+lucide X that asks first through ConfirmDialog ("Remove instance /
+Forget <origin>? You can add it back at any time.", danger-styled
+Remove) — removing the instance you're ON keeps the clear+reload
+fallback, just behind the confirm. The add-form button relabels
+Connect → "Add" so the two roles stop colliding, and it accepts full
+links (a pasted room URL) because normalizeInstanceUrl strips to the
+origin — behavior that already existed; a room-URL case was added to
+instance.test.ts to pin it.
+
+TESTS: SettingsPage.test rewritten around the new page (browser:
+back/Home/About link, no instance section, no name editor; desktop:
+current marker, row-click does nothing while Connect probes+commits
+with reload, remove-confirm cancel-keeps/confirm-forgets, current
+removal clears+reloads, add-form full-link normalization through the
+probe). InstancePicker.test: add button "Add" (4 call sites), saved
+rows connect via their Connect button + row click asserted inert,
+removal behind the confirm. AboutCard.test → AboutPage.test (+Memory
+Router, back-to-Settings link, version-line regex now that the h1
+also says Amphitheater). The jsdom showModal/close stub, previously
+inlined in AdminPage.test, became shared testing/jsdomDialog.ts used
+by all three ConfirmDialog suites. e2e: desktop.e2e.ts anchors
+updated for D2's hint copy and D3's settings shape — and RUN: the
+real-shell pass now covers picker→Add→landing hint→Settings row
+(current marker, Remove aria-label unchanged). Gates: server 89,
+client 219, desktop 46, browser e2e 8/8, desktop e2e 1/1, workspace
+typecheck + lint PASS. Not committed — awaiting review.

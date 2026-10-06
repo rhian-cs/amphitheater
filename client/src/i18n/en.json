@@ -37,9 +37,15 @@
     "listHeading": "Your instances",
     "placeholder": "https://amphi.example.com",
     "addLabel": "Add an instance",
+    "add": "Add",
     "connect": "Connect",
     "connecting": "Checking…",
+    "current": "current",
     "remove": "Remove {{origin}}",
+    "removeTitle": "Remove instance",
+    "removeBody": "Forget {{origin}}? You can add it back at any time.",
+    "removeConfirm": "Remove",
+    "removeCancel": "Cancel",
     "rowUnreachable": "unreachable",
     "offlineTitle": "{{origin}} is unreachable",
     "offlineBody": "It may be down, or its address changed. Pick another instance below — or continue and retry from inside the app.",
@@ -50,26 +56,20 @@
     "versionNote": "Desktop client v{{version}}"
   },
   "settings": {
-    "link": "Settings",
     "title": "Settings",
-    "instanceHeading": "Instance",
-    "instanceCurrent": "Connected to {{origin}}.",
     "changeInstance": "Change instance",
-    "webClient": "You're using the web client, served by {{origin}} — the server is chosen for you.",
-    "nameHeading": "Display name",
-    "nameHelp": "How you appear in rooms before renaming yourself there. Kept per instance.",
-    "nameInvalid": "Names are 1–32 characters with no leading or trailing spaces.",
-    "save": "Save",
-    "saved": "Saved.",
-    "back": "Back",
-    "about": {
-      "heading": "About",
-      "version": "Amphitheater {{version}}",
-      "versionDesktop": "Amphitheater {{version}} · shell {{shell}}",
-      "licenses": "Open-source licenses (web client)",
-      "notices": "Desktop notices",
-      "licensesMissing": "License list not available — generated at build time (run pnpm run build)."
-    }
+    "backHome": "Home",
+    "instancesHeading": "Instances",
+    "aboutLink": "About Amphitheater →"
+  },
+  "about": {
+    "backSettings": "Settings",
+    "title": "About Amphitheater",
+    "version": "Amphitheater {{version}}",
+    "versionDesktop": "Amphitheater {{version}} · shell {{shell}}",
+    "licenses": "Open-source licenses (web client)",
+    "notices": "Desktop notices",
+    "licensesMissing": "License list not available — generated at build time (run pnpm run build)."
   },
   "admin": {
     "title": "Administration",

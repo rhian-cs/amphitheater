@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { Check, X } from "lucide-react";
 import {
   clearInstance,
   connectInstance,
@@ -9,6 +10,7 @@ import {
   normalizeInstanceUrl,
   type HealthVerdict,
 } from "../instance";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 /** Why the add form refused, in the order the checks run. */
 export type AddError = "invalid" | "unreachable" | "notAmphitheater";
@@ -18,52 +20,69 @@ const VERDICT_TO_ADD_ERROR: Record<Exclude<HealthVerdict, "ok">, AddError> = {
   notAmphitheater: "notAmphitheater",
 };
 
-/** One saved instance: click to connect, ✕ to remove. */
+/**
+ * One saved instance (D3 shape): inert text — the row never teleports
+ * on click — plus a read-only current marker, a Connect button that
+ * runs the probe → commit dance, and a remove ✕ that asks first.
+ */
 function InstanceRow({
   origin,
+  isCurrent,
   phase,
   onConnect,
-  onRemove,
+  onRemoveRequest,
 }: {
   origin: string;
+  isCurrent: boolean;
   phase: "checking" | "bad" | null;
   onConnect: (origin: string) => void;
-  onRemove: (origin: string) => void;
+  onRemoveRequest: (origin: string) => void;
 }) {
   const { t } = useTranslation();
 
   return (
-    <li className="flex items-center justify-between gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-2">
+    <li className="flex items-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-2">
+      <span
+        className="min-w-0 flex-1 truncate text-left text-sm text-neutral-200"
+        title={origin}
+      >
+        {origin}
+        {phase === "checking" && (
+          <span className="ml-2 animate-pulse text-xs text-neutral-500">
+            {t("picker.connecting")}
+          </span>
+        )}
+        {phase === "bad" && (
+          <span className="ml-2 text-xs text-red-400">
+            {t("picker.rowUnreachable")}
+          </span>
+        )}
+      </span>
+
+      {isCurrent && (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-primary-strong">
+          <Check className="size-3.5" aria-hidden />
+          {t("picker.current")}
+        </span>
+      )}
+
       <button
         type="button"
         onClick={() => onConnect(origin)}
         disabled={phase === "checking"}
-        className="min-w-0 flex-1 truncate text-left text-sm text-neutral-200 transition hover:text-primary-strong disabled:opacity-50"
+        className="shrink-0 rounded-full border border-neutral-700 px-3 py-1 text-xs text-neutral-300 transition hover:border-primary hover:text-primary-strong disabled:opacity-50"
       >
-        {phase === "checking" ? (
-          <span className="animate-pulse text-neutral-500">
-            {t("picker.connecting")}
-          </span>
-        ) : (
-          <>
-            {origin}
-            {phase === "bad" && (
-              <span className="ml-2 text-xs text-red-400">
-                {t("picker.rowUnreachable")}
-              </span>
-            )}
-          </>
-        )}
+        {t("picker.connect")}
       </button>
 
       <button
         type="button"
         aria-label={t("picker.remove", { origin })}
-        onClick={() => onRemove(origin)}
+        onClick={() => onRemoveRequest(origin)}
         disabled={phase === "checking"}
-        className="shrink-0 rounded px-2 py-1 text-neutral-600 transition hover:bg-neutral-800 hover:text-red-400 disabled:opacity-50"
+        className="shrink-0 rounded p-1 text-neutral-600 transition hover:bg-neutral-800 hover:text-red-400 disabled:opacity-50"
       >
-        ✕
+        <X className="size-4" aria-hidden />
       </button>
     </li>
   );
@@ -72,16 +91,18 @@ function InstanceRow({
 /** The saved-instance list — MRU order is the storage layer's job. */
 function SavedList({
   instances,
+  currentOrigin,
   checking,
   badRow,
   onConnect,
-  onRemove,
+  onRemoveRequest,
 }: {
   instances: string[];
+  currentOrigin: string;
   checking: string | null;
   badRow: string | null;
   onConnect: (origin: string) => void;
-  onRemove: (origin: string) => void;
+  onRemoveRequest: (origin: string) => void;
 }) {
   const { t } = useTranslation();
 
@@ -96,6 +117,7 @@ function SavedList({
           <InstanceRow
             key={origin}
             origin={origin}
+            isCurrent={origin === currentOrigin}
             phase={
               checking === origin
                 ? "checking"
@@ -104,7 +126,7 @@ function SavedList({
                   : null
             }
             onConnect={onConnect}
-            onRemove={onRemove}
+            onRemoveRequest={onRemoveRequest}
           />
         ))}
       </ul>
@@ -148,7 +170,7 @@ function AddForm({
           disabled={busy}
           className="rounded-full bg-primary px-5 py-2 font-medium text-neutral-950 transition hover:bg-primary-strong disabled:opacity-50"
         >
-          {busy ? t("picker.connecting") : t("picker.connect")}
+          {busy ? t("picker.connecting") : t("picker.add")}
         </button>
       </form>
 
@@ -169,21 +191,25 @@ function AddForm({
 
 /**
  * The Minecraft-style server list: every instance this shell has been
- * pointed at, click one to connect, plus the add-a-new-one form. The
- * first-run picker and Settings both embed it — there is exactly one
- * way to choose an instance in this app.
+ * pointed at — Connect one, remove one (behind a confirm), or add a
+ * new one. The first-run picker and Settings both embed it — there is
+ * exactly one way to choose an instance in this app.
  *
- * Connecting always means: probe, then commit (remember + select +
- * reload — every module-level decision reads the instance at load
- * time, the documented 5b switch story).
+ * Connecting always means connectInstance(): probe, then on health
+ * commit (remember + select + reload — every module-level decision
+ * reads the instance at load time, the documented 5b switch story).
+ * The add form accepts full links too: normalizeInstanceUrl strips
+ * them to the origin, so a pasted room URL just works.
  */
 export function InstanceChooser() {
+  const { t } = useTranslation();
   const [instances, setInstances] = useState(() => listInstances());
   const [checking, setChecking] = useState<string | null>(null);
   const [badRow, setBadRow] = useState<string | null>(null);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [addError, setAddError] = useState<AddError | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   async function connectSaved(origin: string): Promise<void> {
     setBadRow(null);
@@ -218,7 +244,12 @@ export function InstanceChooser() {
     if (verdict !== "ok") setAddError(VERDICT_TO_ADD_ERROR[verdict]);
   }
 
-  function onRemove(origin: string): void {
+  function confirmRemove(): void {
+    const origin = removing;
+
+    setRemoving(null);
+    if (origin === null) return;
+
     forgetInstance(origin);
     setInstances(listInstances());
 
@@ -235,10 +266,11 @@ export function InstanceChooser() {
       {instances.length > 0 && (
         <SavedList
           instances={instances}
+          currentOrigin={currentInstanceOrigin()}
           checking={checking}
           badRow={badRow}
           onConnect={(origin) => void connectSaved(origin)}
-          onRemove={onRemove}
+          onRemoveRequest={setRemoving}
         />
       )}
 
@@ -249,6 +281,18 @@ export function InstanceChooser() {
         onChange={setValue}
         onSubmit={onAdd}
       />
+
+      {removing !== null && (
+        <ConfirmDialog
+          title={t("picker.removeTitle")}
+          body={t("picker.removeBody", { origin: removing })}
+          confirmLabel={t("picker.removeConfirm")}
+          cancelLabel={t("picker.removeCancel")}
+          isDanger
+          onConfirm={confirmRemove}
+          onCancel={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }
