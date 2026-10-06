@@ -183,6 +183,30 @@ describe("installDisplayCapture", () => {
     });
   });
 
+  it("denies (instead of throwing) when getSources fails — the cancelled Wayland portal", async () => {
+    // The real-world bug this pins: on Wayland getSources drives a
+    // portal session; cancelling the picker REJECTS it
+    // ("Failed to get sources", screencast_portal.cc). An uncaught
+    // throw means the display-media callback never runs and the
+    // renderer's getDisplayMedia hangs on "Starting..." forever
+    // (electron#47980: handler exceptions are not caught).
+    const { ses, handlers } = fakeSession();
+    const capturer = {
+      getSources: vi.fn().mockRejectedValue(new Error("Failed to get sources.")),
+    };
+
+    installDisplayCapture({
+      session: ses,
+      desktopCapturer: capturer,
+      Menu: {} as MenuLike,
+    });
+
+    const callback = vi.fn();
+    await handlers.displayMedia?.({}, callback);
+
+    expect(callback).toHaveBeenCalledWith({});
+  });
+
   it("on Wayland, hands back the first source (the portal picks)", async () => {
     process.env.XDG_SESSION_TYPE = "wayland";
     delete process.env.WAYLAND_DISPLAY;

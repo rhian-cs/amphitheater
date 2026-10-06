@@ -1754,6 +1754,29 @@ untouched (list role + video visibility + readyState). Gates:
 server 89, client 225, desktop 46, browser e2e 8/8, desktop e2e
 1/1, typecheck + lint PASS. Not committed — awaiting review.
 
+ROUND 2 — the true root cause found (user's desktop console): on
+Wayland, desktopCapturer.getSources() itself drives a portal
+session; cancelling the picker makes it REJECT ("Failed to get
+sources", screencast_portal.cc / base_capturer_pipewire.cc) and the
+async display-media handler THREW before ever calling its callback —
+Electron does not catch handler exceptions (electron#47980), so the
+renderer's getDisplayMedia hung on "Starting…" forever. Three fixes:
+(1) displayCapture.ts catches getSources failures and DENIES via
+callback({}) — the renderer now sees a dismissed picker and lands in
+idle (pinned by a desktop test: a rejecting getSources denies, no
+throw); the watchdog stays as defense for unknown hang flavors, cut
+60 s → 30 s per review (Cancel exists now; a wrongly timed watchdog
+costs one click). (2) useScreenShare gains cancel() — abandon a
+starting attempt: idle at once, busy guard freed, late settle
+stopped not adopted (attemptRef/settleAttempt unify cancel + the
+watchdog + unmount cleanup; first settle wins). (3) ShareControls'
+starting state is no longer a dead disabled button — it is a working
+Cancel (spinner says in-flight, label says what clicking does;
+`share.starting` key dead, `share.cancel` added), threaded
+RoomLive → RoomStatus → RoomHeader → ShareControls. Gates: client
+229, server 89, desktop 47, browser e2e 8/8, desktop e2e 1/1,
+typecheck + lint PASS.
+
 REVIEW ROUND 1 (same change): one stream still wasn't filling the
 stage — a geometry probe (throwaway e2e measuring the real served
 build) caught the chain: video 694px = 1232×(180/320), the
@@ -1788,3 +1811,61 @@ strip slots). And the App content column gained pb-6, so the stage
 ends 24px above the window bottom — the same gap the streams keep
 below the Room ID row (probe: tileBottomGap 24). All gates re-run
 green.
+
+## 2026-10-05 · Share-start watchdog — the Electron portal-cancel hang
+
+Bug report: cancelling a screen-share pick in the desktop app left
+it stuck on "Starting…" forever (and the busy guard silently blocked
+retry — a dead app until reload).
+
+Diagnosis: this host is a Wayland session, so the desktop shell's
+display-media handler hands capture to the xdg-desktop-portal
+PipeWire picker (displayCapture.ts Wayland branch). When the user
+cancels the portal, Electron can strand the renderer's
+getDisplayMedia() promise — it simply never settles — a known issue
+family on the Linux portal path (electron#39112 — cancelled PipeWire
+streams poison later getSources; #47980 — cancelled selections hang
+the caller; closed need-repro, not fixed upstream as of Electron
+44.5.1). Our useScreenShare machine waits on that promise forever:
+phase "starting", busyRef true, UI disabled. Nothing in our code can
+see the portal close, so the defense is a watchdog.
+
+Fix (client/src/media/useScreenShare.ts): every start attempt races
+a 60 s watchdog. First settle wins: the starter's share, its error,
+or the timeout. On timeout → failed/capture-failed (the button
+becomes Try again — recoverable), busy guard released. A settle that
+arrives LATE (the user actually picked, a beat after the watchdog)
+is stopped on the spot — never adopted: no ghost capture, no
+half-tracked share. 60 s deliberately outlasts a leisurely picker
+sit; we cannot distinguish "stranded" from "still browsing", and a
+wrongly-timed watchdog costs one Try-again click.
+
+Tests (useScreenShare.test, +2, fake timers): a never-settling
+starter (the bug's exact shape) lands failed/capture-failed after
+60 s AND a retry then works (busy guard died with the watchdog); a
+late settle is stopped exactly once and never adopted. Gates:
+client 228, server 89, desktop 46, browser e2e 8/8, desktop e2e
+1/1, typecheck + lint PASS. Not committed — awaiting review.
+
+ROUND 2 — the true root cause found (user's desktop console): on
+Wayland, desktopCapturer.getSources() itself drives a portal
+session; cancelling the picker makes it REJECT ("Failed to get
+sources", screencast_portal.cc / base_capturer_pipewire.cc) and the
+async display-media handler THREW before ever calling its callback —
+Electron does not catch handler exceptions (electron#47980), so the
+renderer's getDisplayMedia hung on "Starting…" forever. Three fixes:
+(1) displayCapture.ts catches getSources failures and DENIES via
+callback({}) — the renderer now sees a dismissed picker and lands in
+idle (pinned by a desktop test: a rejecting getSources denies, no
+throw); the watchdog stays as defense for unknown hang flavors, cut
+60 s → 30 s per review (Cancel exists now; a wrongly timed watchdog
+costs one click). (2) useScreenShare gains cancel() — abandon a
+starting attempt: idle at once, busy guard freed, late settle
+stopped not adopted (attemptRef/settleAttempt unify cancel + the
+watchdog + unmount cleanup; first settle wins). (3) ShareControls'
+starting state is no longer a dead disabled button — it is a working
+Cancel (spinner says in-flight, label says what clicking does;
+`share.starting` key dead, `share.cancel` added), threaded
+RoomLive → RoomStatus → RoomHeader → ShareControls. Gates: client
+229, server 89, desktop 47, browser e2e 8/8, desktop e2e 1/1,
+typecheck + lint PASS.

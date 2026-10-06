@@ -12,7 +12,7 @@ import { useRoomRenameSync } from "./useRoomRenameSync";
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
-  const { share, start, stop } = useScreenShare(session.media);
+  const { share, start, stop, cancel } = useScreenShare(session.media);
 
   // The navbar pencil owns renaming; while this page is live, a
   // rename must also reach the server or the roster goes stale.
@@ -56,6 +56,7 @@ export function RoomLive({ room }: { room: RoomView }) {
           )
         }
         onStopShare={stop}
+        onCancelShare={cancel}
         shareProfileId={profileId}
         onShareProfileChange={setProfileId}
         audio={{

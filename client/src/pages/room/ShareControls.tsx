@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { MonitorUp, Square } from "lucide-react";
+import { LoaderCircle, MonitorUp, Square } from "lucide-react";
 import type { ShareErrorCode } from "../../media/shareClient";
 import type { ScreenShareState } from "../../media/useScreenShare";
 
@@ -30,18 +30,23 @@ export const ERROR_COPY_KEYS = {
 
 /**
  * Presentational: THE share affordance (D4) — one button whose state
- * is the whole story: Share screen → Starting… → Stop sharing, plus
- * Try again on failure. Quality and app-audio pickers moved to the
- * header's popovers; the self-preview renders beside the tiles.
+ * is the whole story: Share screen → Cancel (while starting) → Stop
+ * sharing, plus Try again on failure. The starting button is a
+ * working Cancel on purpose: portal flavors can strand a capture,
+ * and the escape hatch must always be one click (the spinner says
+ * "in flight", the label says what clicking does). Quality and
+ * app-audio pickers moved to the header's popovers.
  */
 export function ShareControls({
   share,
   onStart,
   onStop,
+  onCancel,
 }: {
   share: ScreenShareState;
   onStart: () => void;
   onStop: () => void;
+  onCancel: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -61,11 +66,11 @@ export function ShareControls({
       return (
         <button
           type="button"
-          disabled
-          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 opacity-60"
+          onClick={onCancel}
+          className="flex h-9 items-center gap-2 rounded-lg border border-neutral-700 px-4 text-sm font-medium text-neutral-300 transition hover:border-primary hover:text-primary-strong"
         >
-          <MonitorUp className="size-4" aria-hidden />
-          {t("room.live.share.starting")}
+          <LoaderCircle className="size-4 animate-spin" aria-hidden />
+          {t("room.live.share.cancel")}
         </button>
       );
     case "sharing":

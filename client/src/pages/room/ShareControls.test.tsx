@@ -9,9 +9,17 @@ afterEach(cleanup);
 
 const onStart = vi.fn();
 const onStop = vi.fn();
+const onCancel = vi.fn();
 
 function renderControls(share: ScreenShareState): void {
-  render(<ShareControls share={share} onStart={onStart} onStop={onStop} />);
+  render(
+    <ShareControls
+      share={share}
+      onStart={onStart}
+      onStop={onStop}
+      onCancel={onCancel}
+    />,
+  );
 }
 
 function fakeStream(): MediaStream {
@@ -27,14 +35,20 @@ describe("ShareControls (D4: the single share button)", () => {
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it("disables the button while starting", () => {
+  it("offers Cancel (clickable) while starting — the escape hatch", () => {
     renderControls({ phase: "starting" });
 
+    // Stranded portal captures taught us: starting must be
+    // cancellable, never a dead disabled button.
     const button = screen.getByRole("button", {
-      name: "Starting the share…",
+      name: "Cancel",
     }) as HTMLButtonElement;
 
-    expect(button.disabled).toBe(true);
+    expect(button.disabled).toBe(false);
+
+    fireEvent.click(button);
+
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("becomes Stop sharing while sharing", () => {

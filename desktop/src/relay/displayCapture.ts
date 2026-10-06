@@ -151,10 +151,26 @@ export function installDisplayCapture(deps: {
   );
 
   session.setDisplayMediaRequestHandler(async (_request, callback) => {
-    const sources = await desktopCapturer.getSources({
-      types: ["screen", "window"],
-      thumbnailSize: { width: 0, height: 0 },
-    });
+    let sources: CaptureSource[];
+
+    try {
+      sources = await desktopCapturer.getSources({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+    } catch (err) {
+      // On Wayland getSources drives a portal session itself; a
+      // cancelled picker makes it REJECT ("Failed to get sources" —
+      // the screencast_portal.cc errors). An uncaught throw here
+      // means the callback never runs, and the renderer's
+      // getDisplayMedia hangs forever — Electron does not catch
+      // handler exceptions (electron#47980). Deny instead: the
+      // renderer sees a dismissed picker and returns to idle.
+      console.warn("[desktop] capture sources failed:", err);
+      callback({});
+
+      return;
+    }
 
     if (sources.length === 0) {
       callback({});

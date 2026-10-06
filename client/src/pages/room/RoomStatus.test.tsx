@@ -29,6 +29,7 @@ function renderStatus(
       watched={watched}
       onStartShare={vi.fn()}
       onStopShare={vi.fn()}
+      onCancelShare={vi.fn()}
       audio={audio}
     />,
   );

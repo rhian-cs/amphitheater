@@ -66,6 +66,7 @@ export function RoomHeader({
   onProfileChange,
   onStart,
   onStop,
+  onCancel,
   audio,
 }: {
   roomId: string;
@@ -76,6 +77,7 @@ export function RoomHeader({
   onProfileChange: (id: ShareProfileId) => void;
   onStart: () => void;
   onStop: () => void;
+  onCancel: () => void;
   /** The desktop shell's per-app audio choice (5c); apps null hides it. */
   audio?: ShareAudioPickerProps;
 }) {
@@ -119,7 +121,12 @@ export function RoomHeader({
           </Popover>
         )}
         {audioPicker}
-        <ShareControls share={share} onStart={onStart} onStop={onStop} />
+        <ShareControls
+          share={share}
+          onStart={onStart}
+          onStop={onStop}
+          onCancel={onCancel}
+        />
       </div>
     </div>
   );

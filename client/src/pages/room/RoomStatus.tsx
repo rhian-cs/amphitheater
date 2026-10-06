@@ -33,6 +33,7 @@ export function RoomStatus({
   watched,
   onStartShare,
   onStopShare,
+  onCancelShare,
   audio,
 }: {
   roomId: string;
@@ -44,6 +45,7 @@ export function RoomStatus({
   watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
+  onCancelShare: () => void;
   /** The desktop shell's per-app audio choice (5c). */
   audio?: ShareAudioPickerProps;
 }) {
@@ -68,6 +70,7 @@ export function RoomStatus({
           watched={watched}
           onStartShare={onStartShare}
           onStopShare={onStopShare}
+          onCancelShare={onCancelShare}
           audio={audio}
         />
       );
@@ -90,6 +93,7 @@ function JoinedRoom({
   watched,
   onStartShare,
   onStopShare,
+  onCancelShare,
   audio,
 }: {
   roomId: string;
@@ -101,6 +105,7 @@ function JoinedRoom({
   watched: readonly WatchedShare[];
   onStartShare: () => void;
   onStopShare: () => void;
+  onCancelShare: () => void;
   audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
@@ -122,6 +127,7 @@ function JoinedRoom({
         onProfileChange={onShareProfileChange}
         onStart={onStartShare}
         onStop={onStopShare}
+        onCancel={onCancelShare}
         audio={audio}
       />
 

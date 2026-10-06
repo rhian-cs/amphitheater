@@ -182,8 +182,8 @@
       },
       "share": {
         "action": "Share your screen",
-        "starting": "Starting the share…",
         "stop": "Stop sharing",
+        "cancel": "Cancel",
         "previewLabel": "Preview of your screen share",
         "retry": "Try again",
         "audio": {

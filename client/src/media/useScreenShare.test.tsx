@@ -38,6 +38,7 @@ function renderShareHook(
 describe("useScreenShare", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("hands the chosen profile to the starter", async () => {
@@ -134,5 +135,111 @@ describe("useScreenShare", () => {
     await act(async () => {
       settle(fakeShare());
     });
+  });
+
+  it("fails a start that never settles — the Electron portal-cancel hang", async () => {
+    vi.useFakeTimers();
+
+    // The real-world shape: a cancelled Wayland portal pick strands
+    // the getDisplayMedia promise forever (electron#39112 / #47980
+    // family). A starter that never settles IS the bug.
+    const stranded = new Promise<ScreenShare>(() => {});
+    const starter = vi.fn().mockReturnValue(stranded);
+    const { result, rerender } = renderHook(
+      (nextStarter?: typeof starter) =>
+        useScreenShare(TRANSPORT, nextStarter ?? starter),
+    );
+
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    expect(result.current.share.phase).toBe("starting");
+
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+
+    // Not stuck on "Starting…" — a failed, retryable state instead.
+    expect(result.current.share).toEqual({
+      phase: "failed",
+      code: "capture-failed",
+    });
+
+    // The busy guard died with the watchdog — a retry works.
+    const share = fakeShare();
+    const retry = vi.fn().mockResolvedValue(share);
+    rerender(retry);
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    await act(async () => {});
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(result.current.share.phase).toBe("sharing");
+  });
+
+  it("cancel() abandons a starting attempt — and a late settle is stopped", async () => {
+    let settle: (share: ScreenShare) => void = () => {};
+    const starter = vi
+      .fn()
+      .mockImplementation(
+        () => new Promise<ScreenShare>((resolve) => (settle = resolve)),
+      );
+    const { result, rerender } = renderHook(
+      (nextStarter?: typeof starter) =>
+        useScreenShare(TRANSPORT, nextStarter ?? starter),
+    );
+
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    expect(result.current.share.phase).toBe("starting");
+
+    act(() => result.current.cancel());
+
+    expect(result.current.share).toEqual({ phase: "idle" });
+
+    // The stranded attempt finally resolves: stopped, not adopted —
+    // no ghost capture, and the state stays where cancel left it.
+    const late = fakeShare();
+    const stopSpy = vi.spyOn(late, "stop");
+    await act(async () => {
+      settle(late);
+    });
+
+    expect(stopSpy).toHaveBeenCalledOnce();
+    expect(result.current.share.phase).toBe("idle");
+
+    // The busy guard is free: a fresh start goes through.
+    const retry = vi.fn().mockResolvedValue(fakeShare());
+    rerender(retry);
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    await act(async () => {});
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(result.current.share.phase).toBe("sharing");
+  });
+
+  it("stops — never adopts — a share that settles late, after the watchdog", async () => {
+    vi.useFakeTimers();
+
+    let settle: (share: ScreenShare) => void = () => {};
+    const starter = vi
+      .fn()
+      .mockImplementation(
+        () => new Promise<ScreenShare>((resolve) => (settle = resolve)),
+      );
+    const { result } = renderShareHook(starter);
+
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(result.current.share.phase).toBe("failed");
+
+    // The stranded promise resolves a beat too late: the share must
+    // be stopped on the spot, not half-tracked forever.
+    const late = fakeShare();
+    const stopSpy = vi.spyOn(late, "stop");
+    await act(async () => {
+      settle(late);
+    });
+
+    expect(stopSpy).toHaveBeenCalledOnce();
+    expect(result.current.share.phase).toBe("failed");
   });
 });

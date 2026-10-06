@@ -16,6 +16,16 @@ export type ScreenShareState =
   | { phase: "sharing"; stream: MediaStream }
   | { phase: "failed"; code: Exclude<ShareErrorCode, "capture-cancelled"> };
 
+/** A start attempt must settle within this, or the watchdog fails it.
+ *
+ * Why a watchdog at all: the Electron portal paths have more than one
+ * way to strand a capture (Wayland's getSources rejection is caught
+ * in the shell's handler, but history says not every flavor will be
+ * — electron#39112 / #47980). The user always has Cancel while
+ * starting; the watchdog is the unattended case. It must outlast a
+ * leisurely picker sit, so 30s — wrongly timed costs one click. */
+const ATTEMPT_TIMEOUT_MS = 30_000;
+
 export type ScreenShareSession = {
   share: ScreenShareState;
   /**
@@ -29,6 +39,11 @@ export type ScreenShareSession = {
   ) => void;
   /** Stops the live share (idle again once the teardown settles). */
   stop: () => void;
+  /**
+   * Abandons a start that hasn't settled: idle immediately, and a
+   * late-arriving capture is stopped rather than adopted.
+   */
+  cancel: () => void;
 };
 
 /**
@@ -49,10 +64,37 @@ export function useScreenShare(
   const activeRef = useRef<ScreenShare | null>(null);
   const busyRef = useRef(false);
 
+  // The in-flight start attempt (null when none). cancel() and the
+  // watchdog both flip `stale` so a late settle is stopped, never
+  // adopted — first settle wins, whoever settles first.
+  const attemptRef = useRef<{
+    stale: boolean;
+    watchdog: ReturnType<typeof setTimeout>;
+  } | null>(null);
+
+  const settleAttempt = (): void => {
+    const attempt = attemptRef.current;
+
+    if (attempt) {
+      attempt.stale = true;
+      clearTimeout(attempt.watchdog);
+    }
+
+    attemptRef.current = null;
+    busyRef.current = false;
+  };
+
   const stop = useCallback(() => {
     // stop() is total: no share → no-op; the ended listener does the
     // state transition, so this stays side-effect-shaped.
     activeRef.current?.stop();
+  }, []);
+
+  const cancel = useCallback(() => {
+    if (!busyRef.current) return;
+
+    settleAttempt();
+    setShare({ phase: "idle" });
   }, []);
 
   const start = useCallback(
@@ -62,8 +104,31 @@ export function useScreenShare(
 
       setShare({ phase: "starting" });
 
+      const attempt = {
+        stale: false,
+        watchdog: setTimeout(() => {
+          if (attemptRef.current === null) return;
+
+          settleAttempt();
+          setShare({ phase: "failed", code: "capture-failed" });
+        }, ATTEMPT_TIMEOUT_MS),
+      };
+      attemptRef.current = attempt;
+
       starter(transport, profile, deps)
         .then((active) => {
+          const wasStale = attempt.stale;
+
+          if (!wasStale) settleAttempt();
+
+          // Late (cancelled/timed-out) settle: stop the capture on
+          // the spot — a share nobody tracks is a ghost, not a share.
+          if (wasStale) {
+            active.stop();
+
+            return;
+          }
+
           activeRef.current = active;
           active.onEnded(() => {
             activeRef.current = null;
@@ -73,7 +138,7 @@ export function useScreenShare(
           setShare({ phase: "sharing", stream: active.stream });
         })
         .catch((err: unknown) => {
-          busyRef.current = false;
+          if (!attempt.stale) settleAttempt();
 
           const error = toShareError(err);
 
@@ -96,8 +161,9 @@ export function useScreenShare(
   useEffect(() => {
     return () => {
       activeRef.current?.stop();
+      settleAttempt();
     };
   }, []);
 
-  return { share, start, stop };
+  return { share, start, stop, cancel };
 }
