@@ -64,8 +64,11 @@ describe("ShareTiles", () => {
     fireEvent.click(lynxPin);
 
     const list = screen.getByRole("list", { name: "Live screen shares" });
-    const stage = list.firstElementChild as HTMLElement;
-    const strip = list.children[1] as HTMLElement;
+    // list → wrapper row (stage + strip) so the strip can flip
+    // side/bottom on the container query.
+    const row = list.firstElementChild as HTMLElement;
+    const stage = row.children[0] as HTMLElement;
+    const strip = row.children[1] as HTMLElement;
 
     // Grid styling is gone; the stage holds the pinned sharer and the
     // strip holds the other in a shrunken slot.
@@ -111,5 +114,31 @@ describe("ShareTiles", () => {
     const grid = container.firstElementChild as HTMLElement;
 
     expect(grid.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+  });
+
+  it("rides the sharer's own stream as a veiled tile in the same grid", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+
+    const { container } = render(
+      <ShareTiles
+        shares={[{ peerId: "bbbb" }]}
+        nameOf={nameOf}
+        selfStream={stream}
+      />,
+    );
+
+    const grid = container.firstElementChild as HTMLElement;
+
+    // The self tile counts toward the geometry: 2 shares → 2 columns.
+    expect(grid.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+    expect(container.querySelectorAll("video")).toHaveLength(2);
+    expect(screen.getByText("Your Stream")).toBeTruthy();
+
+    // It is a mirror, not a watch target — no controls, no pin —
+    // and the label scales with the card, one line always.
+    const veil = screen.getByText("Your Stream").closest("div");
+    expect(veil?.querySelector("button")).toBeNull();
+    expect(screen.getByText("Your Stream").className).toContain("6cqw");
+    expect(screen.getByText("Your Stream").className).toContain("whitespace-nowrap");
   });
 });

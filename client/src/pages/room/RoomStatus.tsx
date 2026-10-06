@@ -6,7 +6,6 @@ import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
 import { ERROR_COPY_KEYS } from "./ShareControls";
 import { RoomHeader } from "./RoomHeader";
-import { SelfPreview } from "./SelfPreview";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
@@ -113,7 +112,7 @@ function JoinedRoom({
     t("room.live.watch.unknownSharer");
 
   return (
-    <div className="flex flex-1 flex-col text-left">
+    <div className="flex min-h-0 flex-1 flex-col text-left">
       <RoomHeader
         roomId={roomId}
         you={you}
@@ -134,19 +133,17 @@ function JoinedRoom({
         </p>
       )}
 
-      {/* Content area: what the room is showing. The waiting pitch
-          centers both axes; a self-preview keeps a constrained width
-          until D5 gives it a stage corner. */}
-      <div className="mt-6 flex min-h-0 flex-1 flex-col gap-4">
-        {share.phase === "sharing" && (
-          <div className="mx-auto w-full max-w-md">
-            <SelfPreview stream={share.stream} />
-          </div>
-        )}
-
-        {watched.length > 0 ? (
-          <ShareTiles shares={watched} nameOf={nameOf} />
-        ) : share.phase !== "sharing" ? (
+      {/* The stage: what the room is showing — others' tiles plus
+          your own veiled SelfTile, all in one layout — filling every
+          remaining pixel (the waiting pitch centers both axes). */}
+      <div className="relative mt-6 flex min-h-0 flex-1 flex-col">
+        {watched.length > 0 || share.phase === "sharing" ? (
+          <ShareTiles
+            shares={watched}
+            nameOf={nameOf}
+            selfStream={share.phase === "sharing" ? share.stream : null}
+          />
+        ) : (
           <div className="m-auto text-center">
             <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">
               <span className="size-2.5 animate-pulse rounded-full bg-primary" />
@@ -154,7 +151,7 @@ function JoinedRoom({
             </h1>
             <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
           </div>
-        ) : null}
+        )}
       </div>
     </div>
   );

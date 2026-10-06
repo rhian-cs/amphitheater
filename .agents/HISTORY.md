@@ -1696,3 +1696,95 @@ also gives it the focus ring the bare select lacked); (3) Popover's
 dismiss effect extracted to `usePopoverDismiss(open, onClose)` in the
 same file, owning the root ref — one hook per concern, house style.
 Gates: client 221, typecheck 4/4, lint, browser e2e 8/8.
+
+## 2026-10-05 · D5: stream tiles + stage — overlays, spotlight, the corner tile
+
+Sixth and last design-overhaul slice. The stage now owns the room:
+RoomLive's main drops its max-w-3xl cap (a 768px ceiling would
+letterbox every tile for nothing) and the joined room's content area
+becomes `relative flex-1 min-h-0` — one fixed-height stage shell, no
+page scroll while watching.
+
+TILES (ShareTile reworked): the caption bar under the video dies;
+name and controls ride ON the video. Name chip bottom-left (gradient
+scrim, truncates at 60%) — full opacity at rest so the sharer is
+always identifiable, drops hard to opacity-15 on tile-hover so it
+never sits over what you're reading, and hovering the chip itself
+wins back full opacity (Tailwind's trailing `!` beats group-hover).
+Controls bottom-right — pin (Pin/PinOff, aria-pressed), mute
+(Volume2/VolumeX) with the volume slider expanding from the mute
+button on hover/focus of the pair (w-0 → w-20), fullscreen
+(Maximize/Minimize), PiP feature-detected as ever
+(PictureInPicture2 / hollow PictureInPicture for exit). The overlay
+is opacity-0 + pointer-events-none at rest (clicks pass through to
+the video surface), revealed by group-hover OR focus-within — the
+keyboard path needs no pointer. Icon-only + aria-labels + titles
+throughout; double-click-fullscreen stays scoped to the video (the
+chip and buttons stay single-purpose). Tiles are sized by their slot
+(h-full w-full, object-contain letterboxing) — no more fixed
+aspect-video cards.
+
+DISTRIBUTION (ShareTiles): the grid fills the stage (h-full +
+auto-rows-fr, gap-2) so ONE share = the whole stage (the "fixed
+small tile" complaint) and tileGrid(n) packs 2+ as before. Pin
+(spotlight) now fills the stage and stacks the rest in a strip that
+is a CONTAINER QUERY, not a media query: `@container` on the list +
+`@min-[900px]:` variants — it measures the actual stage, flipping
+side (w-56, vertical scroll) → bottom (horizontal scroll, w-64
+tiles) at ~900px of stage regardless of viewport chrome. Pin rules
+unchanged: viewer-local, one at a time, auto-unpin when the pinned
+share stops, pinning a lone share allowed.
+
+SELF PREVIEW (SelfPreview reworked): a labelled mini TILE now
+(quiet "You" chip bottom-left — new i18n key `room.live.share.youChip`),
+not a bare video. Placement is RoomStatus's call, resolving plan Q5:
+sharing ALONE → centered as your stage (max-w-lg; an empty black
+stage would read as broken); others sharing → absolute bottom-right
+corner tile (w-60, z-10, shadow) over the stage, out of the
+content's way.
+
+Tests: ShareTile +3 (chip fade contract classes incl. the `!`;
+overlay reveal contract — jsdom can't apply group-hover/focus-within
+pseudo-classes, so the classes ARE the assertion; slider expand
+contract) and the caption-bar double-click test now speaks of the
+chip. ShareTiles pinned test walks the new wrapper row. RoomStatus
++1 (corner-over-stage once others share; alone-case asserts the
+centered wrapper). e2e anchors were already D4-shape and hold
+untouched (list role + video visibility + readyState). Gates:
+server 89, client 225, desktop 46, browser e2e 8/8, desktop e2e
+1/1, typecheck + lint PASS. Not committed — awaiting review.
+
+REVIEW ROUND 1 (same change): one stream still wasn't filling the
+stage — a geometry probe (throwaway e2e measuring the real served
+build) caught the chain: video 694px = 1232×(180/320), the
+aspect-ratio FALLBACK. The App shell was min-h-dvh — growable — so
+heights down the room chain stayed indefinite, h-full degraded to
+auto, the video aspect-sized itself, and the column overflowed into
+page scroll (main 754 > viewport 720). Fix: the old app's 100dvh
+lesson from the plan itself — shell h-dvh overflow-hidden, the
+content column scrolls internally (navbar pinned; landing/admin
+scroll fine), plus min-h-0 on JoinedRoom's root. Post-fix probe:
+main exactly 720−96=624, video fills the stage box letterboxed, no
+page scroll. All gates re-run green (client 225, server 89, desktop
+46, browser e2e 8/8, desktop e2e 1/1, typecheck + lint).
+
+REVIEW ROUND 2 (same change): the self-preview model was confusing —
+a special-case mini corner tile reads as "a small stream". Per
+review: your own share renders like ANY OTHER stream — SelfTile is a
+normal tile in the ShareTiles layout (counts toward tileGrid
+geometry, joins the spotlight strip when a peer is pinned, never
+pinnable itself) wearing a 50% black veil with white "Your Stream"
+(i18n `room.live.share.yourStream`; `youChip` deleted) that lifts on
+hover. No controls on it: it's a mirror, not a watch target.
+SelfPreview.tsx deleted; RoomStatus passes `selfStream` into
+ShareTiles. Gates: client 226, server 89, desktop 46, browser e2e
+8/8, desktop e2e 1/1, typecheck + lint PASS.
+
+REVIEW ROUND 3 (same change): the "Your Stream" label now scales
+with the CARD, not the page — the SelfTile is its own @container and
+the label is text-[6cqw] + nowrap + truncate (probe-verified: 73.8px
+on a 1232px full-stage tile, one line, and proportional down in the
+strip slots). And the App content column gained pb-6, so the stage
+ends 24px above the window bottom — the same gap the streams keep
+below the Room ID row (probe: tileBottomGap 24). All gates re-run
+green.

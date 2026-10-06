@@ -181,9 +181,57 @@ describe("ShareTile", () => {
     fireEvent.doubleClick(videoOf(container));
     expect(box.requestFullscreen).toHaveBeenCalledOnce();
 
-    // The caption bar keeps single-purpose clicks.
+    // The name chip rides the video but is its own element — its
+    // clicks stay single-purpose (no accidental fullscreen).
     fireEvent.doubleClick(screen.getByText("bold-lynx"));
     expect(box.requestFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it("fades the name chip on tile hover and keeps it on chip hover", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(<ShareTile share={share} name="bold-lynx" />);
+
+    // The fade contract is the classes: tile-hover dims hard, the
+    // chip's own hover wins back full opacity (the ! matters).
+    const chip = screen.getByText("bold-lynx");
+    expect(chip.className).toContain("group-hover:opacity-15");
+    expect(chip.className).toContain("hover:opacity-100!");
+  });
+
+  it("carries the hover + keyboard reveal contract on the control overlay", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const onTogglePin = vi.fn();
+
+    render(
+      <ShareTile share={share} name="bold-lynx" onTogglePin={onTogglePin} />,
+    );
+
+    // jsdom cannot apply CSS pseudo-classes (group-hover,
+    // focus-within are resolved at paint), so the contract is
+    // asserted as the classes that implement it: invisible and
+    // click-through at rest, revealed by tile-hover OR focus-within
+    // — the keyboard path needs no pointer.
+    const overlay = screen
+      .getByRole("button", { name: "Fullscreen" })
+      .parentElement as HTMLElement;
+
+    expect(overlay.className).toContain("opacity-0");
+    expect(overlay.className).toContain("pointer-events-none");
+    expect(overlay.className).toContain("group-hover:opacity-100");
+    expect(overlay.className).toContain("focus-within:opacity-100");
+    expect(overlay.className).toContain("focus-within:pointer-events-auto");
+  });
+
+  it("expands the volume slider from its mute button on hover of the pair", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(<ShareTile share={share} name="bold-lynx" />);
+
+    // Compact by default, expands on hover/focus of the volume pair.
+    const slider = screen.getByRole("slider");
+    expect(slider.className).toContain("w-0");
+    expect(slider.className).toContain("group-hover/vol:w-20");
   });
 
   it("fullscreens the tile container", () => {

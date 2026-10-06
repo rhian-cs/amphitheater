@@ -211,7 +211,8 @@
           "1080p30": "1080p · 30 fps (balanced)",
           "720p60": "720p · 60 fps",
           "720p30": "720p · 30 fps (lowest bandwidth)"
-        }
+        },
+        "yourStream": "Your Stream"
       },
       "watch": {
         "listLabel": "Live screen shares",

@@ -135,11 +135,34 @@ describe("RoomStatus", () => {
     expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
 
+    // Sharing alone: the preview is a REAL tile filling the stage
+    // (no special-case widget), veiled and labelled as yours.
+    expect(screen.getByText("Your Stream")).toBeTruthy();
+    expect(
+      screen.getByRole("list", { name: "Live screen shares" }),
+    ).toBeTruthy();
+
     // Set-once concerns fold away mid-share.
     expect(
       screen.queryByRole("button", { name: "Quality" }),
     ).toBeNull();
     expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
+  });
+
+  it("rides the self tile alongside watched shares — veiled, unlabelled peers stay clean", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+
+    const container = renderStatus(
+      JOINED,
+      { phase: "sharing", stream },
+      [{ peerId: "bbbb", video: {} as MediaStreamTrack }],
+    );
+
+    // One watched tile + the veiled self tile, all in the one stage.
+    expect(container.querySelectorAll("video")).toHaveLength(2);
+    expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
+    expect(screen.getByText("Your Stream")).toBeTruthy();
+    expect(screen.getByText("bold-lynx")).toBeTruthy();
   });
 
   it("keeps the quality popover in idle and failed, reporting changes", () => {

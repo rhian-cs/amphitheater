@@ -54,11 +54,17 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex h-dvh flex-col overflow-hidden">
       <Navbar />
       {/* pt-10 keeps pages where they were: the navbar is h-14
-          (56px), so content starts 96px down — the old pt-24 spot. */}
-      <div className="flex flex-1 flex-col items-center px-6 pt-10">
+          (56px), so content starts 96px down — the old pt-24 spot.
+          h-dvh + the scrollable column below is the old app's 100dvh
+          lesson (per the D5 plan): a growable min-h-dvh shell leaves
+          percentage heights in the room-stage chain indefinite, the
+          video falls back to aspect-ratio sizing, and the column
+          overflows the viewport into page scroll. Exact shell height,
+          column scrolls. */}
+      <div className="flex flex-1 flex-col items-center overflow-y-auto px-6 pb-6 pt-10">
         <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<LoginPage />} />

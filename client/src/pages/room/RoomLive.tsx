@@ -43,7 +43,7 @@ export function RoomLive({ room }: { room: RoomView }) {
   }, [session.connection.phase, stop]);
 
   return (
-    <main className="flex min-h-0 w-full max-w-3xl flex-1 flex-col">
+    <main className="flex min-h-0 w-full flex-1 flex-col">
       <RoomStatus
         roomId={room.id}
         connection={session.connection}
