@@ -1,0 +1,6 @@
+/* Brand = amber, matching the app's `primary` token (Tailwind amber ramp). */
+:root {
+  --vp-c-brand-1: oklch(82.8% 0.189 84.429); /* amber-400 */
+  --vp-c-brand-2: oklch(86.9% 0.188 87.51); /* amber-300 */
+  --vp-c-brand-3: oklch(76.9% 0.188 70.08); /* amber-500 */
+}

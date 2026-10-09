@@ -13,3 +13,7 @@ e2e/.tmp/
 
 # Task 6: electron-builder output
 desktop/release/
+
+# VitePress build output + dep-optimization cache
+docs/.vitepress/dist/
+docs/.vitepress/cache/

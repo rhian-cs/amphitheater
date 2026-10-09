@@ -1,6 +1,7 @@
 packages:
   - client
   - desktop
+  - docs
   - e2e
   - server
   - shared

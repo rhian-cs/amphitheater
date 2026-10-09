@@ -1910,3 +1910,58 @@ session resolves). e2e: setup now fills the admin's display name
 authed join is covered end-to-end. Gates: client 234, server 89,
 desktop 47, browser e2e 8/8, typecheck + lint PASS (the
 set-state-in-effect warning in useRoomSocket pre-dates this slice).
+
+## 2026-10-06 · DOC0: docs scaffold — VitePress, mermaid, dormant Pages workflow
+
+First slice of the DOC series (`.scratch/DOCS-PLAN.md`, maintainer-approved
+round 1: VitePress, static GH Pages when public, mermaid, README +
+CONTEXT lean-down later in the series; usage/administration/desktop
+pages and a DuckDNS suggestion page promoted into the pass). Scaffold
+only: placeholder index page with one mermaid diagram, config, tooling,
+workflow — content starts at DOC1.
+
+- `docs/` = `@amphi/docs` workspace package, dev-deps only (the Docker
+  image's filtered install never sees it; root `pnpm build` gains the
+  docs build — VitePress build FAILS on dead links, which is the docs
+  "test"). Deps + justifications: vitepress ^1.6.4 pinned (2.0 is
+  alpha — stay off), vitepress-plugin-mermaid ^2 + mermaid ^11 (the
+  standard mermaid integration, 476k/wk, client-side render), and
+  mermaid's five UNDECLARED runtime deps (dayjs, debug,
+  @braintree/sanitize-url, cytoscape, cytoscape-cose-bilkent) declared
+  in-package — plugin issue #77's clean workaround (brc-dd) so pnpm
+  stays STRICT: no shamefully-hoist, no public-hoist-pattern.
+- THE FIGHT the plan predicted, found live and closed: dev-mode mermaid
+  died with "does not provide an export named 'default'" on fastdom —
+  mermaid rides CJS deps that vite's dev optimizer must prebundle under
+  strict resolution. Fix: `vite.optimizeDeps.include: ["mermaid"]` in
+  the VitePress config (the plugin's documented workaround). Verified
+  by a throwaway Playwright probe against BOTH `vitepress dev` AND the
+  built `vitepress preview`: mermaid svg renders, zero page errors.
+  Probe deleted after use.
+- `config.mts`: `base: "/amphitheater/"` (future GH Pages project URL,
+  set day one so links never re-bake), local search, minimal
+  nav/sidebar (grows per slice — no dead links), `theme/index.ts` +
+  `custom.css` = 3-line amber brand override (`--vp-c-brand-1/2/3` =
+  Tailwind amber-400/300/500, matching the app's primary token).
+- `.github/workflows/docs.yml` = the repo's FIRST workflow, deliberately
+  dormant: workflow_dispatch-only build job (checkout → pnpm via
+  packageManager → node 24 → filtered install → docs build →
+  upload-pages-artifact) runs fine while private; deploy job gated
+  `if: !github.event.repository.private` → actions/deploy-pages, so
+  Pages goes live the day the repo is public (one-time then: Settings
+  → Pages → Source GitHub Actions, flip trigger to push). Recorded
+  decision: a docs-only dispatch workflow does NOT unlock the general
+  CI backlog item (that still rides the publishing-home decision).
+- Tooling wiring: pnpm-workspace packages += docs; root `docs:dev`
+  script; root tsconfig solution references `docs/tsconfig.json`
+  (noEmit; `env.d.ts` declares `*.css` + references vitepress/client —
+  the css side-effect import was the one typecheck error); .gitignore +
+  .prettierignore get `.vitepress/dist` + `cache`.
+
+Gates: typecheck PASS (5 packages — one transient SIGKILL of client tsc
+while five ran concurrently during bring-up; clean since, no script
+changes made), lint PASS (0 docs warnings — oxlint caught the unused
+defineConfig import before I did), server 89 + client 234 + desktop 47
+PASS, docs build green, mermaid render verified dev + preview. Docs:
+this entry, CONTEXT status + package-table row, TASKS queue note.
+Next: DOC1 — Getting Started (Docker + DuckDNS) + the real index page.
