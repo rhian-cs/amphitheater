@@ -1965,3 +1965,59 @@ defineConfig import before I did), server 89 + client 234 + desktop 47
 PASS, docs build green, mermaid render verified dev + preview. Docs:
 this entry, CONTEXT status + package-table row, TASKS queue note.
 Next: DOC1 — Getting Started (Docker + DuckDNS) + the real index page.
+
+## 2026-10-06 · DOC1: Getting Started — Docker, DuckDNS, real landing page
+
+First content slice of the DOC series. Three public pages, nav/sidebar
+wiring, no code changes — docs only, CONTEXT untouched by design (the
+lean-down is DOC7's one topic).
+
+- docs/index.md becomes the real landing page: VitePress home layout
+  (hero + actions + six feature cards + the fan-out mermaid diagram
+  below). Copy carries the values without internals: screen audio
+  never a mic, watching is just a link, watch-party tiles, one small
+  server, admin-created accounts + guest-by-link, ephemeral rooms.
+  The under-construction tip stays (architecture/usage/admin/desktop
+  pages still pending) but now names what's coming.
+- getting-started/docker.md — the full run-it path: prerequisites,
+  clone, .env from example, THE ENV TABLE (every knob with its
+  default and reason: BETTER_AUTH_SECRET/URL, MEDIA_ANNOUNCED +
+  MEDIA_LISTEN as the "can anyone else see my screen" pair, TRUSTED_
+  PROXIES, ALLOWED_ORIGINS, RTC range, DB_PATH, LOG_LEVEL, HOST/PORT
+  pinned by compose + how to move the port), build + first-boot
+  (setup screen creates THE admin, registration closes after), the
+  Caddy block, the firewall truth (TCP 80/443 to the proxy, UDP
+  40000-49999 DIRECT — media never crosses the proxy), update path,
+  data location (one sqlite file on the named volume; bind-mount +
+  SELinux :Z note; rooms in-memory by design), health check, two
+  troubleshooting quick hits.
+- getting-started/duckdns.md — the "works on localhost → friends can
+  reach it" page, framed explicitly as a suggestion (it's the
+  reference deployment's own pattern): claim the subdomain, A record
+  or AAAA for IPv6-only hosts (first-class), dynamic-IP updater (cron
+  curl one-liner with the token-is-a-secret note; linuxserver/duckdns
+  mentioned), the same Caddy block (plain duckdns.org subdomain needs
+  no plugin), the three .env lines, UDP-range reminder. Linked from
+  docker.md's ends; docker.md's table links back.
+- config.mts: nav gains Getting Started; sidebar gains the Getting
+  Started section (Docker, DuckDNS). No dead links anywhere — the
+  build is the test and it's green.
+- Shiki note: the two Caddy blocks + the cron line render as plain
+  text (caddyfile/cron grammars aren't loaded by default; a shiki
+  devDep + markdown.languages entry would light them up — declined
+  for now, one more dep for three tiny blocks; noted for a possible
+  polish pass).
+
+Verification: docs build green (dead-link check passes; links come
+out base-prefixed with .html — confirmed in dist markup), hero +
+mermaid markup present in dist/index.html, env table + duckdns API
+line present in the dist pages. Gates: typecheck PASS, lint PASS
+(three pre-existing warnings elsewhere, zero in docs), desktop 47 +
+client 234 + server 89 PASS. Docs: this entry only (plan: CONTEXT
+touch reserved for DOC0 + DOC7). Next: DOC2 — architecture pages
+(overview, screensharing, networking; two diagrams ported, one new
+topology).
+  Review tweak (maintainer, same session): the hero's second action
+  ("Give it a domain" → duckdns.md) is removed — one action, Get
+  started; DuckDNS stays reachable from the prose link at the page
+  foot and from docker.md.

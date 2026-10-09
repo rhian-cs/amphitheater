@@ -9,12 +9,22 @@ export default withMermaid({
   base: "/amphitheater/",
 
   themeConfig: {
-    nav: [{ text: "Home", link: "/" }],
+    nav: [
+      { text: "Home", link: "/" },
+      { text: "Getting Started", link: "/getting-started/docker" },
+    ],
 
     sidebar: [
       {
         text: "Overview",
         items: [{ text: "What is Amphitheater?", link: "/" }],
+      },
+      {
+        text: "Getting Started",
+        items: [
+          { text: "Run it with Docker", link: "/getting-started/docker" },
+          { text: "A free domain (DuckDNS)", link: "/getting-started/duckdns" },
+        ],
       },
     ],
 

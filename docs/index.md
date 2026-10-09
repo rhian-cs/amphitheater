@@ -1,16 +1,73 @@
-# Amphitheater
+---
+layout: home
 
-A very small, self-hosted screen sharing app: one person shares their
-screen (and its audio) to a room, everyone with the link watches.
+hero:
+  name: Amphitheater
+  text: Self-hosted screen sharing for your friends
+  tagline: Share your screen — and its sound — to a room. Everyone with the link watches in their browser.
+  actions:
+    - theme: brand
+      text: Get started
+      link: /getting-started/docker
 
-::: info
-These docs are under construction — pages are landing as they are
-written.
-:::
+features:
+  - icon: 🖥️
+    title: The screen, with its sound
+    details: >
+      What viewers hear is what the screen is playing. Amphitheater
+      captures screen audio — a microphone is never recorded, never
+      sent, anywhere in the app.
+  - icon: 🔗
+    title: Watching is just a link
+    details: >
+      Viewers open the room link in a browser. No account, no install,
+      no browser extension.
+  - icon: 🎭
+    title: Built for watch parties
+    details: >
+      Several people can share at once; tiles start muted and every
+      tile has its own volume, fullscreen, and picture-in-picture.
+  - icon: 📦
+    title: One small server
+    details: >
+      A single Docker image. SQLite on a volume, no external database,
+      no message broker, no third-party accounts — yours stays yours.
+  - icon: 🔐
+    title: Your door, your keys
+    details: >
+      The first login creates the administrator; every later account
+      is created by an admin. Anyone with a room link joins as a guest.
+  - icon: 🧹
+    title: Rooms are ephemeral
+    details: >
+      A room exists while someone is in it. The last viewer out turns
+      the lights off — nothing to clean up, nothing left running.
+---
+
+## How it works
+
+One person shares. The server fans the stream out to everyone else —
+each viewer gets their own copy of the screen and its audio, and late
+joiners catch up the moment they arrive.
 
 ```mermaid
 flowchart LR
-    S["Sharer<br/>screen + audio"] --> SRV["Server<br/>fan-out"]
+    S["Sharer<br/>screen + its audio"] --> SRV["Amphitheater<br/>fans it out"]
     SRV --> V1["Viewer"]
     SRV --> V2["Viewer"]
+    SRV --> V3["Viewer"]
 ```
+
+It runs as one Docker image behind a TLS-terminating proxy (the guides
+use [Caddy](https://caddyserver.com)). Real-time media travels
+directly between each viewer and the server over UDP — it never passes
+through the proxy.
+
+::: info
+These docs are growing: architecture, usage, administration, and
+desktop-app pages are on the way.
+:::
+
+Ready to run one? Start with [Docker](/getting-started/docker) — and if
+you don't have a domain yet, [DuckDNS](/getting-started/duckdns) is a
+free five-minute fix.
