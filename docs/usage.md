@@ -77,9 +77,11 @@ Every live share gets a tile — several people can share at once and
 each share is its own tile, arranged on the squarest grid that fits.
 When nobody is sharing, the room says so, and anybody can start.
 
-- **Tiles start muted.** Surprise screen audio is rude, and browsers
-  gate sound behind a click anyway. Unmute is one tap; each tile has
-  its own volume.
+- **Tiles start with sound on.** If the browser refuses sound before
+  you've interacted with the page (autoplay policy — a cold
+  deep-link), the tile starts muted instead and one tap unmutes; the
+  tap is the interaction the browser wanted. Each tile has its own
+  volume.
 - **Fullscreen** takes over the monitor properly.
 - **Picture-in-picture** pops a share into a floating window, where
   the browser offers the feature.

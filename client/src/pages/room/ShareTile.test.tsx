@@ -14,9 +14,13 @@ import "../../i18n"; // initializes i18next for useTranslation
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
-/** jsdom has no MediaStream or fullscreen — stub the element surface. */
+/** jsdom has no MediaStream, playback, or fullscreen — stub the element surface. */
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, "play", {
     configurable: true,
     value: vi.fn().mockResolvedValue(undefined),
   });
@@ -48,18 +52,54 @@ describe("ShareTile", () => {
     );
   });
 
-  it("starts muted and unmutes to full volume — per-tile audio is opt-in", () => {
+  it("starts unmuted at full volume — audio on by default", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
     const { container } = render(<ShareTile share={share} name="bold-lynx" />);
 
-    expect(videoOf(container).muted).toBe(true);
+    expect(videoOf(container).muted).toBe(false);
+    expect(videoOf(container).volume).toBe(1);
+    expect(screen.getByRole("button", { name: "Mute" }).tagName).toBe("BUTTON");
 
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+
+    expect(videoOf(container).muted).toBe(true);
+    expect(videoOf(container).volume).toBe(0);
+  });
+
+  it("falls back to muted when the browser refuses unmuted autoplay", async () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const play = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new DOMException(
+          "play() can only be initiated by a user gesture.",
+          "NotAllowedError",
+        ),
+      )
+      .mockResolvedValue(undefined);
+
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+
+    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+
+    // The unmuted attempt's rejection lands on a microtask — flush it.
+    await act(async () => {});
+
+    // Refused unmuted → retried muted → plays; the UI stays truthful.
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(videoOf(container).muted).toBe(true);
+    expect(videoOf(container).volume).toBe(0);
+    expect(screen.getByRole("button", { name: "Unmute" }).tagName).toBe("BUTTON");
+
+    // The button is a real gesture: unmuting takes (and plays).
     fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
 
     expect(videoOf(container).muted).toBe(false);
     expect(videoOf(container).volume).toBe(1);
-    expect(screen.getByRole("button", { name: "Mute" }).tagName).toBe("BUTTON");
   });
 
   it("unmutes when the slider is dragged above zero — the pair is linked", () => {
@@ -67,6 +107,7 @@ describe("ShareTile", () => {
 
     const { container } = render(<ShareTile share={share} name="bold-lynx" />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
 
     expect(videoOf(container).volume).toBe(0.5);
@@ -284,7 +325,7 @@ describe("ShareTile", () => {
       (child) => child.getAttribute("aria-label") ?? "",
     );
 
-    expect(labels).toEqual(["Unmute", "Volume", "Pin", "Fullscreen"]);
+    expect(labels).toEqual(["Mute", "Volume", "Pin", "Fullscreen"]);
   });
 
   it("fullscreens the tile container", () => {

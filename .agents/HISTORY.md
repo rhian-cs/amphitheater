@@ -2462,3 +2462,40 @@ closed, and pin sat leftmost instead of beside fullscreen.
 Gates: client 237 PASS (always-visible-at-fixed-width and flat-order
 mute→slider→pin→fullscreen tests added; hover-expansion test removed),
 typecheck PASS, lint PASS (warnings all pre-existing).
+
+## 2026-10-10 · AUDIO3: tiles unmuted by default, autoplay refusal falls back to muted
+
+Maintainer request: streams audible on join instead of opt-in. The
+old "surprise screen audio is rude" default is retired across code
+and every doc that stated it.
+
+- `useTileAudio`: initial volume is now `DEFAULT_VOLUME` (1) — tiles
+  start unmuted at 100%. When the browser refuses unmuted autoplay
+  (NotAllowedError — a cold deep-link before any interaction with the
+  site), the hook falls back to volume 0 and retries play() muted, so
+  the tile plays rather than freezes; the Unmute button is a real
+  gesture and always works. Only NotAllowedError falls back —
+  AbortErrors from mid-flight track swaps are retried by the next
+  effect run. jsdom's play() returns undefined, hence the
+  `Promise<void> | undefined` cast.
+- `ShareTile`: the hardcoded `muted` JSX attribute is gone (the
+  effect owns element.muted); `autoPlay` STAYS — it covers playback
+  restart across the srcObject swaps when a share's audio track
+  arrives after video.
+- jsdom artifact: its internal attribute-autoplay now logs "Not
+  implemented: HTMLMediaElement's play() method" (~2 stderr lines per
+  run) because the video element is no longer muted — jsdom-internal,
+  not interceptable via prototype stub, tests unaffected.
+- Desktop shell unaffected (Electron requires no gesture).
+- Docs updated everywhere the old default was stated: README feature
+  bullet, docs index watch-party card, usage.md Watching section
+  (with the autoplay-fallback honesty), what-is evening walkthrough,
+  architecture/screensharing.md viewer's-side paragraph. SelfTile
+  stays muted (own-preview; screensharing.md's self-tile sentence
+  untouched). CONTEXT client row updated.
+
+Gates: client 238 PASS (starts-unmuted + autoplay-refusal fallback
+tests added; slider-link tests reworked to mute-first; order test
+expects "Mute"), browser e2e 8/8 PASS (full media pipeline incl.
+readyState on the watcher's tile), docs build green (dead links pass,
+dist refreshed), typecheck PASS, lint PASS (warnings pre-existing).

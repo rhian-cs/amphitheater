@@ -38,9 +38,9 @@ takes the mechanism apart properly.
 3. **Whoever has the thing worth watching hits Share** — picks a
    screen or window, picks a quality, and crucially shares *the sound
    it's playing*. A microphone is never part of it.
-4. **Everyone watches** — tiles start muted (surprise audio is rude),
-   then one tap to unmute, per-share volume, pin the good one to the
-   spotlight.
+4. **Everyone watches** — tiles come with the sound on (muted only
+   where the browser insists before you've interacted with the page),
+   per-share volume, pin the good one to the spotlight.
 5. **The room ends when they leave** — nothing is stored, nothing
    plays back later, and a while after the last person goes, the room
    is cleaned up entirely.

@@ -58,7 +58,6 @@ export function ShareTile({
     >
       <video
         ref={videoRef}
-        muted
         autoPlay
         playsInline
         aria-label={t("room.live.watch.tileLabel", { name })}

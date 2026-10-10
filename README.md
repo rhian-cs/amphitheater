@@ -13,7 +13,7 @@ app, anywhere.
   per viewer
 - **Rooms by link** — no account needed to watch or share
 - **Share profiles** — six quality presets from 720p30 to 1440p60
-- **Muted-by-default tiles** with per-tile volume, fullscreen, and
+- **Sound-on tiles** with per-tile volume, fullscreen, and
   picture-in-picture; pin any share to the spotlight
 - **Accounts with closed registration** — the first login creates the
   admin; every later account is admin-created

@@ -85,8 +85,10 @@ ideas, and the encoder adapts.
 
 ## On the viewer's side
 
-Tiles start **muted** (surprise screen audio is rude, and browsers
-gate unmuted autoplay behind a gesture anyway); each tile has its own
+Tiles start **unmuted**; where the browser refuses unmuted autoplay
+(a cold deep-link before any interaction with the site), the tile
+falls back to muted playback instead of freezing, and the unmute tap
+— a real gesture — always works. Each tile has its own
 volume, fullscreen, and picture-in-picture where the browser ships the
 API. Pinning a share to the spotlight is viewer-local too — everyone
 arranges their own stage. Audio arrives as **screen audio**: what the

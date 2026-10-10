@@ -28,8 +28,8 @@ features:
   - icon: 🎭
     title: Built for watch parties
     details: >
-      Several people can share at once; tiles start muted and every
-      tile has its own volume, fullscreen, and picture-in-picture.
+      Several people can share at once and every tile has its own volume, fullscreen, and
+      picture-in-picture.
   - icon: 📦
     title: One small server
     details: >

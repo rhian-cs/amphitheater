@@ -1,12 +1,25 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchedShare } from "../../media/watchClient";
 import { ShareTiles } from "./ShareTiles";
 import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
+
+// jsdom has no playback and no fullscreen — stub the element surface
+// the tiles touch (the audio hook calls play() on mount).
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "requestFullscreen", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+  Object.defineProperty(HTMLMediaElement.prototype, "play", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+});
 
 const NAMES: Record<string, string> = {
   bbbb: "bold-lynx",

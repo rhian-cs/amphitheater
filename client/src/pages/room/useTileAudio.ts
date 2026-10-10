@@ -7,13 +7,15 @@ const DEFAULT_VOLUME = 1;
 /**
  * Per-tile audio with ONE source of truth: the volume (0–1). Mute is
  * volume zero — not separate state — so the button and slider can
- * never disagree. `lastVolumeRef` remembers the last audible position
- * so unmute restores it (100% if the slider was never moved). Audio
- * starts silent on purpose — browsers block unmuted autoplay without
- * a gesture, and surprise screen audio is rude.
+ * never disagree. Tiles start UNMUTED (maintainer call): where the
+ * browser refuses unmuted autoplay — a cold deep-link before any
+ * interaction with the site — playback falls back to muted rather
+ * than freezing, and the Unmute button (a real gesture) always works.
+ * `lastVolumeRef` remembers the last audible position so unmute
+ * restores it (100% if the slider was never moved).
  */
 export function useTileAudio(videoRef: RefObject<HTMLVideoElement | null>) {
-  const [volume, setVolumeState] = useState(0);
+  const [volume, setVolumeState] = useState(DEFAULT_VOLUME);
   const lastVolumeRef = useRef(DEFAULT_VOLUME);
 
   const isMuted = volume === 0;
@@ -29,10 +31,27 @@ export function useTileAudio(videoRef: RefObject<HTMLVideoElement | null>) {
   };
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.volume = volume;
-      videoRef.current.muted = volume === 0;
-    }
+    const video = videoRef.current;
+
+    if (!video) return;
+
+    video.volume = volume;
+    video.muted = volume === 0;
+
+    if (!video.paused) return;
+
+    // The element's autoPlay attribute covers srcObject swaps; this
+    // call owns the initial start. jsdom's play() returns undefined —
+    // hence the cast — and only NotAllowedError (autoplay refused)
+    // falls back to muted; aborts from a mid-flight track swap are
+    // retried by the next effect run.
+    const attempt = video.play() as Promise<void> | undefined;
+
+    attempt?.catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        setVolumeState(0);
+      }
+    });
   }, [videoRef, volume]);
 
   return { volume, isMuted, toggleMuted, setVolume };
