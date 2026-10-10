@@ -2080,3 +2080,49 @@ Gates: docs build green (dead-link check passes incl. the #configure
 anchor target), typecheck PASS, lint PASS (0 docs warnings), desktop 47
 + client 234 + server 89 PASS. Docs: this entry only. Next: DOC3 — the
 usage guide (using rooms), verified against the live UI while writing.
+
+## 2026-10-06 · DOC3: Usage guide — Using rooms
+
+Third content slice of the DOC series: docs/usage.md, the end-user
+guide to the web app, written against the live UI copy (every quoted
+string and behavior verified against client/src/i18n/en.json and the
+client code, per the plan's "verified against the live UI" clause).
+
+- Rooms in one paragraph: a room is a URL, entry needs no account,
+  accounts exist to create rooms + administer; ephemeral, reaped
+  after the last peer leaves, nothing stored.
+- Getting in: the join row accepts a bare id or a full pasted link
+  (foreign-instance notice is real copy); room ids are 16 lowercase
+  HEX chars (example id fixed from my first draft's non-hex one after
+  checking ROOM_ID_PATTERN — the app's own "letters and numbers"
+  badLink copy is looser than the truth); Create-a-room is the
+  account button, visitors get the hint.
+- Who's who: generated two-word visitor names + live pencil rename
+  (peer-renamed), accounts carry their account name, roster popover
+  with (you).
+- Sharing: the picker (screen/window/tab, tab-or-screen-with-audio is
+  the watch-party trick, never a mic), the SIX-preset quality table
+  with the picker's exact labels incl. annotations (1440p60 best
+  quality, 1080p30 balanced default, 720p30 lowest bandwidth) and a
+  reach-for-it-when column; quality is chosen before share and before
+  retry, hidden mid-share; Cancel while starting; stop via button or
+  the browser's own bar; the veiled local-preview "Your Stream" tile
+  explained as a mirror; one-share-per-person stated plainly.
+- Watching: tile per sharer (simultaneous sharers, squarest grid),
+  muted-by-default with the two reasons, per-tile volume, fullscreen,
+  PiP where the browser ships it, pin-to-spotlight incl. the
+  pinned-lone-share-stays-big rule and viewer-local framing.
+- Room header: room id vs full-URL copy; roster/quality popovers.
+- When things end: honest ended reasons with rejoin-is-a-reload
+  framing; no auto-reconnect stated as a feature (the app doesn't
+  pretend a drop didn't happen).
+- Desktop tip box: per-app audio + system picker pointer to the
+  desktop page (still pending, no dead link).
+- Wiring: sidebar gains the Usage section (Using rooms); index tip
+  now names administration + desktop as pending, foot links the usage
+  page. No mermaid on this page by design — prose guide; build +
+  markup check confirm it landed.
+
+Gates: docs build green (dead links pass), typecheck PASS, lint PASS
+(0 docs warnings), desktop 47 + client 234 + server 89 PASS. Docs:
+this entry only. Next: DOC4 — administration page.

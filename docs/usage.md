@@ -1,0 +1,110 @@
+# Using rooms
+
+The everyday guide to the web app: joining, sharing, watching. If you
+run the server, start at [the Docker guide](/getting-started/docker);
+for what happens under the hood, see
+[how screen sharing works](/architecture/screensharing).
+
+## Rooms, in one paragraph
+
+A room is a URL. Anyone who has it can walk in and watch; being in a
+room needs no account. Accounts exist so *someone* can create rooms
+(and administer the server) — visitors join, share, and watch with
+nothing but the link. Rooms are ephemeral: when the last person
+leaves, the room is cleaned up a short while later. Nothing is stored,
+nothing plays back later.
+
+## Getting into a room
+
+**Joining** — paste into the join row on the home page. It accepts a
+bare room id (`9f3c07d1a4b2e856`) or the full link someone sent you
+(`https://your-host/r/9f3c07d1a4b2e856`). If you paste a link to a
+*different* Amphitheater server, the app tells you so — rooms live on
+the server that created them.
+
+**Creating** — sign in, press **Create a room**, and you're placed in
+it with a link to hand out (the room header has a copy button for the
+full URL). Visitors see a hint instead: creating rooms is an account
+thing.
+
+## Who's who
+
+Visitors get a friendly generated name — two words, like
+`clever-ridge` — and can rename themselves any time with the pencil in
+the top bar; the new name is announced live to everyone in the room.
+Accounts carry their account name into every room automatically; no
+pencil, no surprises.
+
+The roster lives in the room header: everyone currently in the room,
+with **(you)** next to your own entry.
+
+## Sharing your screen
+
+Hit **Share your screen**. Your browser (or system, on the desktop
+app) asks what to capture — a whole screen, a window, or a browser
+tab. Picking a **tab or screen with audio** is the whole trick to
+watch parties: viewers hear exactly what the shared surface is
+playing. A microphone is never part of the capture.
+
+Before you start, pick a **quality** preset — it sets what the capture
+aims for and the upload it promises:
+
+| The picker says | Aims for | Upload | Reach for it when |
+| --------------- | -------- | ------ | ----------------- |
+| 1440p · 60 fps (best quality) | 2560×1440 @ 60 | 8 Mbps | a big screen with motion, on a fat uplink |
+| 1440p · 30 fps | 2560×1440 @ 30 | 5 Mbps | text and video on a 1440p screen |
+| 1080p · 60 fps | 1920×1080 @ 60 | 4 Mbps | games and sports |
+| 1080p · 30 fps (balanced) | 1920×1080 @ 30 | 2.5 Mbps | the default — right nearly always |
+| 720p · 60 fps | 1280×720 @ 60 | 2 Mbps | motion on a thinner uplink |
+| 720p · 30 fps (lowest bandwidth) | 1280×720 @ 30 | 1.2 Mbps | metered connections |
+
+Quality is chosen *before* sharing (and again before a retry — if a
+share fails, dropping a preset is the first thing to try). While the
+picker is up you can **Cancel** cleanly. To stop, use **Stop
+sharing** — or the stop bar your browser shows; both do the same
+thing.
+
+While you share, your own video appears as a dimmed tile labeled
+**Your Stream**: it's your local preview (a mirror, not something you
+watch), dimmed so it doesn't compete with the real audience view.
+
+One share per person: to switch what you're sharing, stop first, then
+share again (the app tells you if you forget).
+
+## Watching
+
+Every live share gets a tile — several people can share at once and
+each share is its own tile, arranged on the squarest grid that fits.
+When nobody is sharing, the room says so, and anybody can start.
+
+- **Tiles start muted.** Surprise screen audio is rude, and browsers
+  gate sound behind a click anyway. Unmute is one tap; each tile has
+  its own volume.
+- **Fullscreen** takes over the monitor properly.
+- **Picture-in-picture** pops a share into a floating window, where
+  the browser offers the feature.
+- **Pin** promotes a share to the spotlight: it fills the stage while
+  the other tiles wait in a strip. Pinning a lone share is allowed on
+  purpose — it stays big when a second sharer joins. Pinning is
+  private to you; everyone arranges their own stage.
+
+## The room header
+
+Two things worth knowing: the **room id** (the short code, if you ever
+need to say it out loud) and **Copy room link** — the full URL, ready
+to paste into a chat. The roster and quality/app-audio controls also
+live in the header's popovers.
+
+## When things end
+
+The app doesn't pretend a dropped connection didn't happen: the room
+ends honestly, with a reason — *connection lost, reload to rejoin*;
+*this room is full*; *this room is gone* (it sat empty long enough to
+be cleaned up). Rejoining after a drop is one reload; the room and
+everyone in it are still there.
+
+::: tip Desktop bonus
+The desktop app adds a per-application audio picker (share the game's
+sound but not your notification chimes) and the system screen picker
+on Linux. Its page has the details.
+:::

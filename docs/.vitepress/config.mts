@@ -35,6 +35,10 @@ export default withMermaid({
           { text: "Networking", link: "/architecture/networking" },
         ],
       },
+      {
+        text: "Usage",
+        items: [{ text: "Using rooms", link: "/usage" }],
+      },
     ],
 
     search: { provider: "local" },
