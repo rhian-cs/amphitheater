@@ -48,7 +48,7 @@ describe("ShareTile", () => {
     );
   });
 
-  it("starts muted and unmutes on the button — per-tile audio is opt-in", () => {
+  it("starts muted and unmutes to full volume — per-tile audio is opt-in", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
     const { container } = render(<ShareTile share={share} name="bold-lynx" />);
@@ -58,10 +58,11 @@ describe("ShareTile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
 
     expect(videoOf(container).muted).toBe(false);
+    expect(videoOf(container).volume).toBe(1);
     expect(screen.getByRole("button", { name: "Mute" }).tagName).toBe("BUTTON");
   });
 
-  it("drives the video element's volume from the slider", () => {
+  it("unmutes when the slider is dragged above zero — the pair is linked", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
     const { container } = render(<ShareTile share={share} name="bold-lynx" />);
@@ -69,6 +70,37 @@ describe("ShareTile", () => {
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
 
     expect(videoOf(container).volume).toBe(0.5);
+    expect(videoOf(container).muted).toBe(false);
+    expect(screen.getByRole("button", { name: "Mute" }).tagName).toBe("BUTTON");
+  });
+
+  it("mutes when the slider hits zero — the button state follows", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+
+    expect(videoOf(container).muted).toBe(true);
+    expect(screen.getByRole("button", { name: "Unmute" }).tagName).toBe("BUTTON");
+  });
+
+  it("unmute restores the last audible volume, not the default", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+
+    expect(videoOf(container).muted).toBe(true);
+    expect((screen.getByRole("slider") as HTMLInputElement).value).toBe("0");
+
+    fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+
+    expect(videoOf(container).volume).toBe(0.5);
+    expect(videoOf(container).muted).toBe(false);
   });
 
   it("shows no pin control unless the parent passes one", () => {

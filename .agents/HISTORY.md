@@ -2413,3 +2413,30 @@ shows its face outside the app itself.
 
 Gates: docs build green (dead links pass), typecheck PASS (config.mts
 touched), lint PASS (warnings all pre-existing).
+
+## 2026-10-10 · AUDIO1: tile mute button and volume slider are linked
+
+Maintainer request: the per-tile mute button and volume slider were
+independent states — mute retained the old volume, dragging the slider
+while muted did nothing audible, and the two controls could disagree.
+
+- `useTileAudio` rewritten around ONE source of truth: `volume` (0–1).
+  `isMuted` is derived (`volume === 0`), never separate state, so the
+  button and slider can never desync again.
+- Unmute restores `lastVolumeRef` — the last non-zero slider position,
+  seeded at `DEFAULT_VOLUME = 1` (100% by default, previously set
+  volume after any drag). Muting zeroes the volume; dragging above
+  zero unmutes and updates the restore point; dragging to zero mutes.
+- Effect still writes both `element.volume` and `element.muted`
+  (React's JSX `muted` prop is unreliable across re-renders; the
+  imperative pattern stays).
+- Muted-by-default start unchanged (autoplay policy + politeness).
+- `ShareTile` adapted to the new hook shape only (`isMuted`,
+  `toggleMuted`) — slider visibility/pin position deliberately NOT
+  touched here; that is the next slice (AUDIO2).
+- No persistence of lastVolume: per-tile, in-memory, session-scoped.
+
+Gates: client 236 PASS (unmute-to-100%, drag-above-zero unmutes,
+drag-to-zero mutes, restore-0.5-not-1 added; old standalone
+slider-drives-volume test absorbed), typecheck PASS (hook return shape
+renamed), lint PASS (warnings all pre-existing).

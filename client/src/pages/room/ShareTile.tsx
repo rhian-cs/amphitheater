@@ -47,7 +47,7 @@ export function ShareTile({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useShareVideo(videoRef, share);
-  const { muted, volume, setMuted, setVolume } = useTileAudio(videoRef);
+  const { isMuted, volume, toggleMuted, setVolume } = useTileAudio(videoRef);
   const { isFullscreen, toggle: toggleFullscreen } = useTileFullscreen(boxRef);
   const { canPip, isPip, toggle: togglePip } = useTilePip(videoRef);
 
@@ -98,12 +98,12 @@ export function ShareTile({
         <div className="group/vol flex items-center">
           <button
             type="button"
-            aria-label={muted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
-            title={muted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
-            onClick={() => setMuted((current) => !current)}
+            aria-label={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
+            title={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
+            onClick={toggleMuted}
             className={tileButtonClassName()}
           >
-            {muted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
+            {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
           </button>
           {/* Compact by default; expands from the mute button on
               hover/focus of the volume pair. */}
