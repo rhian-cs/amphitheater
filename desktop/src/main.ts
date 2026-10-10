@@ -15,6 +15,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
 import { resolveClientRoot } from "./clientRoot.js";
+import { resolveIconPath } from "./iconPath.js";
 import { installAudioBridge } from "./audioBridge.js";
 import { createNodeBinaryLookup } from "./pwNodeProps.js";
 import {
@@ -106,6 +107,13 @@ function createWindow() {
     minWidth: 720,
     minHeight: 480,
     autoHideMenuBar: true,
+    // Linux does not inherit a window icon from the package — without
+    // this the taskbar/alt-tab shows Electron's default (the .desktop
+    // entry only covers app-grid launchers).
+    icon: resolveIconPath({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+    }),
     backgroundColor: "#0a0a0a", // the client's neutral-950 backdrop
     title: "Amphitheater",
     webPreferences: {

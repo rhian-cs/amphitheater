@@ -58,12 +58,13 @@ reach the host for the challenge and the site.
 
 ## Tell Amphitheater its name
 
-Three lines in `.env`, then recreate the container:
+Three values in the compose file's `environment` block, then
+recreate the container:
 
-```sh
-BETTER_AUTH_URL=https://amphi-yourname.duckdns.org
-AMPHI_MEDIA_ANNOUNCED_IP=<the public address the name resolves to>
-AMPHI_TRUSTED_PROXIES=127.0.0.1, ::1
+```yaml
+      BETTER_AUTH_URL: https://amphi-yourname.duckdns.org
+      AMPHI_MEDIA_ANNOUNCED_IP: <the public address the name resolves to>
+      AMPHI_TRUSTED_PROXIES: "127.0.0.1, ::1"
 ```
 
 ```sh

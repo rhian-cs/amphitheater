@@ -23,22 +23,25 @@ app, anywhere.
   glance
 - **Linux desktop app** — the same client in a native shell with
   per-application audio and the Wayland system picker
-- **One Docker image** behind any TLS proxy; SQLite, no external
-  services
+- **One Docker image** (published at
+  `rhianmoraes/amphitheater`) behind any TLS proxy; SQLite, no
+  external services
 
 ## Quickstart
 
+The image is public on Docker Hub — a taste takes one command:
+
 ```sh
-git clone https://github.com/<your-username>/amphitheater.git
-cd amphitheater
-cp .env.example .env    # set BETTER_AUTH_SECRET (openssl rand -base64 32)
-docker compose up -d --build
+docker run -d --rm --name amphitheater --network host \
+  -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
+  rhianmoraes/amphitheater:latest
 ```
 
-Open `http://localhost:3000` — the first login creates the
-administrator account. For TLS, a real domain, remote viewers, and
-everything production, the [docs](#documentation) pick up exactly
-here.
+Open `http://127.0.0.1:3000` — the first login creates the
+administrator account. For the persistent setup — compose file,
+TLS, a real domain, remote viewers — the [docs](#documentation)
+pick up exactly here. Working on the source instead? That's
+[below](#development).
 
 ## Documentation
 

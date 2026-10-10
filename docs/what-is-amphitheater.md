@@ -70,8 +70,8 @@ takes the mechanism apart properly.
 
 ## Where to go next
 
-- [Run one with Docker](/getting-started/docker) — from clone to a
-  working server in minutes.
+- [Run one with Docker](/getting-started/docker) — from one
+  `docker pull` to a working server in minutes.
 - [Using rooms](/usage) — the everyday guide: sharing, watching,
   identities.
 - [The architecture](/architecture/overview) — how the pieces fit, for

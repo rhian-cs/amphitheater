@@ -1,50 +1,91 @@
 # Run it with Docker
 
-Amphitheater ships as a single image that serves everything — the web
-app, the API, and the real-time media plane. The reference deployment
-is Docker behind a TLS-terminating proxy ([Caddy](https://caddyserver.com))
-on a Linux host; any ACME-capable proxy works the same way.
+Amphitheater ships as a single public image —
+`rhianmoraes/amphitheater` on Docker Hub — that serves everything:
+the web app, the API, and the real-time media plane. No source
+checkout, no build. The reference deployment is Docker behind a
+TLS-terminating proxy ([Caddy](https://caddyserver.com)) on a Linux
+host; any ACME-capable proxy works the same way.
 
-What you'll end up with: one container, one proxy block, and a URL your
-friends can open.
+What you'll end up with: one container, one proxy block, and a URL
+your friends can open.
 
 ## Prerequisites
 
 - **Docker** with the compose plugin
 - **A TLS reverse proxy** on the same host (this guide assumes Caddy;
   nginx or anything that terminates TLS and passes WebSocket upgrades
-  works too)
-- **A domain** pointed at the host — optional to start, required for
-  visitors. Don't have one? [A free DuckDNS name takes five
-  minutes](/getting-started/duckdns).
+  works too) — optional for a local test, required for visitors
 
-## Get the code
+## Try it in one command
 
-```sh
-git clone https://github.com/<your-username>/amphitheater.git
-cd amphitheater
-```
-
-## Configure
-
-Copy the example environment and fill it in — the compose file loads
-`.env`:
+On the machine itself, before any proxy or domain:
 
 ```sh
-cp .env.example .env
+docker run -d --rm --name amphitheater --network host \
+  -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
+  rhianmoraes/amphitheater:latest
 ```
 
-The two values you must not skip:
+Open `http://127.0.0.1:3000` — the first login screen becomes the
+setup screen (more on that below). Screen capture requires a secure
+context, so sharing works from `localhost` now; anything off-machine
+needs the HTTPS setup below.
+
+Done tasting? `docker rm -f amphitheater` and nothing is left.
+
+## Set up for real: the compose file
+
+Save this as `docker-compose.yml` anywhere on the host:
+
+```yaml
+services:
+  amphitheater:
+    image: rhianmoraes/amphitheater:latest   # or pin a version: :0.1.0
+    container_name: amphitheater
+    restart: unless-stopped
+    # Host networking, not bridge NAT: the real-time media plane
+    # needs a real interface and its UDP port range. The HTTP
+    # listener stays on loopback for the proxy (HOST below).
+    network_mode: host
+    environment:
+      # HTTP stays on loopback; Caddy (next section) fronts it.
+      HOST: 127.0.0.1
+      PORT: "3000"
+      # Signs login sessions — required. Generate with:
+      #   openssl rand -base64 32
+      BETTER_AUTH_SECRET: "<a random value>"
+      # The public origin once TLS is up:
+      BETTER_AUTH_URL: https://amphi.example.com
+      # The "can anyone else see my screen" pair — see the table below.
+      AMPHI_MEDIA_LISTEN_IP: 0.0.0.0
+      AMPHI_MEDIA_ANNOUNCED_IP: "<your host's public address>"
+      # Login rate limits count real clients behind the proxy:
+      AMPHI_TRUSTED_PROXIES: "127.0.0.1, ::1"
+    volumes:
+      - amphitheater-data:/data
+
+volumes:
+  amphitheater-data:
+```
+
+Edit the three quoted values — the secret, your domain, and the
+public address — then:
 
 ```sh
-# signs login sessions; the server refuses to boot in production without one
-openssl rand -base64 32        # paste the output as the value
-
-BETTER_AUTH_SECRET=<that output>
-BETTER_AUTH_URL=https://amphi.example.duckdns.org
+docker compose up -d
+docker compose logs -f
 ```
 
-Every setting, in one table:
+::: tip Prefer secrets out of the file?
+Move the environment values into a `.env` beside the compose file and
+add `env_file: .env` to the service — compose loads it the same way.
+:::
+
+Everything logs — joins, shares, room lifecycle, ICE connections — so
+the log stream is the first place to look when something's off.
+
+### Every setting, in one table
 
 | Variable                      | Required?                  | Default            | What it does |
 | ----------------------------- | -------------------------- | ------------------ | ------------ |
@@ -58,35 +99,18 @@ Every setting, in one table:
 | `AMPHI_RTC_MAX_PORT`          | no                         | `49999`            | Upper end of the UDP media range. |
 | `AMPHI_DB_PATH`               | no                         | `/data/amphi.db`   | The **app database**: accounts and sessions. The image's default is on the data volume; leave it unless you mount elsewhere. |
 | `AMPHI_METRICS_DB_PATH`       | no                         | `/data/metrics.db` | The **metrics database**: traffic history and whatever measurements join it later. Retention-pruned and safe to leave out of backups — losing it costs history, never accounts. |
-| `AMPHI_METRICS_RETENTION_DAYS`| no                         | `14`              | How long metrics history is kept before pruning. |
+| `AMPHI_METRICS_RETENTION_DAYS`| no                         | `14`               | How long metrics history is kept before pruning. |
 | `LOG_LEVEL`                   | no                         | `info`             | `debug` for chatty logs, `warn`/`error` for quiet. |
-| `HOST` / `PORT`               | set by compose             | `127.0.0.1` / `3000` | Where the HTTP listener binds (loopback, for the proxy). If 3000 is taken on your host, check with `ss -tlnp` and change it in `compose.yaml`'s `environment` block. |
+| `HOST` / `PORT`               | set in the example         | `127.0.0.1` / `3000` | Where the HTTP listener binds (loopback, for the proxy). If 3000 is taken on your host, check with `ss -tlnp` and change it. |
 
 ::: tip
 `AMPHI_MEDIA_ANNOUNCED_IP` and `AMPHI_MEDIA_LISTEN_IP` together are the
 "can anyone else see my screen" pair: the first is the address
 browsers dial, the second is the interface the server listens on. On a
 typical host they're `your.public.ip` and `0.0.0.0`. IPv6-only hosts
-are fully supported — use the host's public IPv6 address.
+are fully supported — use the host's public IPv6 address. Don't have
+a domain? [A free DuckDNS name takes five minutes](/getting-started/duckdns).
 :::
-
-## Launch
-
-```sh
-docker compose up -d --build
-```
-
-The first build takes a few minutes — the real-time media engine is
-compiled from source in the builder stage. The finished runtime image
-is slim (`node:24-slim`, no compiler toolchain) and runs as a non-root
-user. Follow along:
-
-```sh
-docker compose logs -f
-```
-
-Everything logs — joins, shares, room lifecycle, ICE connections — so
-the log stream is the first place to look when something's off.
 
 ## First boot: create the admin
 
@@ -99,16 +123,26 @@ accounts are handed out by an admin.
 
 ## Terminate TLS with Caddy
 
-On the host (outside Docker), give the site its name:
+Install Caddy on the host (outside Docker) — [the official
+repos](https://caddyserver.com/docs/install) have packages for every
+major distro. The whole `Caddyfile` for a single-site host is one
+block; put yours at `/etc/caddy/Caddyfile`:
 
 ```text
-amphi.example.duckdns.org {
+amphi.example.com {
     reverse_proxy 127.0.0.1:3000
 }
 ```
 
-That's the whole block — Caddy obtains and renews the certificate
-automatically and passes WebSocket upgrades transparently. Real-time
+Then reload:
+
+```sh
+sudo systemctl reload caddy
+```
+
+That's the whole file — Caddy obtains and renews the certificate
+automatically (make sure TCP 80 + 443 reach the host for the ACME
+challenges) and passes WebSocket upgrades transparently. Real-time
 media never crosses the proxy (next section).
 
 ## Open the firewall
@@ -124,8 +158,8 @@ Two directions, one rule each:
 ## Updating
 
 ```sh
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
 Accounts and sessions survive — they live on the `amphitheater-data`

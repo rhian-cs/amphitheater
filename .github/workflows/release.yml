@@ -1,0 +1,120 @@
+# The release pipeline. One tag push (v*) runs three jobs: green
+# gates first (releases deserve them as much as reviews), then the
+# Docker image onto Docker Hub and the Linux AppImage onto a GitHub
+# Release. Publishing decisions live in CONTEXT.md (Deployment):
+# the Docker Hub repo is public (maintainer call, 2026-10-10 — the
+# image carries no Relay-derived code); this GitHub repo stays
+# private for now, so release assets are sign-in-only downloads
+# until the repo — and the upstream-license question that gates the
+# desktop build — is settled.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # reads packageManager
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+
+  docker:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # v1.2.3 → rhianmoraes/amphitheater:1.2.3 + :latest. The build
+      # itself happens inside the Dockerfile — no pnpm on this job.
+      - name: Derive image tags
+        id: tags
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "tags<<EOF"
+            echo "rhianmoraes/amphitheater:${version}"
+            echo "rhianmoraes/amphitheater:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+
+  appimage:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # The root (by name) supplies generate-license-file for
+      # dist:linux's notices step; the three closures are everything
+      # dist:linux builds. Server/e2e/docs stay out — nothing on
+      # this job needs them (same filter pattern the Dockerfile
+      # proved for its closure).
+      - name: Install (desktop closure + workspace root)
+        run: >
+          pnpm install --frozen-lockfile
+          --filter amphitheater
+          --filter "@amphi/shared..."
+          --filter "@amphi/client..."
+          --filter "@amphi/desktop..."
+
+      - name: Build the AppImage
+        run: pnpm dist:linux
+
+      # Curated notes win when present (.github/release-notes/<tag>.md,
+      # committed with the release slice); GitHub's generated notes
+      # are the fallback, not the default.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          appimage="desktop/release/amphitheater-${version}-x86_64.AppImage"
+          checksum="${appimage}.sha256"
+          sha256sum "$appimage" > "$checksum"
+
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          notes_flag="--generate-notes"
+          if [ -f "$notes" ]; then
+            notes_flag="--notes-file $notes"
+          fi
+
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Amphitheater ${version}" \
+            "$notes_flag" \
+            "$appimage" "$checksum"

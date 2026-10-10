@@ -2805,3 +2805,81 @@ phrase ("a container limit" in the yardstick sentence). The
 readFile import survives (statm). Recoverable from git if the
 OOM-predictor view is ever wanted again. Gates: server 107
 (−3), client 256 (−1), e2e 8/8, typecheck, docs build.
+
+## 2026-10-10 · v0.1.0 — release pipeline (Docker Hub + GitHub Releases) + Linux window icon
+
+Maintainer asked for the first tagged release: image on Docker Hub
+(`rhianmoraes/amphitheater`), GitHub Release carrying the Linux
+AppImage, and a working icon on the Linux desktop. Plan approved
+before coding (two slices).
+
+**Slice 1 — the window icon.** The AppImage *package* was already
+correct (hicolor 512, `Icon=`, `StartupWMClass=` — verified in
+squashfs-root), but `BrowserWindow` never got `icon:`, so Linux
+taskbars/alt-tab showed Electron's default — the .desktop entry only
+saves launchers that resolve WM_CLASS. Fix mirrors clientRoot.ts
+exactly: `desktop/src/iconPath.ts` (pure resolver, packaged =
+`resources/icon.png`, dev = `desktop/build/icon.png` — src/../ and
+dist/../ agree), `extraResources` stages `build/icon.png → icon.png`
+in electron-builder.yml (same pattern as `web`), BrowserWindow passes
+it. Verified: rebuilt AppImage carries resources/icon.png (512 RGBA,
+byte-identical); the visual taskbar check joins CAPTURE-CHECKLIST
+(brand icon, not Electron default). Desktop 49 (+2 resolver tests),
+typecheck green.
+
+**Slice 2 — version + pipeline.** All seven package.jsons 0.0.0 →
+0.1.0 together (root drives /api/health + About — the Dockerfile
+already copies it to /app/package.json; desktop drives the artifact
+name). `.github/workflows/release.yml` on tag push `v*`: `checks`
+(full install → typecheck + lint + test; safe on a fresh runner —
+`-r test` is client/desktop/server vitest only, no Playwright
+browsers) gates two publishers: `docker` (login-action +
+build-push-action → `<version>` + `latest`; build stays inside the
+Dockerfile) and `appimage` (filtered install incl. root-by-name for
+generate-license-file → `pnpm dist:linux` → `gh release create` with
+the AppImage + .sha256). Release notes: curated
+`.github/release-notes/<tag>.md` wins, `--generate-notes` is the
+fallback — rejected semantic-release/release-please/git-cliff (all
+assume conventional commits + automated tagging; this repo is prose
+commits, maintainer-tagged by design). amd64-only (arm64 = emulated
+mediasoup worker builds, not worth it yet).
+
+**Publishing decisions (maintainer, on the record):** Docker Hub repo
+PUBLIC — image carries no Relay-derived code (Dockerfile filters to
+server+client closures); maintainer accepted public binary
+distribution of the non-desktop code while the source license stays
+deferred. GitHub repo stays PRIVATE for now → the AppImage asset
+(which contains vendored Relay code) is a sign-in-only download;
+going public still rides the upstream license conversation. The
+"publishing-home" queue item is settled for v0.1.0: Docker Hub +
+GitHub Releases.
+
+Docs: docker.md Updating gains the pull-instead-of-build path
+(compose swap `build: .` → `image:`), README's Docker bullet names
+the published image, desktop.md's "downloads arrive with public
+availability" replaced by the Releases reality (sign-in while
+private). CONTEXT: status, Deployment (release pipeline paragraph),
+Attribution (the two decisions). Maintainer prerequisites before
+tagging: Docker Hub repo created (public), access token + repo
+secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` on GitHub.
+
+**Docs rework (same review cycle): the published image is the primary
+download.** Maintainer: docs should gear toward outside viewers while
+staying usable for their own server. docker.md rewritten pull-first —
+no source checkout anywhere (the repo is private; the clone path was
+unusable prose for the actual audience): a one-command `docker run`
+taste (carries BETTER_AUTH_SECRET inline because the image runs
+NODE_ENV=production and refuses to boot without it; secure-context
+honesty: sharing works from localhost, off-machine needs the HTTPS
+setup), then a complete copy-paste `docker-compose.yml` with the
+environment inline (env_file kept as a tip, not the path), then the
+FULL single-site Caddyfile at /etc/caddy/Caddyfile + reload command
+(was a bare block). Updating is now `pull && up -d` primary, the
+build-from-checkout path demoted out of the page. duckdns.md's env
+snippet re-aimed at the compose environment block; what-is link line
+says "from one docker pull"; README Quickstart swapped to the
+docker-run taste + docs pointer (clone stays under Development). Docs
+build green (dead links pass).
+
+Releases home confirmed by maintainer: github.com/rhian-cs/amphitheater/releases
+(now linked from docs/desktop.md).

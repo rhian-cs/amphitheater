@@ -23,19 +23,24 @@ feed CONTEXT — this file stays the agent-facing truth.
 **Status: Tasks 3 (users + admin), 3f (bearer auth), 4 (mediasoup SFU,
 both client sides), 5a–5c (shell, cross-origin/instance UX, Linux
 capture + per-app audio), 6 (About/licenses + AppImage; CI piece
-deferred with the publishing home), 8 (Docker + deployment) complete;
+shipped with v0.1.0 below), 8 (Docker + deployment) complete;
 Task 7 (Windows portable) deprioritized; D-series design overhaul
 complete; DOC series (docs site + README + this lean-down) complete;
 Task 9b (admin vitals phase 1: memory/CPU/uptime) landed (`c2b0c34`; the memory section was later redesigned to one stacked system bar — node/mediasoup/other);
 Task 9c (network history: per-room in/out bytes + room sessions,
-persisted, graphed in the pane) implemented.**
-HEAD `c2b0c34` plus this slice. Gate counts at last full run: server
-110, client 255, desktop 47, browser e2e 8/8, typecheck + lint green
+persisted, graphed in the pane) implemented. v0.1.0 released: Linux
+window icon fix + tag-triggered pipeline (checks → Docker Hub
+`rhianmoraes/amphitheater:<version>` + GitHub Release with the
+AppImage); all packages at 0.1.0.**
+Gate counts at last full run: server 107, client 256, desktop 49,
+browser e2e 8/8, typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
-set-state-in-effect pattern). **Next session starts with: Task 9c
-review of the network-history slice.** Outstanding manual capture rows:
-`.scratch/CAPTURE-CHECKLIST.md`. Human queue (maintainer): trademark
-search, upstream license conversation, publishing-home decision.
+set-state-in-effect pattern). **Next session starts with: review of
+the v0.1.0 release slice.** Outstanding manual capture rows:
+`.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
+queue (maintainer): trademark search, upstream license conversation
+(gates the public flip: repo + AppImage downloads). Publishing home
+settled for v0.1.0 — see Deployment + Attribution.
 
 Full design rationale lives in the predecessor project's notes (outside
 this repo); the slice-by-slice build plan lives in local, uncommitted
@@ -216,9 +221,12 @@ are always allowed).
 
 ## Deployment (Docker)
 
-User-facing guide: `docs/getting-started/docker.md` (env table, Caddy,
+User-facing guide: `docs/getting-started/docker.md` (pull-first: a
+one-command `docker run` taste, a complete copy-paste compose file
+with inline environment, the full single-site Caddyfile, env table,
 firewall, updating, data location) + `docs/getting-started/duckdns.md`
-(domain). This section keeps the internal notes.
+(domain; its env snippet now points at the compose environment block).
+This section keeps the internal notes.
 
 - **One image serves everything** — API, SPA, room ws, RTC plane
   (deploy-time unity: the client build ships inside, and `welcome`'s
@@ -240,6 +248,18 @@ firewall, updating, data location) + `docs/getting-started/duckdns.md`
   better-auth rate limiting per-client via X-Forwarded-For (fallback =
   one shared bucket, logged on first hit); `BETTER_AUTH_URL` (public
   origin) silences better-auth's base-URL warning. Verified in-container.
+- **Release pipeline** (`.github/workflows/release.yml`, tag push
+  `v*`): `checks` (full install → typecheck + lint + test) gates two
+  publishers — `docker` pushes `rhianmoraes/amphitheater:<version>`
+  + `:latest` (Docker Hub repo is PUBLIC, maintainer call 2026-10-10;
+  the image carries no Relay-derived code), `appimage` builds via
+  `pnpm dist:linux` and opens the GitHub Release with the AppImage +
+  sha256 (release notes: curated `.github/release-notes/<tag>.md`
+  wins, `--generate-notes` falls back). Versions move in all seven
+  package.jsons together; root drives `/api/health` + About, desktop
+  drives the artifact name. amd64-only for now. Prerequisites
+  (maintainer, one-time): Docker Hub repo + access token, secrets
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
 - **Container verification (reusable recipe)**: run the image with host
   networking on the e2e port (`PORT=4318`, narrow RTC range,
   `AMPHI_MEDIA_ANNOUNCED_IP=127.0.0.1`, throwaway secret) and
@@ -271,6 +291,13 @@ firewall, updating, data location) + `docs/getting-started/duckdns.md`
 
 - Repo license: **deferred** (decided; revisit before any public
   release).
+- **v0.1.0 publishing decisions (2026-10-10)**: Docker Hub repo
+  `rhianmoraes/amphitheater` is PUBLIC — maintainer accepted public
+  binary distribution of the server/client (the image carries no
+  Relay-derived code) while the source license stays deferred; the
+  GitHub repo stays PRIVATE, so the AppImage release asset (vendored
+  Relay code inside) is a sign-in-only download — the go-public flip
+  still rides the upstream license conversation.
 - The vendored Relay-derived code is upstream-**UNLICENSED** at copy
   time — used with the upstream author's knowledge for private
   deployments. This **gates public release** of the desktop builds

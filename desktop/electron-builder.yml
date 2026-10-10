@@ -15,10 +15,15 @@ files:
   # main.ts's NOTICES_PATH — asar root here, package root in dev.
   - THIRD_PARTY_NOTICES.txt
 # The built client rides OUTSIDE the asar as plain resources/web —
-# static files, resolved by desktop/src/clientRoot.ts.
+# static files, resolved by desktop/src/clientRoot.ts. build/icon.png
+# rides beside it as resources/icon.png — the BrowserWindow icon at
+# runtime (desktop/src/iconPath.ts); the hicolor set inside the
+# AppImage serves desktop environments, not the window.
 extraResources:
   - from: ../client/dist
     to: web
+  - from: build/icon.png
+    to: icon.png
 # The vendored addon's prebuilt .node cannot dlopen from inside an
 # asar; unpack it (smartUnpack usually catches this — explicit beats
 # a silent load failure in the wild).

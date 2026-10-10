@@ -20,12 +20,13 @@ If it won't launch, your distribution likely lacks FUSE for AppImages;
 install it (most distros call the package `fuse2` or `libfuse2`) or run
 with `--appimage-extract-and-run`.
 
-Ready-made downloads arrive with public availability. Until then you
-can build the AppImage yourself from the source:
+Ready-made downloads live on [the project's GitHub
+Releases](https://github.com/rhian-cs/amphitheater/releases) (while
+the repository is private, sign in to download). Or build
+the AppImage yourself from a source checkout:
 
 ```sh
-git clone https://github.com/<your-username>/amphitheater.git
-cd amphitheater
+cd amphitheater        # the repository root
 pnpm install
 pnpm dist:linux
 # → desktop/release/amphitheater-<version>-x64.AppImage
