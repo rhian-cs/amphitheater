@@ -2355,3 +2355,35 @@ Gates: typecheck PASS, lint PASS, desktop 47 + client 234 + server 89
 PASS, docs build green (nothing docs-side touched — guards run per
 agreement). The DOC series is COMPLETE. Next: Task 9a — vitals-v2
 design slice in front of the maintainer.
+
+## 2026-10-10 · BRAND: logos — desktop icon, favicon, navbar mark
+
+The maintainer supplied two 1080×1080 logo PNGs; this slice wires them
+in everywhere the product shows a face.
+
+- `brand/` (new, repo root): the two originals, verbatim, as the
+  canonical sources — `Amphitheater_Rounded_Gradient.png` (colored) +
+  `Amphitheater_Transparent_White.png`. Every derivative regenerates
+  from here (ImageMagick, sizes below); nothing edits the originals.
+- Desktop icon: `desktop/build/icon.png` = colored logo at 512×512 —
+  electron-builder's default buildResources lookup, zero config.
+  Verified by building the AppImage and extracting: embeds
+  `usr/share/icons/hicolor/512x512/apps/amphitheater.png`,
+  `.desktop` says `Icon=amphitheater`. (Gotcha: a 1080 source ships as
+  a single nonstandard 1080 hicolor entry; 512 is the size the tooling
+  treats as standard — keep build/icon.png at 512.)
+- Favicon: `client/public/favicon.png` = colored at 512×512,
+  `index.html` link retargeted from the old placeholder `favicon.svg`
+  (deleted). dist verified: png present, svg gone, html references it.
+- Navbar mark: `client/src/assets/logo-white.png` = white at 128×128
+  (rendered size-6 = 24 px, a touch taller than the text it sits next
+  to), imported through Vite (hashed asset), a
+  decorative img left of the instance host in the home link. The link
+  became a flex row; `truncate` moved onto an inner span so long hosts
+  still ellipsize (truncate on a flex container doesn't reach the
+  text).
+
+No i18n (decorative image), no new deps. Navbar test's
+`textContent === "localhost"` unaffected (alt="" contributes nothing).
+Gates: client 234 PASS, typecheck PASS, lint PASS (warnings all
+pre-existing), client build green, AppImage built + inspected.

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { LogIn, LogOut, Pencil, Settings, Shield } from "lucide-react";
+import whiteLogo from "../assets/logo-white.png";
 import { isValidDisplayName } from "@amphi/shared/names";
 import { signOut, useSessionUser } from "../auth";
 import {
@@ -162,9 +163,12 @@ export function Navbar() {
       <Link
         to="/"
         title={origin}
-        className="truncate text-sm font-semibold tracking-tight text-neutral-200 transition hover:text-primary-strong"
+        className="flex min-w-0 items-center gap-2 text-neutral-200 transition hover:text-primary-strong"
       >
-        {host}
+        <img src={whiteLogo} alt="" aria-hidden className="size-10 shrink-0" />
+        <span className="truncate text-sm font-semibold tracking-tight">
+          {host}
+        </span>
       </Link>
 
       <div className="flex min-w-0 items-center gap-3 sm:gap-4">
