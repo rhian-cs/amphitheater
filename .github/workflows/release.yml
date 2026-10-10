@@ -108,13 +108,17 @@ jobs:
           sha256sum "$appimage" > "$checksum"
 
           notes=".github/release-notes/${GITHUB_REF_NAME}.md"
-          notes_flag="--generate-notes"
+          # Flags as separate words (set -- + "$@"), never one
+          # string: "--notes-file <path>" expanded as a single
+          # argument is rejected as an unknown flag (v0.1.0 run one).
           if [ -f "$notes" ]; then
-            notes_flag="--notes-file $notes"
+            set -- --notes-file "$notes"
+          else
+            set -- --generate-notes
           fi
 
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Amphitheater ${version}" \
-            "$notes_flag" \
+            "$@" \
             "$appimage" "$checksum"
