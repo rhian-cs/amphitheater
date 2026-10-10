@@ -2793,3 +2793,15 @@ cascades MiB→GiB (8049 MiB is "7.9 GiB", 16 GiB renders "16.0"),
 jsdom CSSOM normalizes width "0.00%"→"0%". Docs: administration.md
 server-card memory section rewritten. Gates: client 257, e2e 8/8,
 typecheck, lint 7 (pre-existing), docs build.
+
+**Post-9c cleanup (same session): unused stuff removed.** The stacked
+memory bar left the vitals API's cgroup container fields
+unconsumed; maintainer said remove. Died: parseCgroupBytes +
+readCgroup + HostMemory's container fields (stats.ts — hostMemory is
+now os.totalmem/freemem, one line), AdminMemoryVitals' two container
+fields (shared), their parseCgroupBytes unit tests + the
+cgroup-ignoring VitalsCard test, and a stale administration.md
+phrase ("a container limit" in the yardstick sentence). The
+readFile import survives (statm). Recoverable from git if the
+OOM-predictor view is ever wanted again. Gates: server 107
+(−3), client 256 (−1), e2e 8/8, typecheck, docs build.

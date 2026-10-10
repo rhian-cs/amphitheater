@@ -127,21 +127,4 @@ describe("VitalsCard memory bar (one stacked bar, system total)", () => {
     expect(bar.children[2].getAttribute("style")).toBe("width: 0%;");
   });
 
-  it("ignores container cgroup fields — one bar, the system's", () => {
-    render(
-      <VitalsCard
-        vitals={{
-          ...BASE_VITALS,
-          memory: {
-            ...BASE_VITALS.memory,
-            containerCurrentBytes: 412_000_000,
-            containerMaxBytes: 1024 ** 3,
-          },
-        }}
-      />,
-    );
-
-    expect(screen.queryByText(/Container/)).toBeNull();
-    expect(screen.queryByText(/of 1.0 GiB/)).toBeNull();
-  });
 });

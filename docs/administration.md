@@ -65,8 +65,8 @@ machine your amphitheater runs on, refreshed with everything else.
   a dash; the next refresh five seconds later is a real number.
 
 Nothing here is a setting — the card is a read-only picture, and every
-value is labeled with what it's measured against (a peak, a container
-limit, one core), so the bars never need decoding.
+value is labeled with what it's measured against (a peak, one core),
+so the bars never need decoding.
 
 ## Network history
 

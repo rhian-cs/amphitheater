@@ -8,13 +8,13 @@ import type { Worker } from "mediasoup/types";
  * here is a pure function or a fixed-path read-only file read — no
  * child_process, no user-influenced input anywhere in the path, so
  * the stats surface cannot become an execution surface. Expected
- * absences (/proc off-Linux, no cgroup v2) silently yield undefined;
- * unexpected failures are the caller's to log.
+ * absences (/proc off-Linux) silently yield undefined; unexpected
+ * failures are the caller's to log.
  *
  * Units discipline: every memory field is BYTES at this boundary.
  * The sources disagree — getrusage ru_maxrss is KB on Linux,
- * /proc/<pid>/statm is pages, cgroup files and memoryUsage() are
- * bytes — and are converted here, exactly once.
+ * /proc/<pid>/statm is pages, memoryUsage() is bytes — and are
+ * converted here, exactly once.
  *
  * CPU-% semantics: module state keeps the previous sample; each read
  * reports usage over the window since the previous read. With the
@@ -49,20 +49,6 @@ export function parseStatm(text: string): number | undefined {
     residentPages >= 0;
 
   return isWellFormed ? residentPages * PAGE_SIZE : undefined;
-}
-
-/** cgroup v2 memory files: a byte count, or the literal "max" (= the
- *  group has no limit, e.g. a Docker container without --memory).
- *  Returns undefined for anything unparseable. */
-export function parseCgroupBytes(text: string): number | null | undefined {
-  const trimmed = text.trim();
-
-  if (trimmed === "max") return null;
-  if (!/^\d+$/.test(trimmed)) return undefined;
-
-  const bytes = Number(trimmed);
-
-  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : undefined;
 }
 
 // ---- Node process ---------------------------------------------------------
@@ -161,39 +147,13 @@ async function currentRssByPid(pid: number): Promise<number | undefined> {
   }
 }
 
-// ---- host / container memory -------------------------------------------------
+// ---- host memory -------------------------------------------------------------
 
 export type HostMemory = {
   totalBytes: number;
   freeBytes: number;
-  containerCurrentBytes?: number;
-  containerMaxBytes?: number | null;
 };
 
-async function readCgroup(
-  file: "memory.current" | "memory.max",
-): Promise<number | null | undefined> {
-  try {
-    return parseCgroupBytes(
-      await readFile(`/sys/fs/cgroup/${file}`, "utf8"),
-    );
-  } catch {
-    return undefined; // fixed literal paths; absence is normal
-  }
-}
-
-/** os.* is NOT container-aware (it reports the host); when a cgroup v2
- *  is mounted, its files are the truth about the container's budget. */
 export async function hostMemory(): Promise<HostMemory> {
-  const out: HostMemory = { totalBytes: totalmem(), freeBytes: freemem() };
-
-  const current = await readCgroup("memory.current");
-
-  if (typeof current === "number") out.containerCurrentBytes = current;
-
-  const max = await readCgroup("memory.max");
-
-  if (max !== undefined) out.containerMaxBytes = max;
-
-  return out;
+  return { totalBytes: totalmem(), freeBytes: freemem() };
 }

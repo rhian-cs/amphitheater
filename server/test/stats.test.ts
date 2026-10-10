@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Worker } from "mediasoup/types";
 import {
   hostMemory,
-  parseCgroupBytes,
   parseStatm,
   processVitals,
   workerVitals,
@@ -21,23 +20,6 @@ describe("parseStatm", () => {
     expect(parseStatm("garbage")).toBeUndefined();
     expect(parseStatm("")).toBeUndefined();
     expect(parseStatm("-1 -2")).toBeUndefined();
-  });
-});
-
-describe("parseCgroupBytes", () => {
-  it("maps the literal 'max' to null (no cgroup limit)", () => {
-    expect(parseCgroupBytes("max")).toBeNull();
-    expect(parseCgroupBytes("max\n")).toBeNull();
-  });
-
-  it("parses byte counts", () => {
-    expect(parseCgroupBytes("123456\n")).toBe(123456);
-    expect(parseCgroupBytes("0")).toBe(0);
-  });
-
-  it("rejects non-numeric input", () => {
-    expect(parseCgroupBytes("12x")).toBeUndefined();
-    expect(parseCgroupBytes("")).toBeUndefined();
   });
 });
 
@@ -96,14 +78,10 @@ describe("workerVitals", () => {
 });
 
 describe("hostMemory", () => {
-  it("reports host totals; container fields only when a cgroup exists", async () => {
+  it("reports host totals", async () => {
     const memory = await hostMemory();
 
     expect(memory.totalBytes).toBeGreaterThan(0);
     expect(memory.freeBytes).toBeGreaterThanOrEqual(0);
-
-    if (memory.containerCurrentBytes !== undefined) {
-      expect(memory.containerCurrentBytes).toBeGreaterThan(0);
-    }
   });
 });

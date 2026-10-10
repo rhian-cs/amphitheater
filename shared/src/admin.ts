@@ -45,13 +45,10 @@ export type AdminWorkerVitals = {
   cpuPercent: number | null;
 };
 
-/** Host memory; container fields exist only under a cgroup v2. */
+/** Host memory. */
 export type AdminMemoryVitals = {
   totalBytes: number;
   freeBytes: number;
-  containerCurrentBytes?: number;
-  /** null = cgroup present but unlimited. */
-  containerMaxBytes?: number | null;
 };
 
 /** GET /api/admin/vitals payload — phase 1: memory, CPU, uptime. */
