@@ -2387,3 +2387,29 @@ No i18n (decorative image), no new deps. Navbar test's
 `textContent === "localhost"` unaffected (alt="" contributes nothing).
 Gates: client 234 PASS, typecheck PASS, lint PASS (warnings all
 pre-existing), client build green, AppImage built + inspected.
+
+## 2026-10-10 · BRAND2: logo into README + docs site branding
+
+Maintainer follow-up to BRAND: the logo appears wherever the project
+shows its face outside the app itself.
+
+- README.md: colored logo centered (width 160) above the h1,
+  referencing `brand/Amphitheater_Rounded_Gradient.png` in-repo (no
+  new derivative — GitHub camo handles it); DOC6's no-screenshot
+  default untouched otherwise.
+- Docs site, three standard VitePress branding spots, all from the
+  colored logo (site is light+dark; white would vanish in light):
+  - `docs/public/logo.png` (512) → home hero image (`index.md`
+    frontmatter) + navbar logo (`themeConfig.logo`) — both auto
+    base-prefixed by VitePress.
+  - `docs/public/favicon.png` (256) → `head` icon link. GOTCHA
+    verified by building: `head` entries do NOT get `withBase` — the
+    href must be hand-prefixed `/amphitheater/favicon.png` or the
+    favicon 404s under the base (navbar/hero do get it automatically).
+  - dist verified: favicon link, navbar `VPImage logo`, and hero
+    `alt="Amphitheater logo"` all resolve under `/amphitheater/`.
+- Docs row in CONTEXT notes the hand-prefix gotcha; brand-assets note
+  gains the docs/README derivatives.
+
+Gates: docs build green (dead links pass), typecheck PASS (config.mts
+touched), lint PASS (warnings all pre-existing).

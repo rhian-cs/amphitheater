@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="brand/Amphitheater_Rounded_Gradient.png" width="160" alt="Amphitheater logo" />
+</p>
+
 # Amphitheater
 
 A very small, self-hosted screen sharing app. Share your screen — and

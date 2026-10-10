@@ -5,6 +5,9 @@ hero:
   name: Amphitheater
   text: Self-hosted screen sharing for your friends
   tagline: Share your screen — and its sound — to a room. Everyone with the link watches in their browser.
+  image:
+    src: /logo.png
+    alt: Amphitheater logo
   actions:
     - theme: brand
       text: Get started

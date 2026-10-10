@@ -8,7 +8,10 @@ export default withMermaid({
   description: "A very small, self-hosted screen sharing app.",
   base: "/amphitheater/",
 
+  head: [["link", { rel: "icon", href: "/amphitheater/favicon.png" }]],
+
   themeConfig: {
+    logo: "/logo.png",
     nav: [
       { text: "Home", link: "/" },
       { text: "Getting Started", link: "/getting-started/docker" },
