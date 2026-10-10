@@ -96,6 +96,9 @@ export function createMedia(opts: MediaOptions = {}) {
     listProducers: (roomId: string): ProducerView[] =>
       state.listProducers(roomId),
 
+    /** Read-only transport walk — the network sampler's view. */
+    forEachTransport: state.forEachTransport,
+
     close: (): void => router.close(),
 
     /** The live worker for vitals; null while media idles. */

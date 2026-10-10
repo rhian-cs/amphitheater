@@ -2593,3 +2593,182 @@ held: no task numbers, no scratch paths, no predecessor naming; UI
 literals in quotes/bold (code formatting stays for commands/paths).
 Gates: docs build green (dead-link check passes), client 249 + server
 101 + typecheck still green from the round before.
+
+## 2026-10-10 · 9c — network history (phase 2): per-room traffic, persisted, graphed
+
+Maintainer opened phase 2 with the use case that settled the old
+pane-vs-/metrics question: "if Linode emails me about too much
+network, I want to verify it's the app doing its job, not a
+compromise — which rooms, and the usage." Per-room attribution is
+something external dashboards fundamentally can't see (host-level
+exporters measure NIC totals), so: pane it is, app-sampled,
+app-stored (VITALS-V2 §7 Option B retired for this purpose — a host
+dashboard remains a fine complement).
+
+Decisions baked in:
+- **Storage = the existing SQLite** (`data/amphi.db`), drizzle
+  migration `20261010164038`: `network_sample` (t, room_id, in/out
+  bytes, peers; PK t+room) + `room_session` (room_id PK, started_at,
+  ended_at nullable). Survives restarts, which the after-the-fact
+  use case demands. This moves "only users/sessions persist" — the
+  maintainer's request is the scope move; CONTEXT non-goals updated.
+- **Direction = the provider bill's**: IN = send-transport
+  bytesReceived (sharer uplinks), OUT = recv-transport bytesSent
+  (viewer fan-out — the side that trips alerts). Diffed from
+  mediasoup's cumulative counters per 10 s tick; exact over the
+  window, no bitrate-smoothing.
+- **Room lifetimes are first-class** (the ask): registry gains
+  `onCreate` (mirrors `onReap`), wired in app.ts to session rows;
+  crash recovery closes orphaned live sessions at their last sample
+  on boot; graceful shutdown closes them at stop.
+- **Occupied rooms with no transports still get zero-byte rows** —
+  occupancy is half the forensic answer, and zero-traffic rooms are
+  how you prove the app WASN'T the one moving bytes.
+- **Retention 14 days** (provider emails arrive days late), pruned at
+  boot + daily. Sampling every 10 s; read() downsamples to ≤480
+  buckets per request, fixed-length points (idle included — zero is
+  data), per-bucket peers = busiest tick's app-wide sum.
+- **Chart hand-rolled SVG** (~60 lines, no new dep — a chart lib
+  would be the first client dep added for one card; justified in
+  reverse): out amber / in neutral, gridlines at quarters with a
+  1/2/5×10ⁿ axis ceiling, 4 time labels, pointer-hover crosshair.
+  Numbers over geometry per the 9b lesson: a readout line always
+  shows a concrete point (hovered, else latest) with rates + watchers;
+  live durations derive from the history's `toMs`, not `Date.now()`
+  (render stays pure — lint agreed).
+- API: `GET /api/admin/network?window=1h|24h|7d` (admin-gated; bad
+  params fall back to 24h — a bad query must not 500 the pane).
+  Client: `NetworkCard` under the vitals card, own 5 s poll hook
+  (`useNetworkHistory`) sharing the pane rhythm; room-session table
+  live-first sorted by bytes; `formatBitrate` (decimal Mb/s,
+  provider units) + `formatDuration`.
+
+Honest edges, documented in administration.md: the first 10 s of a
+share are baseline-only (pre-observation bytes unknowable), and a
+crash-killed room ends at its last sample, not the crash instant.
+
+Tests: server `netHistory.test.ts` (7: direction diffing, zero-row
+occupancy, live-first ordering, boot recovery, shutdown close,
+bucket math incl. busiest-tick peers + idle buckets, downsampling +
+retention prune) + admin route tests (403, shape, window fallback);
+client NetworkCard (totals/peak paragraph, readout, live badge,
+empty state, window picker, stale alert keeps last data) + format
+tests. E2E extended: the pane's Network region shows the created
+room as live through the real server + sqlite. Gates: server 109,
+client 255, browser e2e 8/8, typecheck + lint green, docs build
+green. Docs: administration.md "Network history" section + README
+bullet. Uncommitted, awaiting review.
+
+**Review round 1 (same session): chart wheel retired.** Maintainer
+pushed back on the hand-rolled SVG — rule 3 says battle-tested
+library. Options weighed (recharts 3 / chart.js 4 + wrapper / uPlot):
+recharts 3 won (React 19 native since 3.0, declarative SVG, numeric
+X axis needs no date adapter, MIT, very active; ~50 KB gz
+tree-shaken — noise next to mediasoup-client). uPlot rejected
+(smallest but imperative + thin docs — we'd hand-write the wrapper,
+re-inventing a smaller wheel); chart.js viable but options-soup +
+date-adapter dep. Swap: RateChart is now ResponsiveContainer +
+AreaChart (out = amber area, in = neutral line, animation off — the
+5 s poll would flicker), CartesianGrid horizontal-only, 3-tick Y axis
+in formatBitrate units, time XAxis with minTickGap, custom Tooltip
+rendering the same readout row as the always-on latest-point line.
+Deleted with the hand-roll: geometry constants, hover-move math,
+niceCeiling, hoverIndex state (HistoryBody is stateless again).
+Colors stay tokens via CSS vars (var(--color-primary) etc.).
+NetworkCard.test stubs recharts (jsdom has no ResizeObserver; the
+suite asserts text — real rendering is library territory, that being
+the point of the swap, and the browser e2e covers the page). Gates:
+client 255, e2e 8/8, typecheck/lint green. CONTEXT client row +
+dep line updated with the justification.
+
+**Review round 2 (same session):** four maintainer notes. (1) The
+docs' "honest edges" paragraph compacted to one sentence (sampling is
+10 s — first-tick and crash-moment both land inside that margin).
+(2) Migration folder renamed 20261010164038_gorgeous_praxagora →
+20261010164038_network_history (drizzle-kit's random name; safe —
+no journal references it in this setup). (3) Retention question —
+already built: 14-day prune at boot + daily (RETENTION_MS); volume
+math: 8,640 rows/day/active-room ≈ 0.4 MB — bounded, no env knob
+added (constant; change on request). (4) SQL-injection question:
+drizzle sql`` interpolates values as BOUND PARAMETERS, never
+concatenation — but the right fix was removing the raw fragments
+entirely: every sql`` use replaced with typed operators (eq/lt/gte/
+or/isNotNull/desc); netHistory.ts now contains zero raw SQL, making
+the question unaskable. Server 109 PASS, typecheck green, docs green.
+Storage alternatives (asked, answered in conversation): in-memory
+ring (loses crash evidence — the provider email arrives days later),
+JSONL log (hand-rolled query/retention engine, second persistence
+mechanism), TSDB/rrd/prometheus (new server or cardinality
+anti-pattern with random room ids) — SQLite stays the right fit at
+0.1 writes/s with one process and an existing db.
+
+**Review round 3 (same session): storage split, retention knob,
+all-time window.** Maintainer: samples shouldn't bloat the backed-up
+db (they're honestly deletable), retention should be env-
+configurable (default 14d), and the card should offer all-time. Done:
+(1) Network history moved to its OWN SQLite file — `data/network.db`
+by default, `AMPHI_NET_DB_PATH` to override, defaulting beside
+`AMPHI_DB_PATH` so custom paths (e2e mktemp, deployments) keep the
+pair together and isolated. Migration chains split: `networkSchema.ts`
++ `drizzle.network.config.ts` → `drizzle-network/` (drizzle-kit's
+`tablesFilter` turned out to be push-only, so the split is by schema
+FILE — tool-supported, no fighting); auth chain back to
+auth-tables-only. `openNetworkDatabase()` in db/connection.ts;
+`buildApp` takes `netDb` (one app shape holds); logs announce both
+dbs + the retention horizon. (2) `AMPHI_NET_RETENTION_DAYS` (default
+14; invalid/≤0 values fall back to 14 rather than silently zeroing
+retention). (3) `window=all`: spans from earliest stored evidence
+(sample or session start; empty store falls back to a 24 h span of
+zeros), still ≤480 buckets. Shared type, route whitelist, client
+picker ("All time") updated. Docs: docker env table gains both knobs
++ the backup-excludable note; administration.md network section
+rewritten accordingly. Security-review interlude: an rm-then-
+regenerate compound command was declined; redone generate-first-
+verify-then-remove. Gates: server 110 (all-time window test added),
+client 255, e2e 8/8, typecheck/lint green, docs build green.
+
+**Review round 4 (same session): naming + true independence.**
+Maintainer: no if/else coupling between the databases — each must be
+independent — and the second db is the METRICS database (room for
+future metric families), the first is the APP database. Done:
+`openDatabase`/`openNetworkDatabase` → `openAppDatabase`/
+`openMetricsDatabase`, a symmetric pair over one shared
+`openSqliteAt(path, migrationsFolder)` (the `:memory:` conditional
+died too — `mkdir "."` recursive is a no-op, `ensureDirectory` needs
+no branch). The cross-db coupling is deleted: `networkSibling()`
+(deriving the default path from AMPHI_DB_PATH) is gone — metrics.db
+has its own DEFAULT_METRICS_DB_PATH and its own
+`AMPHI_METRICS_DB_PATH`; neither database knows the other exists.
+Renames: `networkSchema.ts` → `metricsSchema.ts` (header: further
+metric families join it), `drizzle.network.config.ts` →
+`drizzle.metrics.config.ts` → out `drizzle-metrics/` (migration
+folder `20261010214159_metrics_init`, same timestamp prefix so
+ordering/hash semantics hold), script `db:generate:metrics`,
+`AMPHI_METRICS_RETENTION_DAYS`, AppOptions `metricsDb`/
+`metricsRetentionMs`, logs "app db:" / "metrics db:". Dockerfile ENV
+gains `AMPHI_METRICS_DB_PATH=/data/metrics.db` (on the data volume,
+same treatment as AMPHI_DB_PATH); e2e webServer gets its own
+mktemp metrics db — the pair now provably isolated. Docs: docker env
+table (app db / metrics db rows), administration.md wording.
+Feature names stay network-flavored where they describe the FEATURE
+(netHistory.ts, /api/admin/network, NetworkCard) — only the
+database-facing names changed. Gates: server 110, e2e 8/8, docs
+green, typecheck green, lint 7 warnings (pre-existing set).
+
+**Review round 5 (same session): Dockerfile fix, caught by the
+maintainer's review ask.** The round-4 ENV addition was syntactically
+broken — the `\` continuation ended at AMPHI_DB_PATH, making the
+metrics line an "unknown instruction" (build failure at best; a
+silently unset var at worst, which would park metrics.db at
+/app/data — off the volume, lost every rebuild). Fixed the
+continuation, updated the knob comment to name both dbs. Verified
+three ways: `docker build --check` clean; full image built under a
+throwaway tag (amphitheater:metrics-smoke, not touching the deployed
+`amphitheater` tag); booted with a throwaway BETTER_AUTH_SECRET —
+logs show "app db: open" + "metrics db: open, retention set" with
+both files on /data owned by node, server listening. Confirmed by
+reading: compose pins only HOST/PORT so both db paths flow from
+image ENV; drizzle-metrics/ ships via the same COPY+deploy mechanism
+as drizzle/ (no "files" whitelist, .dockerignore doesn't exclude
+it). Smoke container + tag removed; build layers stay cached for
+the next real build.

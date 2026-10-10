@@ -3,10 +3,12 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { useSessionUser } from "../../auth";
 import { CreateAccountForm } from "./CreateAccountForm";
+import { NetworkCard } from "./NetworkCard";
 import { OneTimePasswordCard } from "./OneTimePasswordCard";
 import { RoomsTable } from "./RoomsTable";
 import { UsersTable } from "./UsersTable";
 import { useAdminSnapshot } from "./useAdminSnapshot";
+import { useNetworkHistory } from "./useNetworkHistory";
 import { VitalsCard } from "./VitalsCard";
 import type { CreateAccountResponse } from "@amphi/shared/admin";
 
@@ -21,6 +23,7 @@ export function AdminPage() {
   const { snapshot, loadFailed, refresh } = useAdminSnapshot(
     user?.role === "admin",
   );
+  const network = useNetworkHistory(user?.role === "admin");
   const [handOff, setHandOff] = useState<CreateAccountResponse | null>(null);
 
   if (isPending) {
@@ -53,6 +56,14 @@ export function AdminPage() {
       )}
 
       {snapshot?.vitals && <VitalsCard vitals={snapshot.vitals} className="mt-6" />}
+
+      <NetworkCard
+        history={network.history}
+        window={network.window}
+        onWindowChange={network.setWindow}
+        loadFailed={network.loadFailed}
+        className="mt-6"
+      />
 
       <CreateAccountForm
         onCreated={(response) => {

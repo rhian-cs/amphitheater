@@ -77,6 +77,32 @@ Nothing here is a setting — the card is a read-only picture, and every
 value is labeled with what it's measured against (a peak, a container
 limit, one core), so the bars never need decoding.
 
+## Network history
+
+Below the server card, the **network card** answers the question that
+comes up days after the fact: *your provider emails you about heavy
+traffic — was it the amphitheater doing its job, or something else on
+the box?* The server keeps a record of every room's traffic (fourteen
+days by default — `AMPHI_METRICS_RETENTION_DAYS` to change it) in the
+**metrics database**, a separate file (`metrics.db`) from the app
+database that holds accounts — so it's easy to leave out of backups:
+losing it costs history, never accounts.
+
+- **The graph** shows traffic over the last hour, day, week, or all
+  kept history — switchable at the top right. **Out** (amber) is what the server sent
+to viewers — the side provider alerts are usually about, and the side
+that grows with every extra watcher. **In** (neutral) is what sharers
+sent up. Hover the graph to read any moment: rates at that time and
+how many people were watching.
+- **Rooms in this window** lists every room that ran, newest traffic
+first, live ones marked — when each started and ended, how long it
+ran, how much it moved in each direction, and the most people it
+held. A room that ran but moved nothing still shows up, which is how
+you prove the app *wasn't* the one moving bytes.
+
+Sampling is every ten seconds — a share's first tick and a crash's
+exact end moment both land inside that margin.
+
 ## Roles, deletes, and the guardrails
 
 Accounts are either **users** or **administrators**. Administrators see

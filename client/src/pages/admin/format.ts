@@ -40,3 +40,24 @@ export function formatUptime(ms: number): string {
 export function formatPercent(percent: number | null): string {
   return percent == null ? "—" : `${percent.toFixed(1)} %`;
 }
+
+/** Bytes-per-second → "4.1 Mb/s" (provider units, decimal). */
+export function formatBitrate(bytesPerSecond: number | null | undefined): string {
+  if (bytesPerSecond == null || !Number.isFinite(bytesPerSecond)) return "—";
+
+  const megabits = (bytesPerSecond * 8) / 1_000_000;
+
+  if (megabits < 0.1) return "< 0.1 Mb/s";
+
+  return `${megabits >= 100 ? Math.round(megabits) : megabits.toFixed(1)} Mb/s`;
+}
+
+/** Span → "1h 23m" / "45m" (room session length). */
+export function formatDuration(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+
+  if (hours > 0) return `${hours}h ${totalMinutes % 60}m`;
+
+  return `${totalMinutes}m`;
+}

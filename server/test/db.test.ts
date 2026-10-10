@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { openDatabase } from "../src/db/connection.js";
+import { openAppDatabase } from "../src/db/connection.js";
 import { session, user } from "../src/db/schema.js";
 
 /** Re-openable temp dir proves the on-disk migration path, not just :memory:. */
@@ -15,7 +15,7 @@ afterAll(() => {
 
 describe("database + migrations (3a)", () => {
   it("applies committed migrations to a fresh in-memory database", () => {
-    const { db, sqlite } = openDatabase(":memory:");
+    const { db, sqlite } = openAppDatabase(":memory:");
 
     db.insert(user)
       .values({ id: "u1", name: "Ada", email: "ada@amphi.local" })
@@ -33,7 +33,7 @@ describe("database + migrations (3a)", () => {
   });
 
   it("enforces the unique username constraint", () => {
-    const { db, sqlite } = openDatabase(":memory:");
+    const { db, sqlite } = openAppDatabase(":memory:");
 
     db.insert(user)
       .values({ id: "u1", name: "Ada", email: "a@amphi.local", username: "ada" })
@@ -49,7 +49,7 @@ describe("database + migrations (3a)", () => {
   });
 
   it("cascades user deletion to sessions (FK enforcement is on)", () => {
-    const { db, sqlite } = openDatabase(":memory:");
+    const { db, sqlite } = openAppDatabase(":memory:");
 
     db.insert(user).values({ id: "u1", name: "Ada", email: "a@amphi.local" }).run();
     db.insert(session)
@@ -71,10 +71,10 @@ describe("database + migrations (3a)", () => {
   it("re-opening a file database is idempotent (migrations skip)", () => {
     const path = join(dir, "reopen.db");
 
-    const first = openDatabase(path);
+    const first = openAppDatabase(path);
     first.sqlite.close();
 
-    const second = openDatabase(path); // would throw on re-applying 0000
+    const second = openAppDatabase(path); // would throw on re-applying 0000
 
     expect(
       second.sqlite.prepare("select count(*) from user").get(),

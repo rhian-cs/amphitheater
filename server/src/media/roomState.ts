@@ -1,5 +1,9 @@
-import type { PeerId, ProducerView } from "@amphi/shared/protocol";
-import type { Producer } from "mediasoup/types";
+import type {
+  MediaDirection,
+  PeerId,
+  ProducerView,
+} from "@amphi/shared/protocol";
+import type { Producer, WebRtcTransport } from "mediasoup/types";
 import type { MediaPeer, MediaTeardown } from "./types.js";
 
 /**
@@ -96,6 +100,24 @@ export function createRoomState() {
     deletePeer(roomId: string, peerId: PeerId): void {
       rooms.get(roomId)?.delete(peerId);
       dropRoomIfEmpty(roomId);
+    },
+
+    /** Read-only walk of every live transport — the network sampler's
+     *  view. Ordering is Map order; observers must not mutate. */
+    forEachTransport(
+      visit: (
+        roomId: string,
+        peerId: PeerId,
+        entry: { transport: WebRtcTransport; direction: MediaDirection },
+      ) => void,
+    ): void {
+      for (const [roomId, room] of rooms) {
+        for (const [peerId, peer] of room) {
+          for (const entry of peer.transports.values()) {
+            visit(roomId, peerId, entry);
+          }
+        }
+      }
     },
 
     deleteRoom(roomId: string): void {

@@ -41,6 +41,8 @@ export type RegistryOptions = {
   ttlMs?: number;
   /** How often the background reaper sweeps (tests shrink it). */
   reapIntervalMs?: number;
+  /** Called once per created room — the wiring layer's logging hook. */
+  onCreate?: (room: Room) => void;
   /** Called once per reaped room — the wiring layer's logging hook. */
   onReap?: (room: Room) => void;
   /** Injectable clock for fake-timer tests. */
@@ -52,6 +54,7 @@ export function createRegistry(opts: RegistryOptions = {}) {
   const maxPeers = opts.maxPeers ?? MAX_PEERS_PER_ROOM;
   const ttlMs = opts.ttlMs ?? ROOM_TTL_MS;
   const reapIntervalMs = opts.reapIntervalMs ?? REAP_INTERVAL_MS;
+  const onCreate = opts.onCreate;
   const onReap = opts.onReap;
   const now = opts.now ?? Date.now;
   const rooms = new Map<string, Room>();
@@ -101,6 +104,7 @@ export function createRegistry(opts: RegistryOptions = {}) {
       };
 
       rooms.set(id, room);
+      onCreate?.(room);
       return { ok: true, room };
     },
 

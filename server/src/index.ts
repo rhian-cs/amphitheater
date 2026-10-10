@@ -1,14 +1,23 @@
 import { createAuth } from "./auth.js";
 import { buildApp } from "./app.js";
-import { openDatabase } from "./db/connection.js";
+import {
+  openAppDatabase,
+  openMetricsDatabase,
+} from "./db/connection.js";
 import { extraOriginsFromEnv } from "./origins.js";
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "127.0.0.1";
 
-// One database for the process: opened, migrated, then handed to auth
-// (whose sessions/users live there) and the app.
-const { db, sqlite } = openDatabase();
+// The app database: accounts and sessions.
+const { db, sqlite } = openAppDatabase();
+
+// The metrics database: network history today — retention-pruned,
+// disposable in backups.
+const { db: metricsDb, sqlite: metricsSqlite } = openMetricsDatabase();
+
+const metricsRetentionMs =
+  daysFromEnv("AMPHI_METRICS_RETENTION_DAYS") * 24 * 3600 * 1000;
 
 const auth = createAuth(db, { allowedOrigins: extraOriginsFromEnv() });
 
@@ -27,10 +36,27 @@ function numberFromEnv(name: string): number | undefined {
   return Number(value);
 }
 
+/** Whole days, defaulting to `fallback` (invalid values fall back too —
+ *  a typo must not silently zero out retention). */
+function daysFromEnv(
+  name: string,
+  fallback = 14,
+): number {
+  const value = numberFromEnv(name);
+
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return fallback;
+  }
+
+  return value;
+}
+
 const app = await buildApp({
   allowedOrigins: extraOriginsFromEnv(),
   auth,
   db,
+  metricsDb,
+  metricsRetentionMs,
   media: {
     ...(mediaListenIp !== undefined ? { listenIp: mediaListenIp } : {}),
     ...(mediaAnnouncedIp !== undefined
@@ -43,7 +69,14 @@ const app = await buildApp({
 
 app.log.info(
   { path: process.env.AMPHI_DB_PATH ?? "data/amphi.db" },
-  "db: open, migrations applied",
+  "app db: open, migrations applied",
+);
+app.log.info(
+  {
+    path: process.env.AMPHI_METRICS_DB_PATH ?? "data/metrics.db",
+    retentionDays: metricsRetentionMs / (24 * 3600 * 1000),
+  },
+  "metrics db: open, retention set",
 );
 
 try {
@@ -51,5 +84,6 @@ try {
 } catch (err) {
   app.log.error(err);
   sqlite.close();
+  metricsSqlite.close();
   process.exit(1);
 }

@@ -6,6 +6,7 @@ import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import type { Auth } from "./auth.js";
 import type { Db } from "./db/connection.js";
 import { createMedia } from "./media/index.js";
+import { createNetHistory } from "./netHistory.js";
 import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
 import { createRegistry, type RegistryOptions } from "./rooms.js";
 import { registerAdminApi } from "./routes/admin.js";
@@ -22,6 +23,10 @@ export type AppOptions = RegistryOptions &
     auth: Auth;
     /** Database identity state lives in (setup check, admin queries). */
     db: Db;
+    /** Metrics database (own file, own migration chain). */
+    metricsDb: Db;
+    /** Retention horizon for metrics history; default 14 days. */
+    metricsRetentionMs?: number;
     /** Built-SPA directory to serve; a missing dir means API-only mode. */
     clientDist?: string;
     /** mediasoup knobs; the worker spawns lazily on first share. */
@@ -46,8 +51,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   const rooms = createRegistry({
     ...opts,
+    onCreate: (room) => {
+      netHistory.roomCreated(room.id);
+    },
     onReap: (room) => {
       app.log.info({ roomId: room.id }, "room reaped");
+      netHistory.roomEnded(room.id);
 
       // Rooms are empty at reap, so this is a no-announcement safety
       // net for any media state a missed close left behind.
@@ -64,7 +73,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       app.log.error({ error }, "mediasoup worker died — restart the server"),
   });
 
-  app.addHook("onClose", () => media.close());
+  // Per-room network history: samples transports on a fixed tick
+  // (not the pane's poll) so history exists whether or not anyone is
+  // watching, and persists across restarts for the after-the-fact
+  // “why did my provider email me” question. Its own database —
+  // high-churn, retention-pruned, backup-optional.
+  const netHistory = createNetHistory({
+    db: opts.metricsDb,
+    media,
+    rooms,
+    retentionMs: opts.metricsRetentionMs,
+  });
+  netHistory.start();
+
+  app.addHook("onClose", () => {
+    netHistory.close();
+    media.close();
+  });
 
   await app.register(helmet);
 
@@ -100,7 +125,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerAuthRoutes(app, opts.auth);
   registerSetupRoute(app, opts.db);
-  registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms, media });
+  registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms, media, netHistory });
   registerHealthRoute(app);
   registerRoomRoutes(app, { auth: opts.auth, rooms });
   registerRoomWebSocket(app, rooms, media, {

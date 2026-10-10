@@ -87,23 +87,23 @@
       "peers": "Peers"
     },
     "accounts": "Accounts",
- "vitals": {
-  "title": "Server",
-  "uptime": "Up {{uptime}}",
-  "memory": "Memory",
-  "cpu": "CPU",
-  "container": "Container",
-  "containerNoLimit": "Container — no limit",
-  "containerTitle": "fill = current usage against the container's memory budget",
-  "worker": "mediasoup",
-  "node": "Node",
-  "selfScaledTitle": "fill = current RSS scaled against the all-time peak",
-  "peak": "peak {{value}}",
-  "ofBudget": "of {{budget}}",
-  "oneCore": "of one core",
-  "host": "Host: {{used}} used · {{free}} free of {{total}}",
-  "mediaIdle": "mediasoup is idle — nothing has been shared since the server started."
- },
+    "vitals": {
+      "title": "Server",
+      "uptime": "Up {{uptime}}",
+      "memory": "Memory",
+      "cpu": "CPU",
+      "container": "Container",
+      "containerNoLimit": "Container — no limit",
+      "containerTitle": "fill = current usage against the container's memory budget",
+      "worker": "mediasoup",
+      "node": "Node",
+      "selfScaledTitle": "fill = current RSS scaled against the all-time peak",
+      "peak": "peak {{value}}",
+      "ofBudget": "of {{budget}}",
+      "oneCore": "of one core",
+      "host": "Host: {{used}} used · {{free}} free of {{total}}",
+      "mediaIdle": "mediasoup is idle — nothing has been shared since the server started."
+    },
     "account": {
       "username": "Username",
       "role": "Role",
@@ -149,6 +149,34 @@
       "deleteTitle": "Delete {{username}}?",
       "deleteBody": "The account is removed permanently — there is no undo.",
       "deleteConfirm": "Delete account"
+    },
+    "network": {
+      "title": "Network",
+      "windowLabel": "History window",
+      "window": {
+        "1h": "Last hour",
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "all": "All time"
+      },
+      "stale": "Couldn't refresh network history — showing the last good data.",
+      "totals": "{{in}} in · {{out}} out",
+      "peakOut": "peak {{rate}} out",
+      "readout": "{{time}} · in {{in}} · out {{out}} · {{peers}} watching",
+      "empty": "No traffic in this window. Rooms that ran but moved nothing are listed below.",
+      "chartLabel": "App network traffic over time: in from sharers, out to viewers",
+      "roomsTitle": "Rooms in this window",
+      "noRooms": "No rooms in this window.",
+      "live": "live",
+      "colRoom": "Room",
+      "colWhen": "When",
+      "colDuration": "Duration",
+      "colIn": "In",
+      "colOut": "Out",
+      "colPeaks": "Peak peers",
+      "inSeries": "in (from sharers)",
+      "outSeries": "out (to viewers)",
+      "perBucket": "avg per {{seconds}} s"
     }
   },
   "login": {

@@ -8,3 +8,4 @@ export default defineConfig({
     url: process.env.AMPHI_DB_PATH ?? "data/amphi.db",
   },
 });
+

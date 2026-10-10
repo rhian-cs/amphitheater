@@ -56,7 +56,9 @@ Every setting, in one table:
 | `AMPHI_ALLOWED_ORIGINS`       | no                         | —                  | Extra browser origins allowed to call the API, comma-separated. |
 | `AMPHI_RTC_MIN_PORT`          | no                         | `40000`            | Lower end of the UDP port range used for media. Narrow it if you want fewer open ports. |
 | `AMPHI_RTC_MAX_PORT`          | no                         | `49999`            | Upper end of the UDP media range. |
-| `AMPHI_DB_PATH`               | no                         | `/data/amphi.db`   | Where accounts and sessions live. The image's default is on the data volume; leave it unless you mount elsewhere. |
+| `AMPHI_DB_PATH`               | no                         | `/data/amphi.db`   | The **app database**: accounts and sessions. The image's default is on the data volume; leave it unless you mount elsewhere. |
+| `AMPHI_METRICS_DB_PATH`       | no                         | `/data/metrics.db` | The **metrics database**: traffic history and whatever measurements join it later. Retention-pruned and safe to leave out of backups — losing it costs history, never accounts. |
+| `AMPHI_METRICS_RETENTION_DAYS`| no                         | `14`              | How long metrics history is kept before pruning. |
 | `LOG_LEVEL`                   | no                         | `info`             | `debug` for chatty logs, `warn`/`error` for quiet. |
 | `HOST` / `PORT`               | set by compose             | `127.0.0.1` / `3000` | Where the HTTP listener binds (loopback, for the proxy). If 3000 is taken on your host, check with `ss -tlnp` and change it in `compose.yaml`'s `environment` block. |
 

@@ -63,3 +63,42 @@ export type AdminVitals = {
   worker: AdminWorkerVitals | null;
   memory: AdminMemoryVitals;
 };
+
+/** GET /api/admin/network — per-room traffic history (phase 2).
+ *
+ *  Direction is the provider bill's direction: "in" is what the
+ *  server RECEIVES on sharers' send transports, "out" is what it
+ *  SENDS to viewers' recv transports (the fan-out side). Points are
+ *  server-side downsampled buckets — bytes per bucket, the client
+ *  derives rates. */
+export type AdminNetworkPoint = {
+  /** Bucket start, epoch ms. */
+  t: number;
+  /** Summed over all rooms in the bucket. */
+  inBytes: number;
+  outBytes: number;
+  /** Max room occupancy seen in the bucket. */
+  peers: number;
+};
+
+export type AdminNetworkRoomSession = {
+  id: string;
+  startedAt: number;
+  /** Null = still live. */
+  endedAt: number | null;
+  /** Bytes attributed within the queried window only. */
+  inBytes: number;
+  outBytes: number;
+  peakPeers: number;
+};
+
+export type AdminNetworkHistory = {
+  window: "1h" | "24h" | "7d" | "all";
+  fromMs: number;
+  toMs: number;
+  bucketMs: number;
+  /** Fixed-length: one entry per bucket, zeros included (idle is data). */
+  points: AdminNetworkPoint[];
+  /** Sessions overlapping the window, live first. */
+  rooms: AdminNetworkRoomSession[];
+};

@@ -12,10 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubJsdomDialog } from "../../testing/jsdomDialog";
 import { AdminPage } from "./AdminPage";
 import type {
+  AdminNetworkHistory,
   AdminRoomView,
   AdminUserView,
   AdminVitals,
-} from "@amphi/shared/admin";import "../../i18n"; // initializes i18next for useTranslation
+} from "@amphi/shared/admin";
+import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
@@ -37,6 +39,7 @@ const apiMocks = vi.hoisted(() => ({
   listAdminRooms: vi.fn(),
   listAdminUsers: vi.fn(),
   listAdminVitals: vi.fn(),
+  listAdminNetwork: vi.fn(),
   createAdminAccount: vi.fn(),
   setAdminAccountRole: vi.fn(),
   deleteAdminAccount: vi.fn(),
@@ -69,11 +72,21 @@ const VITALS: AdminVitals = {
   worker: null,
   memory: { totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 },
 };
+const NETWORK: AdminNetworkHistory = {
+  window: "24h",
+  fromMs: 1_700_000_000_000 - 86_400_000,
+  toMs: 1_700_000_000_000,
+  bucketMs: 180_000,
+  points: [{ t: 1_700_000_000_000, inBytes: 0, outBytes: 0, peers: 0 }],
+  rooms: [],
+};
+
 
 beforeEach(() => {
   apiMocks.listAdminRooms.mockResolvedValue(ROOMS);
   apiMocks.listAdminUsers.mockResolvedValue(USERS);
   apiMocks.listAdminVitals.mockResolvedValue(VITALS);
+  apiMocks.listAdminNetwork.mockResolvedValue(NETWORK);
 });
 
 function renderAdmin() {

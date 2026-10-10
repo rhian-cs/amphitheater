@@ -15,6 +15,14 @@ test("admin pane end to end", async ({ page, browser }) => {
   await page.goto("/admin");
 
   await expect(page.getByRole("region", { name: "Rooms" })).toContainText(roomId);
+
+  // Phase 2: the same room appears in the network card's session
+  // list — live, zero bytes (nobody has shared yet).
+  const network = page.getByRole("region", { name: "Network" });
+
+  await expect(network).toContainText(roomId, { timeout: 10_000 });
+  await expect(network).toContainText("live");
+
   await expect(page.getByRole("region", { name: "Accounts" })).toContainText(
     "e2e_admin",
   );

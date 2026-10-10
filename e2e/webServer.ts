@@ -13,7 +13,8 @@
 export const PORT = Number(process.env.E2E_PORT ?? 4318);
 
 export const webServer = {
-  command: `AMPHI_DB_PATH="$(mktemp -d)/amphi-e2e.db" pnpm --filter @amphi/server start`,
+  command:
+    `AMPHI_DB_PATH="$(mktemp -d)/amphi-e2e.db" AMPHI_METRICS_DB_PATH="$(mktemp -d)/metrics-e2e.db" pnpm --filter @amphi/server start`,
   url: `http://127.0.0.1:${PORT}/api/health`,
   env: {
     PORT: String(PORT),

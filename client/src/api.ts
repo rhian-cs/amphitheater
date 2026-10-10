@@ -1,4 +1,5 @@
 import type {
+  AdminNetworkHistory,
   AdminRoomView,
   AdminUserView,
   AdminVitals,
@@ -141,4 +142,13 @@ export async function deleteAdminAccount(id: string): Promise<void> {
   if (res.status === 403) throw new AdminForbiddenError();
   if (res.status === 409) throw new LastAdminError();
   if (!res.ok) throw new Error(`unexpected status ${res.status}`);
+}
+
+export type AdminNetworkWindow = "1h" | "24h" | "7d" | "all";
+
+/** Room-attributed network history for the admin pane (phase 2). */
+export async function listAdminNetwork(
+  window: AdminNetworkWindow,
+): Promise<AdminNetworkHistory> {
+  return adminJson<AdminNetworkHistory>(`/api/admin/network?window=${window}`);
 }

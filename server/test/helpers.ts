@@ -2,12 +2,17 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import { buildApp, type AppOptions } from "../src/app.js";
 import { createAuth, type Auth } from "../src/auth.js";
-import { openDatabase, type Db } from "../src/db/connection.js";
+import {
+  openAppDatabase,
+  openMetricsDatabase,
+  type Db,
+} from "../src/db/connection.js";
 
 export type TestApp = {
   app: FastifyInstance;
   db: Db;
   sqlite: DatabaseSync;
+  metricsSqlite: DatabaseSync;
   auth: Auth;
 };
 
@@ -27,11 +32,14 @@ const BOOTSTRAP_PASSWORD = "bootstrap-password-1";
 export async function buildTestApp(
   opts: Partial<AppOptions> = {},
 ): Promise<TestApp> {
-  const { db, sqlite } = openDatabase(":memory:");
+  const { db, sqlite } = openAppDatabase(":memory:");
+  const { db: metricsDb, sqlite: metricsSqlite } = openMetricsDatabase(
+    ":memory:",
+  );
   const auth = createAuth(db);
-  const app = await buildApp({ ...opts, auth, db });
+  const app = await buildApp({ ...opts, auth, db, metricsDb });
 
-  return { app, db, sqlite, auth };
+  return { app, db, sqlite, metricsSqlite, auth };
 }
 
 /**

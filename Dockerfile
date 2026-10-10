@@ -49,12 +49,15 @@ COPY --from=build /app/client/dist /app/client/dist
 COPY --from=build /app/package.json /app/package.json
 # Runtime knobs (override freely): HOST/PORT for the HTTP listener
 # (loopback + host networking is the homelab pattern — see CONTEXT),
-# AMPHI_DB_PATH on a volume, AMPHI_MEDIA_* + AMPHI_RTC_* for the RTC
-# plane, AMPHI_ALLOWED_ORIGINS + BETTER_AUTH_SECRET via .env.
+# the app db (AMPHI_DB_PATH) and the metrics db
+# (AMPHI_METRICS_DB_PATH) on the volume, AMPHI_MEDIA_* + AMPHI_RTC_*
+# for the RTC plane, AMPHI_ALLOWED_ORIGINS + BETTER_AUTH_SECRET via
+# .env.
 ENV NODE_ENV=production \
   HOST=127.0.0.1 \
   PORT=3000 \
-  AMPHI_DB_PATH=/data/amphi.db
+  AMPHI_DB_PATH=/data/amphi.db \
+  AMPHI_METRICS_DB_PATH=/data/metrics.db
 RUN mkdir /data && chown node:node /data
 USER node
 # Documentation of the contract; publishing is compose's call (the

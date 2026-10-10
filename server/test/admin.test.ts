@@ -7,16 +7,18 @@ import type { DatabaseSync } from "node:sqlite";
 let app: FastifyInstance;
 let db: Db;
 let sqlite: DatabaseSync;
+let metricsSqlite: DatabaseSync;
 let adminCookie: string;
 
 beforeAll(async () => {
-  ({ app, db, sqlite } = await buildTestApp());
+  ({ app, db, sqlite, metricsSqlite } = await buildTestApp());
   adminCookie = await bootstrapAdmin(app);
 });
 
 afterAll(async () => {
   await app.close();
   sqlite.close();
+  metricsSqlite.close();
 });
 
 describe("admin pane API (3e)", () => {
@@ -31,6 +33,13 @@ describe("admin pane API (3e)", () => {
     });
 
     expect(anonVitals.statusCode).toBe(403);
+
+    const anonNetwork = await app.inject({
+      method: "GET",
+      url: "/api/admin/network",
+    });
+
+    expect(anonNetwork.statusCode).toBe(403);
   });
 
   it("rejects invalid usernames for account creation", async () => {
@@ -137,6 +146,47 @@ describe("admin pane API (3e)", () => {
 
     // The test app never shares, so the lazy worker stays unspawned.
     expect(vitals.worker).toBeNull();
+  });
+
+  it("serves windowed network history (phase 2) with window fallback", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/admin/network",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const history = response.json();
+
+    expect(history.window).toBe("24h"); // default
+    expect(history.bucketMs).toBeGreaterThan(0);
+    expect(Array.isArray(history.points)).toBe(true);
+    expect(Array.isArray(history.rooms)).toBe(true);
+
+    const week = await app.inject({
+      method: "GET",
+      url: "/api/admin/network?window=7d",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(week.json().window).toBe("7d");
+
+    const allTime = await app.inject({
+      method: "GET",
+      url: "/api/admin/network?window=all",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(allTime.json().window).toBe("all");
+
+    const bogus = await app.inject({
+      method: "GET",
+      url: "/api/admin/network?window=99y",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(bogus.json().window).toBe("24h"); // bad param, sane default
   });
 
   it("rejects unknown roles", async () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatPercent, formatUptime } from "./format";
+import {
+  formatBitrate,
+  formatBytes,
+  formatDuration,
+  formatPercent,
+  formatUptime,
+} from "./format";
 
 describe("formatBytes", () => {
   it("renders sub-KiB values as bytes", () => {
@@ -39,5 +45,24 @@ describe("formatPercent", () => {
 
   it("renders the windowless first read as a dash", () => {
     expect(formatPercent(null)).toBe("—");
+  });
+});
+
+describe("formatBitrate", () => {
+  it("renders provider units (decimal megabits)", () => {
+    // 20 MB over 180 s = 111_111 B/s ≈ 0.889 Mb/s.
+    expect(formatBitrate(111_111)).toBe("0.9 Mb/s");
+    expect(formatBitrate(12_500_000)).toBe("100 Mb/s"); // 1e8 bits/s
+    expect(formatBitrate(1_250_000)).toBe("10.0 Mb/s");
+    expect(formatBitrate(0)).toBe("< 0.1 Mb/s");
+    expect(formatBitrate(null)).toBe("—");
+  });
+});
+
+describe("formatDuration", () => {
+  it("renders spans as h/m", () => {
+    expect(formatDuration(83 * 60_000)).toBe("1h 23m");
+    expect(formatDuration(45 * 60_000)).toBe("45m");
+    expect(formatDuration(90_000)).toBe("1m");
   });
 });

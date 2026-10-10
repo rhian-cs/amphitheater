@@ -7,6 +7,10 @@ import type { Auth } from "../auth.js";
 import type { Db } from "../db/connection.js";
 import { user as userTable } from "../db/schema.js";
 import type { Media } from "../media/index.js";
+import {
+  createNetHistory,
+  type NetworkWindow,
+} from "../netHistory.js";
 import type { RoomRegistry } from "../rooms.js";
 import { readSession } from "../session.js";
 import {
@@ -37,9 +41,15 @@ const ONE_TIME_PASSWORD_BYTES = 9;
  */
 export function registerAdminApi(
   app: FastifyInstance,
-  opts: { auth: Auth; db: Db; rooms: RoomRegistry; media: Media },
+  opts: {
+    auth: Auth;
+    db: Db;
+    rooms: RoomRegistry;
+    media: Media;
+    netHistory: ReturnType<typeof createNetHistory>;
+  },
 ): void {
-  const { auth, db, rooms, media } = opts;
+  const { auth, db, rooms, media, netHistory } = opts;
 
   /** Admin session behind this request, or null (401/403 candidate). */
   async function requireAdmin(request: FastifyRequest) {
@@ -128,6 +138,23 @@ export function registerAdminApi(
     };
 
     return vitals;
+  });
+
+  /** Room-attributed network history: ?window=1h|24h|7d (default
+   *  24h). Unknown values fall back to the default — a bad query
+   *  param shouldn't 500 the pane. */
+  app.get("/api/admin/network", async (request, reply) => {
+    if (!(await requireAdmin(request))) {
+      return reply.code(403).send({ error: "admins only" });
+    }
+
+    const query = (request.query ?? {}) as { window?: string };
+    const window: NetworkWindow =
+      query.window === "1h" || query.window === "7d" || query.window === "all"
+        ? query.window
+        : "24h";
+
+    return netHistory.read(window);
   });
 
   app.post("/api/admin/users", async (request, reply) => {
