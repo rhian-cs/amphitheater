@@ -2220,3 +2220,43 @@ markup confirms AppImage/app-audio content landed, desktop link
 resolved, growth tip gone. Docs: this entry only. Next: DOC6 —
 README.md (quickstart mirroring DOC1 + docs link; short dev section,
 no screenshot, no license line while private — the §3 defaults).
+
+## 2026-10-06 · DOC6: README.md
+
+Sixth content slice of the DOC series: the repo's first README — the
+§3 outline with the standing defaults (short dev section; no
+screenshot, no badges, no license line while private — all deferred to
+public-release time by Q4).
+
+- Structure: title + one-liner (very small self-hosted screen sharing,
+  SFU, rooms by link), the screens-only statement in the second
+  paragraph (mic capture does not exist in this app, anywhere), eight
+  feature bullets (SFU fan-out, link rooms, six share profiles,
+  muted-by-default tiles + pin/PiP, closed-registration accounts,
+  admin pane, Linux desktop shell w/ per-app audio, one Docker image),
+  Quickstart, Documentation, Development.
+- Quickstart mirrors DOC1's first steps exactly (clone, .env.example
+  with the openssl one-liner, compose up --build, localhost:3000
+  first-login-creates-admin) then hands off to the docs for TLS /
+  domain / remote viewers — README advertises, docs teach, no drift
+  maintained by keeping the README's surface to the four lines that
+  can't drift.
+- Documentation section: points at docs/ in-repo + pnpm docs:dev,
+  with the same acquisition sentence shape as the desktop page ("a
+  hosted copy arrives with public availability") — the swap point for
+  the Pages URL is that one sentence. No dead external links.
+- Development section (short by default): Node >= 24, pnpm 12 pinned
+  via packageManager (corepack), install, dev:server + dev:client
+  with honest one-line descriptions (API on loopback; Vite proxies
+  /api — checked vite.config.ts before writing, corrected my first
+  draft's "API + static server" claim), test/typecheck/lint, and one
+  line pointing at the desktop/e2e/docs workspace filters.
+- README prose is not app UI — the i18n rule doesn't apply (recorded
+  in the plan).
+
+Gates: docs build green, typecheck PASS, lint PASS, desktop 47 +
+client 234 + server 89 PASS (README is markdown — no code paths
+touched; gates run per the standing agreement). Docs: this entry only.
+Next: DOC7 — the CONTEXT.md lean-down (the delicate slice: §4
+keep/move/slim table, with the acceptance guard that CONTEXT still
+answers what-is/built/next/run/limits on its own).
