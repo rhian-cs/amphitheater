@@ -39,6 +39,10 @@ export default withMermaid({
         text: "Usage",
         items: [{ text: "Using rooms", link: "/usage" }],
       },
+      {
+        text: "Administration",
+        items: [{ text: "Accounts and oversight", link: "/administration" }],
+      },
     ],
 
     search: { provider: "local" },

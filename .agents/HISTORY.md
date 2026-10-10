@@ -2126,3 +2126,46 @@ client code, per the plan's "verified against the live UI" clause).
 Gates: docs build green (dead links pass), typecheck PASS, lint PASS
 (0 docs warnings), desktop 47 + client 234 + server 89 PASS. Docs:
 this entry only. Next: DOC4 — administration page.
+
+## 2026-10-06 · DOC4: Administration page
+
+Fourth content slice of the DOC series: docs/administration.md, the
+operator's guide — framed as "the whole job is small": accounts in,
+accounts out, live oversight. Verified against the admin pane's live
+copy + the server routes before writing.
+
+- The first account creates itself: fresh install = one-time setup
+  screen, first account IS the admin (the setup copy quoted nearly
+  verbatim), registration closed from then on — no sign-up form ever;
+  the account front door is the admin. Cross-linked to docker.md's
+  first-boot anchor.
+- Creating accounts: username rules from the validation copy (3-30,
+  letters/numbers/dots/underscores); the hand-off card with the
+  generated 12-char one-time password — generated server-side (checked
+  admin.ts: randomBytes, returned once, stored only hashed via
+  better-auth createUser), shown EXACTLY once, copy-before-closing;
+  the honest reset story: lost password = delete + recreate (no reset
+  flow exists — stated plainly, not papered over).
+- The pane: rooms + accounts tables, 5s refresh with writes-land-
+  instantly framing; rooms table columns (id/created/peers/empty-
+  after); oversight-not-control framing for rooms (no kick/close
+  buttons — rooms reap themselves; stated as a fact, not an apology).
+- Roles + guardrails: user vs administrator; every role change and
+  delete behind a confirm that names the account; delete is permanent
+  no-undo and takes the account's sessions with it (verified: delete
+  delegates to better-auth removeUser); the last-admin guard explained
+  with the WHY (a server you can lock yourself out of is a server
+  you'd redeploy to fix) — the "however many admins you make, the
+  final one is stuck until you promote someone else" framing.
+- Keeping it alive: logs as the observability surface (docker compose
+  logs -f), updating/backups + health cross-linked to docker.md
+  anchors (both anchors verified present in dist markup).
+- Wiring: sidebar gains the Administration section (Accounts and
+  oversight); index tip now names only the desktop page as pending;
+  index foot adds the administration link.
+
+Gates: docs build green (dead links + both anchor targets pass), typecheck
+PASS, lint PASS (0 docs warnings), desktop 47 + client 234 + server 89
+PASS. Docs: this entry only. Next: DOC5 — the desktop app page
+(acquisition wording per Q8 default: build via pnpm dist:linux,
+downloads arrive with public availability).

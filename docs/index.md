@@ -65,11 +65,11 @@ through the proxy. The [architecture pages](/architecture/overview)
 take that apart piece by piece.
 
 ::: info
-These docs are growing: the administration and desktop-app pages are
-on the way.
+These docs are growing: the desktop-app page is on the way.
 :::
 
 Ready to run one? Start with [Docker](/getting-started/docker) — and if
 you don't have a domain yet, [DuckDNS](/getting-started/duckdns) is a
 free five-minute fix. Already running one? [Using rooms](/usage) is
-the everyday guide.
+the everyday guide, and [administration](/administration) is the
+operator's.
