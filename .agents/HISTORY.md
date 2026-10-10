@@ -2294,3 +2294,64 @@ Docs: this entry. Next: DOC7 — the CONTEXT.md lean-down.
   removed entirely, and the hero action (still labeled Get started)
   now targets /what-is-amphitheater — the funnel is landing → the
   explainer page → its next-links; the homepage links nothing else.
+
+## 2026-10-06 · DOC7: CONTEXT.md lean-down — the DOC series' closing slice
+
+The delicate one: CONTEXT slimmed to its AGENTS rule-1 job (present
+truth for agents + maintainer) now that the user-facing teaching lives
+in docs/. Maintainer's framing honored explicitly: docs updated but NOT
+bloated (user-facing: using/setting up only); CONTEXT agent-facing.
+Net: 50 KB+ → 24 KB, 335 → 275 lines, 116 insertions / 175 deletions.
+
+- Header gains the docs pointer + the one-way dependency: user-facing
+  docs live in docs/ (site complete, README at root), pages are
+  public-safe (no task numbers/.scratch/HISTORY narrative/upstream
+  naming — DOCS-PLAN §2.2), CONTEXT feeds docs, docs never feed
+  CONTEXT.
+- Status paragraph REFRESHED (was stale at HEAD d7f1ea2, pre-D-series
+  counts): HEAD dad93f4 + this slice, all series complete (Tasks
+  3/3f/4/5a-c/6/8, Task 7 deprioritized, D-series, DOC series),
+  counts server 89 / client 234 / desktop 47 / browser e2e 8/8, next
+  = Task 9a before any building, manual capture rows + human queue
+  (trademark, upstream license, publishing home) kept. The long stale
+  prose paragraph duplicating the table (pre-4a snapshot) is DELETED —
+  the table + sections below are the truth.
+- Package table SLIMMED HARD per the plan (purpose + entry points +
+  invariants; the narrative history in those cells was HISTORY's job):
+  client (pages map, storage-layer rule, media/ file map incl. the
+  FIFO one-outstanding + request-scoped-errors invariants, apiFetch/
+  wsUrlFor rule, account-name join, deps), server (composition-root +
+  route-family map, roomWs contract list, socket-blind media/ +
+  fan-out shape, DB), shared (protocol inventory — trimmed, same
+  content), e2e (wipe-in-webServer gotcha kept, test inventory, E2E_
+  REUSE), desktop (shell invariants, relay/ containment rules,
+  displayCapture deny-on-cancel, appAudio naming precedence +
+  self-tag exclusion, packaging gotchas, dist:linux output), docs
+  (row kept current + go-public steps). The stray share-start-
+  resilience bullet that dangled under Attribution is folded into the
+  client/desktop rows where it belongs.
+- Media plane section: user-facing diagrams now live in docs
+  (screensharing + networking pages); CONTEXT keeps the compact
+  agent-wiring list (lazy worker, welcome snapshot semantics, shared
+  recv transport, the three RTC env knobs).
+- Deployment: one-para pointer to the docs guides + the INTERNAL-ONLY
+  bits kept here (image internals incl. /app/client/dist path
+  contract, host-networking rationale, SELinux :Z, container
+  verification recipe, fresh-install lessons: ws prod dep +
+  allowBuilds peers).
+- Running & developing: KEPT (agent-facing) + gains docs:dev and the
+  docs-in--r-typecheck/build note (docs build fails on dead links).
+  Hard limits verbatim, untouched. Dependency philosophy + Attribution
+  & licensing verbatim, untouched — internal, never moves to public
+  docs.
+- Guard check (the plan's acceptance test): CONTEXT alone still
+  answers what-this-is ✓ / what's-built ✓ (status + table) / what's-
+  next ✓ (9a + queues) / how-to-run-test ✓ (Running & developing) /
+  hard limits ✓ (verbatim). Table structure verified (7 rows × 2
+  cols, clean delimiter row — a hand-wrap artifact had left an
+  internal space in it; caught and fixed before landing).
+
+Gates: typecheck PASS, lint PASS, desktop 47 + client 234 + server 89
+PASS, docs build green (nothing docs-side touched — guards run per
+agreement). The DOC series is COMPLETE. Next: Task 9a — vitals-v2
+design slice in front of the maintainer.
