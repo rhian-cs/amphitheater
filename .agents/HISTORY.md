@@ -2883,3 +2883,18 @@ build green (dead links pass).
 
 Releases home confirmed by maintainer: github.com/rhian-cs/amphitheater/releases
 (now linked from docs/desktop.md).
+
+**v0.1.0 run one + fix (same day).** Run one: checks + docker green
+(image published — the maintainer's repository-level secrets were
+right), appimage died at the final `gh release create`: the notes
+flag was built as one string (`notes_flag="--notes-file $path"`
+expanded quoted → a single argument) and gh rejected
+`--notes-file <path>` as an unknown flag — word-splitting, not a gh
+capability gap. Fixed with `set -- --notes-file "$notes"` + `"$@"`
+(separate words, no arrays needed); tag moved to the fix commit
+(40efc4d) because re-running a failed job replays the OLD workflow
+file. Run two: all green — release live at
+github.com/rhian-cs/amphitheater/releases/tag/v0.1.0 with the
+AppImage + sha256 and the curated notes as the body. The maintainer
+also re-authed the local gh CLI (token had expired — private-repo
+404s), so runs/releases are monitorable from the session again.
