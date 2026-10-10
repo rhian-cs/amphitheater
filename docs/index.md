@@ -8,7 +8,7 @@ hero:
   actions:
     - theme: brand
       text: Get started
-      link: /getting-started/docker
+      link: /what-is-amphitheater
 
 features:
   - icon: 🖥️
@@ -43,29 +43,3 @@ features:
       A room exists while someone is in it. The last viewer out turns
       the lights off — nothing to clean up, nothing left running.
 ---
-
-## How it works
-
-One person shares. The server fans the stream out to everyone else —
-each viewer gets their own copy of the screen and its audio, and late
-joiners catch up the moment they arrive.
-
-```mermaid
-flowchart LR
-    S["Sharer<br/>screen + its audio"] --> SRV["Amphitheater<br/>fans it out"]
-    SRV --> V1["Viewer"]
-    SRV --> V2["Viewer"]
-    SRV --> V3["Viewer"]
-```
-
-It runs as one Docker image behind a TLS-terminating proxy (the guides
-use [Caddy](https://caddyserver.com)). Real-time media travels
-directly between each viewer and the server over UDP — it never passes
-through the proxy. The [architecture pages](/architecture/overview)
-take that apart piece by piece.
-
-Ready to run one? Start with [Docker](/getting-started/docker) — and if
-you don't have a domain yet, [DuckDNS](/getting-started/duckdns) is a
-free five-minute fix. Already running one? [Using rooms](/usage) is
-the everyday guide, [administration](/administration) the operator's,
-and the [desktop app](/desktop) adds Linux native powers on top.

@@ -2260,3 +2260,37 @@ touched; gates run per the standing agreement). Docs: this entry only.
 Next: DOC7 — the CONTEXT.md lean-down (the delicate slice: §4
 keep/move/slim table, with the acceptance guard that CONTEXT still
 answers what-is/built/next/run/limits on its own).
+
+## 2026-10-06 · DOC6b: Homepage / What-is split (maintainer request)
+
+Between DOC6 and DOC7, maintainer ask: the homepage and "What is
+Amphitheater?" were the same page (the home layout carried the
+explanation); split them into two.
+
+- docs/what-is-amphitheater.md (NEW): the prose page the plan's index
+  brief originally described — the idea in one paragraph, the fan-out
+  diagram (now with labeled edges: one stream in / a stream each), an
+  evening-walkthrough (create → join by link → share with the sound →
+  muted tiles → room vanishes), What it is (small / screen-audio-only
+  / rooms-are-links / yours), and What it isn't, on purpose (not a
+  meeting tool, not a recorder, not peer-to-peer, not a platform —
+  the hard-limits + non-goals list in public-safe phrasing), closing
+  with the three next-links (getting started / usage / architecture).
+- docs/index.md: pure landing now — hero (still one action; the
+  maintainer's earlier single-action preference stands), six feature
+  cards unchanged, and a compact "New here?" section linking the
+  what-is page first, then the run/read ladder. The mermaid diagram
+  and how-it-works prose MOVED to the what-is page (homepage has zero
+  diagrams — verified by probe).
+- config.mts: sidebar Overview section now points at
+  /what-is-amphitheater instead of /. Nav Home unchanged.
+- Verification: docs build green (no dead links), Playwright probe
+  confirms 0 diagrams on / and 1 rendered SVG on the new page, zero
+  page errors; typecheck/lint/tests all PASS (config.mts touched so
+  typecheck mattered).
+
+Docs: this entry. Next: DOC7 — the CONTEXT.md lean-down.
+  DOC6b round 2 (maintainer): the homepage's "New here?" section is
+  removed entirely, and the hero action (still labeled Get started)
+  now targets /what-is-amphitheater — the funnel is landing → the
+  explainer page → its next-links; the homepage links nothing else.

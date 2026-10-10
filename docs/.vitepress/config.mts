@@ -18,7 +18,9 @@ export default withMermaid({
     sidebar: [
       {
         text: "Overview",
-        items: [{ text: "What is Amphitheater?", link: "/" }],
+        items: [
+          { text: "What is Amphitheater?", link: "/what-is-amphitheater" },
+        ],
       },
       {
         text: "Getting Started",
