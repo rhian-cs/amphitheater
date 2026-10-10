@@ -43,6 +43,10 @@ export default withMermaid({
         text: "Administration",
         items: [{ text: "Accounts and oversight", link: "/administration" }],
       },
+      {
+        text: "Desktop",
+        items: [{ text: "The desktop app (Linux)", link: "/desktop" }],
+      },
     ],
 
     search: { provider: "local" },

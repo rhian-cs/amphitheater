@@ -2169,3 +2169,54 @@ PASS, lint PASS (0 docs warnings), desktop 47 + client 234 + server 89
 PASS. Docs: this entry only. Next: DOC5 — the desktop app page
 (acquisition wording per Q8 default: build via pnpm dist:linux,
 downloads arrive with public availability).
+
+## 2026-10-06 · DOC5: Desktop app page (Linux)
+
+Fifth content slice of the DOC series: docs/desktop.md — the last
+planned content page; the site structure from the plan is now
+complete (README + CONTEXT lean-down remain). Framed as "the web app
+plus native powers": same interface, same protocol, interop free —
+nobody in the room needs to know which side you're on.
+
+- Getting it: AppImage (chmod +x + run), FUSE fallback note
+  (--appimage-extract-and-run / fuse2-libfuse2 — standard AppImage
+  knowledge, no over-claiming); ACQUISITION per the Q8 default the
+  maintainer left standing: "Ready-made downloads arrive with public
+  availability. Until then build it yourself" — clone, pnpm install,
+  pnpm dist:linux, output desktop/release/amphitheater-<version>-
+  x64.AppImage (path verified against electron-builder.yml), Node +
+  pnpm noted as build prerequisites. Swap point for a releases link
+  is exactly that one sentence, when the publishing decision lands.
+- First run: no built-in server, no default home — the instance
+  picker IS the app until an instance is chosen: paste the full URL,
+  probe (honest three-way error copy: not reachable / not an
+  Amphitheater instance), connect, remembered. Saved list MRU-first
+  with the current marker, one app serving several servers, offline
+  boot = dialog with the list + continue-anyway. Sign-in + visitor
+  name are per instance; switching lives in Settings. All verified
+  against the picker i18n copy + instance.ts behavior.
+- Sharing with native powers: same presets/one-share rule as the web
+  (usage.md cross-linked by reference, not duplicated); the two
+  browser limitations replaced: (1) Wayland portal picker — system
+  picker with real screen names, works where browser capture on
+  Wayland is flaky/absent; (2) the per-app audio section as the
+  picker's real modes: No audio / All apps (with the own-playback
+  exclusion = no echo of the stream you're watching — the politeness
+  detail from the audio runtime) / Choose apps with a live checklist
+  by real application name + the game-not-chimes framing; Refresh
+  semantics (pre-boot sounds appear after a refresh or next app
+  event); choice persists across rooms, applies at Share time.
+- The rules that don't change: screens only — the mic rule holds in
+  the shell exactly; same SFU + protocol, desktop sharer and browser
+  viewers interoperate freely. No upstream naming anywhere (hygiene
+  rule: "the shell's native audio capture" is the only wording used).
+- Wiring: sidebar gains the Desktop section (The desktop app (Linux));
+  the index growth tip is REMOVED — all planned pages now exist; index
+  foot adds the desktop link.
+
+Gates: docs build green (dead links pass), typecheck PASS, lint PASS
+(0 docs warnings), desktop 47 + client 234 + server 89 PASS; dist
+markup confirms AppImage/app-audio content landed, desktop link
+resolved, growth tip gone. Docs: this entry only. Next: DOC6 —
+README.md (quickstart mirroring DOC1 + docs link; short dev section,
+no screenshot, no license line while private — the §3 defaults).
