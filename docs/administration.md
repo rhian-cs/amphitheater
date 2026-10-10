@@ -50,23 +50,14 @@ Above the tables sits a small **server card**: a live picture of the
 machine your amphitheater runs on, refreshed with everything else.
 
 - **Uptime** — how long the server process has been up.
-- **Memory**, in bytes, one bar per thing that can eat RAM:
-  - **Node** — the server process itself. Its bar is scaled against
-    the process's own all-time peak (the peak figure under the
-    value), because against total RAM a Node process would be an
-    invisible sliver — the movement worth watching is drift toward
-    that peak.
-  - **mediasoup** — the media worker, the process that actually moves
-    the streams. It starts lazily on the first share after boot; until
-    then the card says so plainly and its rows sit empty. Its memory
-    is the number to watch during long viewing sessions.
-  - **Container** — present only under Docker: current usage against
-    the container's memory limit, with “no limit” in the label when
-    none is set. This is the one bar that can actually predict an
-    out-of-memory kill, so on a constrained host it's the one to
-    watch.
-
-  A host line beneath the bars gives the machine's own used/free
+- **Memory** — one bar for the whole machine: the system's total
+  RAM as the track, filled by **node** (the server process) and
+  **mediasoup** (the media worker) in the warm amber family, then
+  **other** — everything else the system uses — in gray; the empty
+  remainder is free. The question it answers at a glance: how much of
+  this host is amphitheater. The legend under it gives each segment's
+  bytes (with the processes' all-time peaks), and a host line beneath
+  that spells out the machine's own used/free
   totals for context.
 - **CPU** — node and mediasoup separately, each a percentage of one
   core over the last refresh window. The very first reading after a

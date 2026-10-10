@@ -2772,3 +2772,24 @@ image ENV; drizzle-metrics/ ships via the same COPY+deploy mechanism
 as drizzle/ (no "files" whitelist, .dockerignore doesn't exclude
 it). Smoke container + tag removed; build layers stay cached for
 the next real build.
+
+**Post-9c fix (same session): memory section → one stacked bar.**
+Maintainer: replace the memory meters with ONE bar where the total is
+system memory and the fills are node / mediasoup / everything-else.
+Client-only — the payload already carried rssBytes×2 + total/free.
+VitalsCard memory section rewritten: single h-2 track (empty = free)
+with three flex segments — node `bg-primary`, mediasoup
+`bg-primary-soft` (both app, warm family), other `bg-neutral-600` =
+used − node − worker (clamped ≥0; unknown worker RSS stays 0 so
+"other" absorbs it, honest), widths % of system total; role="img"
+with a composition aria-label (values, not just colors). Legend rows
+carry the numbers (node/worker peaks kept), host line kept. Died:
+container meter row + self-scaled peak meters, selfScalePeak(),
+container*/selfScaledTitle/ofBudget i18n keys (API still returns
+cgroup fields — informational, flag for later). Tests rewritten: 6
+cases (aria composition, width math, legend+host+idle, worker
+segment, negative-clamp, cgroup-ignored). Gotchas hit: formatBytes
+cascades MiB→GiB (8049 MiB is "7.9 GiB", 16 GiB renders "16.0"),
+jsdom CSSOM normalizes width "0.00%"→"0%". Docs: administration.md
+server-card memory section rewritten. Gates: client 257, e2e 8/8,
+typecheck, lint 7 (pre-existing), docs build.

@@ -5,45 +5,35 @@ import { formatBytes, formatPercent, formatUptime } from "./format";
 /**
  * The pane's phase-1 vitals card (9b): CPU, memory, uptime. A regular
  * pane — dark, one step brighter than the page, no accent wash (amber
- * is reserved for the meter fills and real highlights like the OTP
- * card). Memory meters for the node and worker self-scale to their own
- * high-water peak (×1.25 headroom, tick at the peak) — against a host
- * budget they'd be invisible slivers, and RSS typically rides its peak
- * anyway; the interesting signal is drift toward the tick. Only the
- * container row scales against a real budget (its cgroup limit).
+ * is reserved for data fills and real highlights like the OTP card).
+ *
+ * Memory is ONE stacked bar against the system total: the app's two
+ * processes (node amber, mediasoup deep-amber — same warm family,
+ * both "us") inside the rest of the system's usage (neutral); empty
+ * track is free memory. The answer it exists to give at a glance:
+ * how much of the host is this app. Numbers live in the legend and
+ * the host line — the bar carries proportions, not values.
  */
-
-/** Worker + node rows share this: bar scale from peak, ×1.25 headroom. */
-function selfScalePeak(current: number | null, peak: number): number {
-  return ((peak > 0 ? peak : current) || 1) * 1.25;
-}
 
 /** One meter row: label · track · value stack. The bar carries the
  *  shape; the numbers carry the truth — valueText is the headline,
- *  subText the context it's measured against (peak, budget, core). */
+ *  subText the context it's measured against (core). */
 function MeterRow({
   label,
   ratio,
   valueText,
   subText,
-  labelTitle,
 }: {
   label: string;
   ratio: number;
   valueText: string;
   subText?: string;
-  labelTitle?: string;
 }) {
   const clamped = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0;
 
   return (
     <div className="flex items-center gap-3 text-sm">
-      <span
-        className="w-24 shrink-0 truncate text-neutral-400"
-        title={labelTitle}
-      >
-        {label}
-      </span>
+      <span className="w-24 shrink-0 truncate text-neutral-400">{label}</span>
 
       <div className="relative h-1.5 flex-1 rounded bg-neutral-800">
         <div
@@ -53,6 +43,44 @@ function MeterRow({
       </div>
 
       <span className="flex w-24 shrink-0 flex-col items-end">
+        <span className="font-mono text-neutral-100">{valueText}</span>
+        {subText && (
+          <span className="text-[11px] leading-tight text-neutral-500">
+            {subText}
+          </span>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** One legend row under the memory bar: color dot · label · value
+ *  (+ optional sub-line, e.g. the RSS peak). */
+function LegendRow({
+  swatchClass,
+  label,
+  labelTitle,
+  valueText,
+  subText,
+}: {
+  swatchClass: string;
+  label: string;
+  labelTitle?: string;
+  valueText: string;
+  subText?: string;
+}) {
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className={`h-2 w-2 shrink-0 rounded-sm ${swatchClass}`} />
+
+      <span
+        className="flex-1 truncate text-neutral-400"
+        title={labelTitle}
+      >
+        {label}
+      </span>
+
+      <span className="flex flex-col items-end">
         <span className="font-mono text-neutral-100">{valueText}</span>
         {subText && (
           <span className="text-[11px] leading-tight text-neutral-500">
@@ -82,18 +110,21 @@ export function VitalsCard({
   const { t } = useTranslation();
   const { memory, process, worker } = vitals;
 
-  const hasContainer = memory.containerCurrentBytes != null;
-  const containerBudget = memory.containerMaxBytes ?? memory.totalBytes;
-  const containerRatio =
-    hasContainer && containerBudget > 0
-      ? memory.containerCurrentBytes! / containerBudget
-      : 0;
+  const nodeBytes = process.rssBytes;
+  const workerBytes = worker?.rssBytes ?? 0;
+  const usedBytes = memory.totalBytes - memory.freeBytes;
 
-  const workerScale = selfScalePeak(
-    worker?.rssBytes ?? null,
-    worker?.maxRssBytes ?? 0,
-  );
-  const nodeScale = selfScalePeak(process.rssBytes, process.maxRssBytes);
+  // Everything the host uses that isn't us. Unknown worker RSS (no
+  // /proc) stays 0 here — the rest of the system absorbs it, which
+  // is honest: total-minus-free is measured, our parts are not.
+  const otherBytes = Math.max(0, usedBytes - nodeBytes - workerBytes);
+
+  const pct = (bytes: number) =>
+    memory.totalBytes > 0
+      ? `${((bytes / memory.totalBytes) * 100).toFixed(2)}%`
+      : "0%";
+
+  const workerValueText = formatBytes(worker?.rssBytes ?? null);
 
   return (
     <section
@@ -134,31 +165,49 @@ export function VitalsCard({
         <section aria-label={t("admin.vitals.memory")}>
           <SectionLabel text={t("admin.vitals.memory")} />
 
-          <div className="mt-2 space-y-2">
-            {hasContainer && (
-              <MeterRow
-                label={t(
-                  memory.containerMaxBytes == null
-                    ? "admin.vitals.containerNoLimit"
-                    : "admin.vitals.container",
-                )}
-                ratio={containerRatio}
-                valueText={formatBytes(memory.containerCurrentBytes)}
-                subText={
-                  memory.containerMaxBytes != null
-                    ? t("admin.vitals.ofBudget", {
-                        budget: formatBytes(memory.containerMaxBytes),
-                      })
-                    : undefined
-                }
-                labelTitle={t("admin.vitals.containerTitle")}
-              />
-            )}
+          <div
+            role="img"
+            aria-label={t("admin.vitals.composition", {
+              node: formatBytes(nodeBytes),
+              worker: workerValueText,
+              other: formatBytes(otherBytes),
+              total: formatBytes(memory.totalBytes),
+            })}
+            className="mt-2 flex h-2 w-full overflow-hidden rounded bg-neutral-800"
+          >
+            <div
+              className="bg-primary"
+              style={{ width: pct(nodeBytes) }}
+              title={t("admin.vitals.node")}
+            />
 
-            <MeterRow
+            <div
+              className="bg-primary-soft"
+              style={{ width: pct(workerBytes) }}
+              title={t("admin.vitals.worker")}
+            />
+
+            <div
+              className="bg-neutral-600"
+              style={{ width: pct(otherBytes) }}
+              title={t("admin.vitals.other")}
+            />
+          </div>
+
+          <div className="mt-2 space-y-2">
+            <LegendRow
+              swatchClass="bg-primary"
+              label={t("admin.vitals.node")}
+              valueText={formatBytes(nodeBytes)}
+              subText={t("admin.vitals.peak", {
+                value: formatBytes(process.maxRssBytes),
+              })}
+            />
+
+            <LegendRow
+              swatchClass="bg-primary-soft"
               label={t("admin.vitals.worker")}
-              ratio={worker?.rssBytes != null ? worker.rssBytes / workerScale : 0}
-              valueText={formatBytes(worker?.rssBytes ?? null)}
+              valueText={workerValueText}
               subText={
                 worker
                   ? t("admin.vitals.peak", {
@@ -166,23 +215,19 @@ export function VitalsCard({
                     })
                   : undefined
               }
-              labelTitle={t("admin.vitals.selfScaledTitle")}
             />
 
-            <MeterRow
-              label={t("admin.vitals.node")}
-              ratio={process.rssBytes / nodeScale}
-              valueText={formatBytes(process.rssBytes)}
-              subText={t("admin.vitals.peak", {
-                value: formatBytes(process.maxRssBytes),
-              })}
-              labelTitle={t("admin.vitals.selfScaledTitle")}
+            <LegendRow
+              swatchClass="bg-neutral-600"
+              label={t("admin.vitals.other")}
+              labelTitle={t("admin.vitals.otherTitle")}
+              valueText={formatBytes(otherBytes)}
             />
           </div>
 
           <p className="mt-2 text-xs text-neutral-400">
             {t("admin.vitals.host", {
-              used: formatBytes(memory.totalBytes - memory.freeBytes),
+              used: formatBytes(usedBytes),
               free: formatBytes(memory.freeBytes),
               total: formatBytes(memory.totalBytes),
             })}
