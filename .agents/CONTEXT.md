@@ -188,6 +188,9 @@ Prerequisites: Node.js ≥ 24 and pnpm (e.g. `corepack enable`).
 pnpm install          # workspace install; only esbuild runs a build script
 pnpm dev:server       # tsx watch → http://127.0.0.1:3000 (loads .env if present)
 pnpm dev:client       # vite dev → http://localhost:5173 (proxies /api to the server)
+pnpm dev:desktop      # electron shell on the Vite dev server — needs dev:client
+                      # running in another terminal; AMPHI_DESKTOP_DEV_URL
+                      # overrides the default http://localhost:5173
 pnpm docs:dev         # VitePress docs site (docs/)
 pnpm test             # pnpm -r test (server: vitest + app.inject; client: vitest)
 pnpm test:e2e         # builds shared+server+client, then Playwright Chromium

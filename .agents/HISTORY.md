@@ -2979,3 +2979,15 @@ committed; repo-bound files use doc ranges (203.0.113.x, 2001:db8::)
 only. One pre-existing pushed entry (Task 9c) contains the word
 "Linode" alone (no addresses) — left for the maintainer to decide
 about a reword; removing it from history would need a rewrite.
+
+**2026-10-11 — root `dev:desktop` script.** The desktop shell's dev
+path existed (`AMPHI_DESKTOP_DEV_URL` → Vite dev server, verified in
+the 5a/5b checklist eras) but only as a hand-typed incantation in
+CAPTURE-CHECKLIST.md — every other dev entry point had a root script.
+New root `pnpm dev:desktop`: builds `@amphi/shared` (desktop's tsc
+compiles against shared/dist — same guard as `dev:server`), then runs
+the desktop dev with `AMPHI_DESKTOP_DEV_URL` defaulting to
+`http://localhost:5173` via sh `${VAR:-default}` so an outer value
+wins (Vite bumps to 5174 when 5173 is taken). README dev block +
+CONTEXT Running & developing updated to match. No code, no types
+moved — script + docs only.

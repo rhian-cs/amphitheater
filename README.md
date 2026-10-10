@@ -65,6 +65,7 @@ pnpm install
 
 pnpm dev:server   # API on loopback
 pnpm dev:client   # Vite dev server + HMR (proxies /api to it)
+pnpm dev:desktop  # Electron shell on the Vite dev server (dev:client first)
 
 pnpm test         # workspace tests
 pnpm typecheck
