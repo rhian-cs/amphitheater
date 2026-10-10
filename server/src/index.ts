@@ -4,6 +4,8 @@ import {
   openAppDatabase,
   openMetricsDatabase,
 } from "./db/connection.js";
+import { resolveListenIps } from "./media/listenIps.js";
+import { resolveRtcPortRange } from "./media/rtcPorts.js";
 import { extraOriginsFromEnv } from "./origins.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -22,11 +24,18 @@ const metricsRetentionMs =
 const auth = createAuth(db, { allowedOrigins: extraOriginsFromEnv() });
 
 // Media plane: RTC binds where the deployment needs it (Docker sets
-// 0.0.0.0 + an announced IP; dev's 127.0.0.1 default just works).
-const mediaListenIp = process.env.AMPHI_MEDIA_LISTEN_IP;
-const mediaAnnouncedIp = process.env.AMPHI_MEDIA_ANNOUNCED_IP;
-const rtcMinPort = numberFromEnv("AMPHI_RTC_MIN_PORT");
-const rtcMaxPort = numberFromEnv("AMPHI_RTC_MAX_PORT");
+// wildcards + announced public addresses; single or dual-stack;
+// dev's unset = loopback default just works). Ports default to the
+// firewall-friendly 40000–40100. Incoherent config crashes HERE at
+// boot with the fix named, never mid-share.
+const mediaListenIps = resolveListenIps(
+  process.env.AMPHI_MEDIA_LISTEN_IPS,
+  process.env.AMPHI_MEDIA_ANNOUNCED_IPS,
+);
+const rtcPortRange = resolveRtcPortRange(
+  process.env.AMPHI_RTC_MIN_PORT,
+  process.env.AMPHI_RTC_MAX_PORT,
+);
 
 function numberFromEnv(name: string): number | undefined {
   const value = process.env[name];
@@ -58,15 +67,15 @@ const app = await buildApp({
   metricsDb,
   metricsRetentionMs,
   media: {
-    ...(mediaListenIp !== undefined ? { listenIp: mediaListenIp } : {}),
-    ...(mediaAnnouncedIp !== undefined
-      ? { announcedIp: mediaAnnouncedIp }
-      : {}),
-    ...(rtcMinPort !== undefined ? { rtcMinPort } : {}),
-    ...(rtcMaxPort !== undefined ? { rtcMaxPort } : {}),
+    listenIps: mediaListenIps,
+    ...rtcPortRange,
   },
 });
 
+app.log.info(
+  { listenIps: mediaListenIps, ...rtcPortRange },
+  "media plane: ICE listen addresses + UDP port range",
+);
 app.log.info(
   { path: process.env.AMPHI_DB_PATH ?? "data/amphi.db" },
   "app db: open, migrations applied",

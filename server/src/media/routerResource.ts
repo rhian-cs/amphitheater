@@ -6,6 +6,10 @@ import type {
   TransportListenIp,
   Worker,
 } from "mediasoup/types";
+import {
+  DEFAULT_RTC_MAX_PORT,
+  DEFAULT_RTC_MIN_PORT,
+} from "./rtcPorts.js";
 import type { MediaOptions } from "./types.js";
 
 /**
@@ -42,12 +46,8 @@ const MEDIA_CODECS: RtpCodecCapability[] = [
 export type RouterResource = ReturnType<typeof createRouterResource>;
 
 export function createRouterResource(opts: MediaOptions) {
-  const listenIp = opts.listenIp ?? "127.0.0.1";
-  const announcedIp = opts.announcedIp;
-
-  // Where every transport of this router binds ICE.
-  const listenIps: TransportListenIp[] = [
-    { ip: listenIp, ...(announcedIp ? { announcedIp } : {}) },
+  const listenIps: TransportListenIp[] = opts.listenIps ?? [
+    { ip: "127.0.0.1" },
   ];
 
   // The worker/router spawn chain; null until first media use.
@@ -59,9 +59,10 @@ export function createRouterResource(opts: MediaOptions) {
   let activeWorker: Worker | null = null;
 
   function spawnWorker(): Promise<Worker> {
+    // Same defaults as the env resolver — one truth, imported.
     const workerSettings = {
-      ...(opts.rtcMinPort !== undefined ? { rtcMinPort: opts.rtcMinPort } : {}),
-      ...(opts.rtcMaxPort !== undefined ? { rtcMaxPort: opts.rtcMaxPort } : {}),
+      rtcMinPort: opts.rtcMinPort ?? DEFAULT_RTC_MIN_PORT,
+      rtcMaxPort: opts.rtcMaxPort ?? DEFAULT_RTC_MAX_PORT,
     };
     const promise = mediasoup.createWorker(workerSettings).then((worker) => {
       worker.on("died", (error: Error) => {

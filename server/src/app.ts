@@ -3,6 +3,7 @@ import helmet from "@fastify/helmet";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
+import type { TransportListenIp } from "mediasoup/types";
 import type { Auth } from "./auth.js";
 import type { Db } from "./db/connection.js";
 import { createMedia } from "./media/index.js";
@@ -31,8 +32,7 @@ export type AppOptions = RegistryOptions &
     clientDist?: string;
     /** mediasoup knobs; the worker spawns lazily on first share. */
     media?: {
-      listenIp?: string;
-      announcedIp?: string;
+      listenIps?: TransportListenIp[];
       rtcMinPort?: number;
       rtcMaxPort?: number;
     };

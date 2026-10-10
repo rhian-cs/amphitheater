@@ -8,6 +8,7 @@ import type {
   IceParameters,
   Producer,
   RtpParameters,
+  TransportListenIp,
   WebRtcTransport,
 } from "mediasoup/types";
 
@@ -34,11 +35,14 @@ export type MediaPeer = {
 };
 
 export type MediaOptions = {
-  /** ICE bind IP. Default 127.0.0.1 (dev-safe); containers set 0.0.0.0. */
-  listenIp?: string;
-  /** Address advertised in ICE candidates — set when behind NAT/Docker. */
-  announcedIp?: string;
-  /** RTC UDP port range handed to the worker (mediasoup: 40000-49999). */
+  /** ICE listen/announced pairs — one per address family for
+   * dual-stack (resolved + validated from env by listenIps.ts).
+   * Default [{ ip: "127.0.0.1" }] (dev-safe); containers set
+   * wildcards + announced public addresses. */
+  listenIps?: TransportListenIp[];
+  /** RTC UDP port range handed to the worker. Defaults 40000–40100
+   * (firewall-friendly; ~2 ports per peer) — single truth in
+   * rtcPorts.ts, which routerResource falls back to. */
   rtcMinPort?: number;
   rtcMaxPort?: number;
   /** Fired when the lazy worker actually spawns (logging hook). */

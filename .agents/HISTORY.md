@@ -2898,3 +2898,84 @@ github.com/rhian-cs/amphitheater/releases/tag/v0.1.0 with the
 AppImage + sha256 and the curated notes as the body. The maintainer
 also re-authed the local gh CLI (token had expired — private-repo
 404s), so runs/releases are monitorable from the session again.
+
+## 2026-10-11 · dual-stack ICE: comma-pair listen/announced IPs
+
+Post-v0.1.0 deployment debugging on the maintainer's public VPS:
+viewers saw no
+streams. Three layered causes, two config (fixed in the deployment
+repo, not here) and one real gap in this app. (1) The maintainer's
+`AMPHI_MEDIA_ANNOUNCED_IP=<public v4>,<public v6>` was the PREDECESSOR's
+comma-list format — scs parsed dual-stack lists; Amphitheater passed
+the joined string verbatim to mediasoup as one announcedIp → every
+transport failed. (2) After singling the v4: still no media — the
+VPS's cloud
+firewall allows inbound UDP 40000–40100 only (the
+predecessor's compose baked exactly that window); Amphitheater's
+default 40000–49999 binds mostly-blocked ports → ICE dies. Fix:
+.env gains AMPHI_RTC_MIN/MAX_PORT=40000/40100. (3) The real gap the
+maintainer called out: why not support multiple IPs at all? No
+considered reason — single-family scope blindness (docs said "IPv4 or
+IPv6", singular), first dual-stack host this app met was the
+maintainer's own VPS.
+
+This slice fixes (3) and makes (1) impossible to repeat silently:
+new `server/src/media/listenIps.ts` (pure) resolves
+AMPHI_MEDIA_LISTEN_IP/AMPHI_MEDIA_ANNOUNCED_IP as single address or
+comma pair, pairing one-to-one into mediasoup `listenIps` — dual-stack
+gets one ICE candidate per family (listen `0.0.0.0,::` + announced
+`<v4>,<v6>`, announced-only derives the bind wildcard per family,
+neither-set = loopback dev default). Incoherent config (non-IP
+garbage, length mismatch, family mismatch within a pair) crashes AT
+BOOT with the fix named in the message — the v0.1.0 failure mode
+(request-scoped media error, no hint which knob) is unrepeatable.
+Wiring: MediaOptions/app.ts carry `listenIps: TransportListenIp[]`
+(the old listenIp/announcedIp strings are gone); routerResource
+consumes the array directly (transport.ts already read
+router.listenIps — the seam was already there); index.ts resolves at
+boot + logs the plane ("media plane: ICE listen addresses"). Tests:
+8 new cases in listenIps.test.ts incl. the exact production footgun
+(single listen + dual announced → boot error naming `0.0.0.0, ::`).
+Docs: docker.md env rows + tip cover comma pairs and the boot-loud
+mismatch; .env.example comment updated. Gates: server 115 (+8),
+browser e2e 8/8 (real ICE through the new path), typecheck, lint
+(pre-existing warnings), docs build. Not yet released — lands as
+0.1.1 after maintainer review.
+
+**Same review unit, two maintainer additions (pre-commit):** (1) The
+RTC port pair got firewall-friendly DEFAULTS — 40000–40100 (~2 ports
+per peer ≈ 50 peers; the predecessor's window, what cloud firewalls
+commonly allow; the VPS's cloud firewall allows exactly this
+window).
+New `server/src/media/rtcPorts.ts` (pure): defaults when
+unset/empty, boot-loud validation (non-integer, outside 1024–65535,
+min>max) with the fix named; its exported DEFAULT_RTC_* constants are
+the single truth — routerResource's worker settings fall back to
+them, so every path (env, options, tests) lands on the same range.
+index.ts logs the resolved plane with ports. 6 test cases.
+(2) The env names went PLURAL for what they now accept:
+AMPHI_MEDIA_LISTEN_IPS / AMPHI_MEDIA_ANNOUNCED_IPS — clean break, no
+alias (app one day old, one deployment, whose .env is being rewritten
+for the port fix anyway). All messages/tests/docs updated; singular
+grep clean outside HISTORY. Docs: port table + mermaid + two-address
+prose in architecture/networking.md restate the 40000–40100 default
+and the dual-stack comma pairs; duckdns.md firewall reminder follows.
+Gates re-run: server 121 (+6), browser e2e 8/8, typecheck, lint,
+docs build.
+
+**Released as v0.1.1 (2026-10-11, maintainer-directed post-review).**
+All seven package.jsons bumped together; curated notes at
+.github/release-notes/v0.1.1.md lead with the dual-stack feature and
+a prominent breaking-change table for the plural env renames (old
+singular names are NOT read — the only 0.1.0 deployment was being
+reconfigured anyway). Gates at release: server 121, client 256,
+desktop 49, browser e2e 8/8, typecheck PASS, lint PASS (pre-existing
+warnings), docs build green. Tag → release.yml: checks → Docker Hub
+0.1.1 + latest + GitHub Release. Privacy note for the record: an
+audit before this commit caught the maintainer's real addresses in a
+test fixture, the HISTORY narrative, and lunar/Linode host naming —
+all scrubbed to documentation ranges/placeholders before anything was
+committed; repo-bound files use doc ranges (203.0.113.x, 2001:db8::)
+only. One pre-existing pushed entry (Task 9c) contains the word
+"Linode" alone (no addresses) — left for the maintainer to decide
+about a reword; removing it from history would need a rewrite.

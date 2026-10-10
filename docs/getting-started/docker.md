@@ -58,8 +58,8 @@ services:
       # The public origin once TLS is up:
       BETTER_AUTH_URL: https://amphi.example.com
       # The "can anyone else see my screen" pair — see the table below.
-      AMPHI_MEDIA_LISTEN_IP: 0.0.0.0
-      AMPHI_MEDIA_ANNOUNCED_IP: "<your host's public address>"
+      AMPHI_MEDIA_LISTEN_IPS: 0.0.0.0
+      AMPHI_MEDIA_ANNOUNCED_IPS: "<your host's public address>"
       # Login rate limits count real clients behind the proxy:
       AMPHI_TRUSTED_PROXIES: "127.0.0.1, ::1"
     volumes:
@@ -91,12 +91,12 @@ the log stream is the first place to look when something's off.
 | ----------------------------- | -------------------------- | ------------------ | ------------ |
 | `BETTER_AUTH_SECRET`          | yes                        | —                  | Signs session cookies. Generate with `openssl rand -base64 32`. |
 | `BETTER_AUTH_URL`             | recommended                | —                  | The public origin (as served by the proxy). Correct redirects and callbacks. |
-| `AMPHI_MEDIA_ANNOUNCED_IP`    | for remote viewers         | —                  | The address viewers' browsers are told to send media to — your host's public IPv4 or IPv6 address. Without it, sharing only works from the machine itself. |
-| `AMPHI_MEDIA_LISTEN_IP`       | for remote viewers         | `127.0.0.1`        | The interface the media plane binds. Set `0.0.0.0` when anyone off-machine will watch. |
+| `AMPHI_MEDIA_ANNOUNCED_IPS`   | for remote viewers         | —                  | The address(es) browsers send media to — your host's public IPv4 or IPv6, or a comma pair `"<ipv4>, <ipv6>"` on dual-stack hosts. Without it, sharing only works from the machine itself. |
+| `AMPHI_MEDIA_LISTEN_IPS`      | for remote viewers         | `127.0.0.1`        | The interface(s) the media plane binds. `0.0.0.0` when anyone off-machine will watch; `"0.0.0.0, ::"` pairs with a dual-stack announced pair. |
 | `AMPHI_TRUSTED_PROXIES`       | behind a proxy             | —                  | The proxy's IPs (`127.0.0.1, ::1` for a same-host Caddy) so login rate limits count real clients instead of one shared bucket. |
 | `AMPHI_ALLOWED_ORIGINS`       | no                         | —                  | Extra browser origins allowed to call the API, comma-separated. |
-| `AMPHI_RTC_MIN_PORT`          | no                         | `40000`            | Lower end of the UDP port range used for media. Narrow it if you want fewer open ports. |
-| `AMPHI_RTC_MAX_PORT`          | no                         | `49999`            | Upper end of the UDP media range. |
+| `AMPHI_RTC_MIN_PORT`          | no                         | `40000`            | Lower end of the UDP port range used for media. ~2 ports per peer; the ~100-port default window is what cloud firewalls commonly allow. |
+| `AMPHI_RTC_MAX_PORT`          | no                         | `40100`            | Upper end of the UDP media range. Widen both when your firewall allows more. |
 | `AMPHI_DB_PATH`               | no                         | `/data/amphi.db`   | The **app database**: accounts and sessions. The image's default is on the data volume; leave it unless you mount elsewhere. |
 | `AMPHI_METRICS_DB_PATH`       | no                         | `/data/metrics.db` | The **metrics database**: traffic history and whatever measurements join it later. Retention-pruned and safe to leave out of backups — losing it costs history, never accounts. |
 | `AMPHI_METRICS_RETENTION_DAYS`| no                         | `14`               | How long metrics history is kept before pruning. |
@@ -104,11 +104,16 @@ the log stream is the first place to look when something's off.
 | `HOST` / `PORT`               | set in the example         | `127.0.0.1` / `3000` | Where the HTTP listener binds (loopback, for the proxy). If 3000 is taken on your host, check with `ss -tlnp` and change it. |
 
 ::: tip
-`AMPHI_MEDIA_ANNOUNCED_IP` and `AMPHI_MEDIA_LISTEN_IP` together are the
+`AMPHI_MEDIA_ANNOUNCED_IPS` and `AMPHI_MEDIA_LISTEN_IPS` together are the
 "can anyone else see my screen" pair: the first is the address
 browsers dial, the second is the interface the server listens on. On a
 typical host they're `your.public.ip` and `0.0.0.0`. IPv6-only hosts
-are fully supported — use the host's public IPv6 address. Don't have
+are fully supported — use the host's public IPv6 address. On a
+**dual-stack** host, give both variables a comma pair (v4 first, v6
+second) and every viewer gets an ICE candidate for their family:
+`AMPHI_MEDIA_LISTEN_IPS: "0.0.0.0, ::"` +
+`AMPHI_MEDIA_ANNOUNCED_IPS: "203.0.113.10, 2001:db8::1"`. Mismatched
+pairs refuse to boot with the fix in the message. Don't have
 a domain? [A free DuckDNS name takes five minutes](/getting-started/duckdns).
 :::
 
@@ -151,7 +156,8 @@ Two directions, one rule each:
 
 - **TCP 80 + 443** to the proxy (HTTPS, and the ACME challenges that
   keep the certificate fresh)
-- **UDP 40000–49999** (or your narrowed range) **directly to the
+- **UDP 40000–40100** (or your widened range — must match
+  `AMPHI_RTC_MIN_PORT`/`AMPHI_RTC_MAX_PORT`) **directly to the
   Amphitheater host** — this is the media plane. It must not pass
   through the proxy.
 
@@ -182,8 +188,8 @@ docker compose ps        # should show (healthy)
 ```
 
 ::: tip Troubleshooting quick hits
-**Sharing works only from the machine itself** — `AMPHI_MEDIA_ANNOUNCED_IP`
-is missing or wrong, or `AMPHI_MEDIA_LISTEN_IP` is still loopback.
+**Sharing works only from the machine itself** — `AMPHI_MEDIA_ANNOUNCED_IPS`
+is missing or wrong, or `AMPHI_MEDIA_LISTEN_IPS` is still loopback.
 **Logs mention a shared rate-limit bucket** — `AMPHI_TRUSTED_PROXIES`
 doesn't include the proxy's address.
 :::

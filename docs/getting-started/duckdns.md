@@ -63,7 +63,7 @@ recreate the container:
 
 ```yaml
       BETTER_AUTH_URL: https://amphi-yourname.duckdns.org
-      AMPHI_MEDIA_ANNOUNCED_IP: <the public address the name resolves to>
+      AMPHI_MEDIA_ANNOUNCED_IPS: <the public address the name resolves to>
       AMPHI_TRUSTED_PROXIES: "127.0.0.1, ::1"
 ```
 
@@ -72,7 +72,9 @@ docker compose up -d
 ```
 
 And the standing reminder from the [Docker guide](/getting-started/docker):
-the media plane needs **UDP 40000–49999 open directly to the host** —
+the media plane needs **UDP 40000–40100 open directly to the host**
+(that's the default range — widen it only if you also widened
+`AMPHI_RTC_MAX_PORT`) —
 on the same public address the name points to. That traffic is viewers'
 video and audio; it never goes near Caddy.
 

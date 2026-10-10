@@ -31,12 +31,17 @@ Task 9c (network history: per-room in/out bytes + room sessions,
 persisted, graphed in the pane) implemented. v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
-AppImage); all packages at 0.1.0.**
-Gate counts at last full run: server 107, client 256, desktop 49,
+AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack
+ICE comma pairs, firewall-friendly RTC port defaults 40000–40100,
+plural env names (breaking vs 0.1.0 — see RTC plane env below); all
+packages at 0.1.1.**
+Gate counts at last full run: server 121, client 256, desktop 49,
 browser e2e 8/8, typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
-set-state-in-effect pattern). **Next session starts with: review of
-the v0.1.0 release slice.** Outstanding manual capture rows:
+set-state-in-effect pattern). **Next session starts with: maintainer
+post-review of the v0.1.1 deployment-fix unit (dual-stack slice +
+port defaults + plural renames + the pre-commit privacy scrub).**
+Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
 queue (maintainer): trademark search, upstream license conversation
 (gates the public flip: repo + AppImage downloads). Publishing home
@@ -160,10 +165,20 @@ User-facing diagrams live in the docs (share-session sequence in
 - Client side: one lazy Device per capability; sharers get a send
   transport; viewers share ONE recv transport with one consumer per
   producer, tracks grouped by sharer.
-- RTC plane env: `AMPHI_MEDIA_LISTEN_IP` (ICE bind; default `127.0.0.1`
-  dev-safe — containers want `0.0.0.0`), `AMPHI_MEDIA_ANNOUNCED_IP`
-  (the address clients dial — required for remote viewers), and
-  `AMPHI_RTC_MIN_PORT`/`AMPHI_RTC_MAX_PORT` (default 40000–49999).
+- RTC plane env: `AMPHI_MEDIA_LISTEN_IPS` +
+  `AMPHI_MEDIA_ANNOUNCED_IPS` (PLURAL — renamed from the singular
+  v0.1.0 names when they learned comma pairs; clean break, no alias)
+  take a single address or a comma pair — dual-stack hosts listen
+  `0.0.0.0,::` and announce `<ipv4>,<ipv6>` (one ICE candidate per
+  family, the predecessor's dual-stack deployment model; resolved/validated at boot
+  by `media/listenIps.ts` — mismatched pairs crash with the fix
+  named, never mid-share; announced-only derives the bind wildcard
+  per family; neither = loopback dev default), and
+  `AMPHI_RTC_MIN_PORT`/`AMPHI_RTC_MAX_PORT` (default 40000–40100 —
+  firewall-friendly, ~2 ports per peer ≈ 50 peers, the predecessor's
+  window and what cloud firewalls commonly allow; widen freely;
+  validated boot-loud by `media/rtcPorts.ts`, whose exported defaults
+  are the single truth routerResource falls back to).
 
 ## Running & developing
 
@@ -242,7 +257,7 @@ This section keeps the internal notes.
   ~10 000-port UDP range + ICE is a non-starter. HTTP listener binds
   loopback for the host's Caddy (ws upgrades pass through); RTC binds
   real interfaces natively. IPv6-only hosts are the first-class pattern
-  (DuckDNS AAAA + `AMPHI_MEDIA_ANNOUNCED_IP` = public v6). SELinux
+  (DuckDNS AAAA + `AMPHI_MEDIA_ANNOUNCED_IPS` = public v6). SELinux
   hosts: bind mounts need the `:Z` label (the named volume doesn't).
 - **Proxy-aware auth**: `AMPHI_TRUSTED_PROXIES=127.0.0.1, ::1` keeps
   better-auth rate limiting per-client via X-Forwarded-For (fallback =
@@ -262,7 +277,7 @@ This section keeps the internal notes.
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
 - **Container verification (reusable recipe)**: run the image with host
   networking on the e2e port (`PORT=4318`, narrow RTC range,
-  `AMPHI_MEDIA_ANNOUNCED_IP=127.0.0.1`, throwaway secret) and
+  `AMPHI_MEDIA_ANNOUNCED_IPS=127.0.0.1`, throwaway secret) and
   `E2E_REUSE=1 pnpm --filter @amphi/e2e e2e` — the suite runs against
   the container instead of spawning its own server.
 - **Fresh-install lessons** (first fresh-lockfile install ever ran in
