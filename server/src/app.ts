@@ -100,7 +100,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerAuthRoutes(app, opts.auth);
   registerSetupRoute(app, opts.db);
-  registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms });
+  registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms, media });
   registerHealthRoute(app);
   registerRoomRoutes(app, { auth: opts.auth, rooms });
   registerRoomWebSocket(app, rooms, media, {

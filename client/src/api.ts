@@ -1,6 +1,7 @@
 import type {
   AdminRoomView,
   AdminUserView,
+  AdminVitals,
   CreateAccountResponse,
 } from "@amphi/shared/admin";
 import type { RoomView } from "@amphi/shared/rooms";
@@ -98,6 +99,10 @@ export async function listAdminUsers(): Promise<AdminUserView[]> {
   );
 
   return users;
+}
+
+export async function listAdminVitals(): Promise<AdminVitals> {
+  return adminJson<AdminVitals>("/api/admin/vitals");
 }
 
 export async function createAdminAccount(

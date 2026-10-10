@@ -54,6 +54,10 @@ export function createRouterResource(opts: MediaOptions) {
   let workerPromise: Promise<Worker> | null = null;
   let routerPromise: Promise<Router> | null = null;
 
+  // The resolved worker once it exists, for vitals reads; nulled on
+  // death and close so the admin pane never sees a dead handle.
+  let activeWorker: Worker | null = null;
+
   function spawnWorker(): Promise<Worker> {
     const workerSettings = {
       ...(opts.rtcMinPort !== undefined ? { rtcMinPort: opts.rtcMinPort } : {}),
@@ -68,8 +72,11 @@ export function createRouterResource(opts: MediaOptions) {
         if (workerPromise === promise) {
           workerPromise = null;
           routerPromise = null;
+          activeWorker = null;
         }
       });
+
+      if (!worker.closed) activeWorker = worker;
 
       opts.onWorkerSpawn?.();
 
@@ -105,7 +112,15 @@ export function createRouterResource(opts: MediaOptions) {
         ?.then((worker) => {
           if (!worker.closed) worker.close();
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          activeWorker = null;
+        });
+    },
+
+    /** The live worker for vitals reads; null while media idles. */
+    currentWorker(): Worker | null {
+      return activeWorker;
     },
   };
 }

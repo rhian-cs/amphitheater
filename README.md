@@ -17,7 +17,8 @@ app, anywhere.
   picture-in-picture; pin any share to the spotlight
 - **Accounts with closed registration** — the first login creates the
   admin; every later account is admin-created
-- **Admin pane** — live rooms and accounts, at a glance
+- **Admin pane** — live rooms and accounts, plus a server card with
+  uptime, memory, and CPU, at a glance
 - **Linux desktop app** — the same client in a native shell with
   per-application audio and the Wayland system picker
 - **One Docker image** behind any TLS proxy; SQLite, no external

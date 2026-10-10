@@ -24,6 +24,13 @@ describe("admin pane API (3e)", () => {
     const anon = await app.inject({ method: "GET", url: "/api/admin/users" });
 
     expect(anon.statusCode).toBe(403);
+
+    const anonVitals = await app.inject({
+      method: "GET",
+      url: "/api/admin/vitals",
+    });
+
+    expect(anonVitals.statusCode).toBe(403);
   });
 
   it("rejects invalid usernames for account creation", async () => {
@@ -109,6 +116,27 @@ describe("admin pane API (3e)", () => {
         expect.objectContaining({ id: roomId, peerCount: 0 }),
       ]),
     );
+  });
+
+  it("serves phase-1 vitals (memory/CPU/uptime) to the admin (9b)", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/admin/vitals",
+      headers: { cookie: adminCookie },
+    });
+
+    expect(response.statusCode).toBe(200);
+
+    const vitals = response.json();
+
+    expect(vitals.startedAt).toBeLessThanOrEqual(vitals.now);
+    expect(vitals.uptimeMs).toBeGreaterThanOrEqual(0);
+    expect(vitals.process.rssBytes).toBeGreaterThan(0);
+    expect(vitals.process.maxRssBytes).toBeGreaterThan(0);
+    expect(vitals.memory.totalBytes).toBeGreaterThan(0);
+
+    // The test app never shares, so the lazy worker stays unspawned.
+    expect(vitals.worker).toBeNull();
   });
 
   it("rejects unknown roles", async () => {

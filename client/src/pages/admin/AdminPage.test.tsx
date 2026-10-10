@@ -11,7 +11,11 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubJsdomDialog } from "../../testing/jsdomDialog";
 import { AdminPage } from "./AdminPage";
-import type { AdminRoomView, AdminUserView } from "@amphi/shared/admin";import "../../i18n"; // initializes i18next for useTranslation
+import type {
+  AdminRoomView,
+  AdminUserView,
+  AdminVitals,
+} from "@amphi/shared/admin";import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
@@ -32,6 +36,7 @@ vi.mock("../../auth", () => ({
 const apiMocks = vi.hoisted(() => ({
   listAdminRooms: vi.fn(),
   listAdminUsers: vi.fn(),
+  listAdminVitals: vi.fn(),
   createAdminAccount: vi.fn(),
   setAdminAccountRole: vi.fn(),
   deleteAdminAccount: vi.fn(),
@@ -56,9 +61,19 @@ const USERS: AdminUserView[] = [
   { id: "u2", username: "watcher", role: "user", createdAt: 1_700_000_500_000, isBanned: false },
 ];
 
+const VITALS: AdminVitals = {
+  now: 1_700_000_000_000,
+  startedAt: 1_700_000_000_000 - 11_520_000,
+  uptimeMs: 11_520_000,
+  process: { rssBytes: 150_000_000, maxRssBytes: 160_000_000, cpuPercent: 12.3 },
+  worker: null,
+  memory: { totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 },
+};
+
 beforeEach(() => {
   apiMocks.listAdminRooms.mockResolvedValue(ROOMS);
   apiMocks.listAdminUsers.mockResolvedValue(USERS);
+  apiMocks.listAdminVitals.mockResolvedValue(VITALS);
 });
 
 function renderAdmin() {
@@ -96,6 +111,7 @@ describe("AdminPage (3e)", () => {
     expect(screen.getByText("root")).toBeTruthy();
     expect(screen.getByText("watcher")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy(); // live peer count
+    expect(screen.getByText("Up 3h 12m")).toBeTruthy(); // vitals card
   });
 
   it("creating an account reveals the one-time hand-off once", async () => {

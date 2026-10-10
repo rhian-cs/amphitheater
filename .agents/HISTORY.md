@@ -2499,3 +2499,97 @@ tests added; slider-link tests reworked to mute-first; order test
 expects "Mute"), browser e2e 8/8 PASS (full media pipeline incl.
 readyState on the watcher's tile), docs build green (dead links pass,
 dist refreshed), typecheck PASS, lint PASS (warnings pre-existing).
+
+## 2026-10-10 · 9b: admin vitals phase 1 — memory, CPU, uptime
+
+Task 9's design slice (9a) happened interactively this session: the
+VITALS-V2 doc (`.scratch/VITALS-V2.md`) went in front of the
+maintainer with the full metric inventory, the network in/out design
+(direction semantics, per-room granularity, poll-window rates), and an
+Option B alternative (expose `/metrics` + Netdata instead of in-pane
+cards — no maintained mediasoup exporter exists; kokutele's is
+abandoned 2021). Maintainer decision: **keep it simple — phase 1 is
+Memory, CPU, Uptime in the pane; network monitoring WITH HISTORY is a
+follow-up step** (where the pane-vs-`/metrics` question stays open,
+VITALS-V2 §7). This slice is that phase 1.
+
+- `server/src/stats.ts` (new): the predecessor's collectors, ported
+  and trimmed — `parseStatm`/`parseCgroupBytes` pure parsers,
+  `processVitals`/`workerVitals` (window-since-last-read CPU%, null on
+  the first windowless read; two panes polling self-normalize),
+  `hostMemory` (os.* plus cgroup v2 truth when present). Units
+  discipline intact: bytes converted exactly once (ru_maxrss KB,
+  statm pages); fixed-path read-only file reads only; expected
+  absences yield undefined, the route logs the rest.
+- `routerResource`/`media`: `currentWorker()` — the resolved worker
+  for vitals, tracked at spawn, nulled on died/close (guarded against
+  a straggler spawn racing close), so the pane never sees a dead
+  handle; null while media idles (lazy spawn preserved — idle servers
+  and non-media tests still pay nothing).
+- `GET /api/admin/vitals` (admin-gated): `{ now, startedAt, uptimeMs,
+  process, worker|null, memory }`; worker rusage read is fail-soft to
+  null (worker may die between accessor and IPC). Shapes in
+  `@amphi/shared/admin` (`AdminVitals` family).
+- Client: `VitalsCard` in the admin pane above Create-account —
+  uptime pill; memory meters (container row only under cgroup v2,
+  "no limit" label when unlimited; node + mediasoup self-scaled to
+  their own peak ×1.25 with a peak tick, host line beneath); CPU rows
+  for node + worker; honest "mediasoup is idle" note while the worker
+  is unspawned. All copy through typed i18n keys (`admin.vitals.*`);
+  `formatBytes`/`formatUptime`/`formatPercent` in the pane's format
+  module (≥100 renders as an integer). `useAdminSnapshot` polls
+  vitals in the same 5 s `Promise.all` — one snapshot, one stale flag.
+- Gates: server 101 PASS (stats unit tests: parsers, windowless-null
+  then ratio, impossible-pid rss degradation; vitals route: anon 403,
+  admin shape, worker null on a never-sharing app), client 249 PASS
+  (format + VitalsCard incl. container/no-limit/idle paths, AdminPage
+  gains vitals mock + uptime assertion), browser e2e 8/8 PASS
+  (admin pane e2e runs with the live card), typecheck PASS, lint PASS
+  (warnings pre-existing). NEXT: network + history — design question
+  first (VITALS-V2 §3/§7), then slices.
+
+**Review round 1 (same session):** maintainer feedback on the card's
+look — CPU moves LEFT of memory (two-column grid at `sm:`, CPU first),
+the amber card wash is retired (`bg-primary-soft/10` read as a warning;
+the OTP card keeps its wash — that one IS a highlight) in favor of a
+regular dark pane: `border-neutral-800 bg-neutral-900/60`, one step
+brighter than the page's `neutral-950`, meter tracks `neutral-800`
+(readable against the new card), peak ticks brightened to
+`neutral-400`. Text hierarchy rebuilt: uptime + meter values are the
+bright mono numbers (`font-mono text-sm text-neutral-100`), section
+labels `neutral-400` semibold uppercase, row labels `neutral-400`,
+host/idle notes `neutral-400` xs. No logic, i18n, or API changes —
+VitalsCard tests untouched and green (text-based). Gates re-run:
+client 249 PASS, typecheck PASS.
+
+**Review round 2 (same session):** maintainer asked what the right-edge
+notch and the memory "percentage" meant — and was right to: the peak
+tick always sat at exactly 80% of the track (the bar self-scales to
+peak × 1.25, so peak/scale is constant), a static mark reading as a
+rendering artifact rather than data. Fix: geometry stops doing work
+text should do. MeterRow's tick is deleted; every row's value cell is
+now a two-line stack — headline (mono, bright) + context sub-line
+(11px, muted): memory node/worker rows show "peak 153 MiB" (the
+all-time high-water RSS), the container row shows "of 1.0 GiB" (its
+cgroup budget; omitted when unlimited), CPU rows show "of one core"
+(% of one core over the last poll window — previously implied only).
+Hover titles reworded to match (selfScaledTitle: fill = current RSS
+scaled against the all-time peak). New i18n keys: peak/ofBudget/
+oneCore. Gates: client 249 PASS (sub-line assertions added), typecheck
+PASS.
+
+**Docs round (same session):** the phase-1 vitals card gets its
+user-facing docs. `docs/administration.md` grows a "The server card"
+section after the pane tables — uptime; memory bars explained by what
+each is measured against (node scaled to its own all-time peak and
+why; mediasoup lazily started on first share with the idle note
+called out as normal; container row as the one bar that predicts an
+OOM kill, Docker-only, "no limit" label); CPU as % of one core per
+refresh window with the first-window dash explained as the missing
+previous sample; closing note that the card is a read-only picture
+with every value labeled by its yardstick. README's admin-pane bullet
+gains "plus a server card with uptime, memory, and CPU". Docs hygiene
+held: no task numbers, no scratch paths, no predecessor naming; UI
+literals in quotes/bold (code formatting stays for commands/paths).
+Gates: docs build green (dead-link check passes), client 249 + server
+101 + typecheck still green from the round before.

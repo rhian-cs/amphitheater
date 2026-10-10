@@ -7,6 +7,7 @@ import { OneTimePasswordCard } from "./OneTimePasswordCard";
 import { RoomsTable } from "./RoomsTable";
 import { UsersTable } from "./UsersTable";
 import { useAdminSnapshot } from "./useAdminSnapshot";
+import { VitalsCard } from "./VitalsCard";
 import type { CreateAccountResponse } from "@amphi/shared/admin";
 
 /**
@@ -50,6 +51,8 @@ export function AdminPage() {
           {t("admin.errors.loadFailed")}
         </p>
       )}
+
+      {snapshot?.vitals && <VitalsCard vitals={snapshot.vitals} className="mt-6" />}
 
       <CreateAccountForm
         onCreated={(response) => {

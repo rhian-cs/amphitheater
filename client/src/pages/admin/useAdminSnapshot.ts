@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { listAdminRooms, listAdminUsers } from "../../api";
-import type { AdminRoomView, AdminUserView } from "@amphi/shared/admin";
+import { listAdminRooms, listAdminUsers, listAdminVitals } from "../../api";
+import type {
+  AdminRoomView,
+  AdminUserView,
+  AdminVitals,
+} from "@amphi/shared/admin";
 
 /** Admin-pane refresh cadence (plan 3e): read-mostly, 5 s poll. */
 const POLL_INTERVAL_MS = 5_000;
@@ -8,6 +12,7 @@ const POLL_INTERVAL_MS = 5_000;
 export type AdminSnapshot = {
   rooms: AdminRoomView[];
   users: AdminUserView[];
+  vitals: AdminVitals;
 };
 
 /**
@@ -27,12 +32,13 @@ export function useAdminSnapshot(isEnabled: boolean): {
 
   const refresh = useCallback(async () => {
     try {
-      const [rooms, users] = await Promise.all([
+      const [rooms, users, vitals] = await Promise.all([
         listAdminRooms(),
         listAdminUsers(),
+        listAdminVitals(),
       ]);
 
-      setSnapshot({ rooms, users });
+      setSnapshot({ rooms, users, vitals });
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);

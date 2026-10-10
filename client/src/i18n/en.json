@@ -87,6 +87,23 @@
       "peers": "Peers"
     },
     "accounts": "Accounts",
+ "vitals": {
+  "title": "Server",
+  "uptime": "Up {{uptime}}",
+  "memory": "Memory",
+  "cpu": "CPU",
+  "container": "Container",
+  "containerNoLimit": "Container — no limit",
+  "containerTitle": "fill = current usage against the container's memory budget",
+  "worker": "mediasoup",
+  "node": "Node",
+  "selfScaledTitle": "fill = current RSS scaled against the all-time peak",
+  "peak": "peak {{value}}",
+  "ofBudget": "of {{budget}}",
+  "oneCore": "of one core",
+  "host": "Host: {{used}} used · {{free}} free of {{total}}",
+  "mediaIdle": "mediasoup is idle — nothing has been shared since the server started."
+ },
     "account": {
       "username": "Username",
       "role": "Role",

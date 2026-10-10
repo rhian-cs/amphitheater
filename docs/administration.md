@@ -44,6 +44,39 @@ refresh is catch-up):
 - **Accounts** — every account: username, role, creation date, and the
   row's actions menu.
 
+## The server card
+
+Above the tables sits a small **server card**: a live picture of the
+machine your amphitheater runs on, refreshed with everything else.
+
+- **Uptime** — how long the server process has been up.
+- **Memory**, in bytes, one bar per thing that can eat RAM:
+  - **Node** — the server process itself. Its bar is scaled against
+    the process's own all-time peak (the peak figure under the
+    value), because against total RAM a Node process would be an
+    invisible sliver — the movement worth watching is drift toward
+    that peak.
+  - **mediasoup** — the media worker, the process that actually moves
+    the streams. It starts lazily on the first share after boot; until
+    then the card says so plainly and its rows sit empty. Its memory
+    is the number to watch during long viewing sessions.
+  - **Container** — present only under Docker: current usage against
+    the container's memory limit, with “no limit” in the label when
+    none is set. This is the one bar that can actually predict an
+    out-of-memory kill, so on a constrained host it's the one to
+    watch.
+
+  A host line beneath the bars gives the machine's own used/free
+  totals for context.
+- **CPU** — node and mediasoup separately, each a percentage of one
+  core over the last refresh window. The very first reading after a
+  server restart has no previous sample to measure against and shows
+  a dash; the next refresh five seconds later is a real number.
+
+Nothing here is a setting — the card is a read-only picture, and every
+value is labeled with what it's measured against (a peak, a container
+limit, one core), so the bars never need decoding.
+
 ## Roles, deletes, and the guardrails
 
 Accounts are either **users** or **administrators**. Administrators see

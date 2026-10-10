@@ -4,6 +4,7 @@ import type {
   PeerId,
   ProducerView,
 } from "@amphi/shared/protocol";
+import type { Worker } from "mediasoup/types";
 import { consume, stopConsume } from "./consume.js";
 import { produce, stopProduce } from "./produce.js";
 import { createRoomState } from "./roomState.js";
@@ -96,6 +97,9 @@ export function createMedia(opts: MediaOptions = {}) {
       state.listProducers(roomId),
 
     close: (): void => router.close(),
+
+    /** The live worker for vitals; null while media idles. */
+    currentWorker: (): Worker | null => router.currentWorker(),
   };
 }
 

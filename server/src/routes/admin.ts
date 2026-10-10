@@ -6,11 +6,21 @@ import { syntheticEmail } from "@amphi/shared/names";
 import type { Auth } from "../auth.js";
 import type { Db } from "../db/connection.js";
 import { user as userTable } from "../db/schema.js";
+import type { Media } from "../media/index.js";
 import type { RoomRegistry } from "../rooms.js";
 import { readSession } from "../session.js";
 import {
+  hostMemory,
+  processVitals,
+  STARTED_AT_MS,
+  workerVitals,
+} from "../stats.js";
+import type { Worker } from "mediasoup/types";
+import {
   type AdminRoomView,
   type AdminUserView,
+  type AdminVitals,
+  type AdminWorkerVitals,
   type CreateAccountResponse,
 } from "@amphi/shared/admin";
 
@@ -27,9 +37,9 @@ const ONE_TIME_PASSWORD_BYTES = 9;
  */
 export function registerAdminApi(
   app: FastifyInstance,
-  opts: { auth: Auth; db: Db; rooms: RoomRegistry },
+  opts: { auth: Auth; db: Db; rooms: RoomRegistry; media: Media },
 ): void {
-  const { auth, db, rooms } = opts;
+  const { auth, db, rooms, media } = opts;
 
   /** Admin session behind this request, or null (401/403 candidate). */
   async function requireAdmin(request: FastifyRequest) {
@@ -81,6 +91,43 @@ export function registerAdminApi(
     }));
 
     return { users };
+  });
+
+  /** Worker rusage can fail if the worker dies between the accessor
+   *  and its IPC; vitals is read-only, so this degrades to "no
+   *  worker" rather than failing the request. */
+  async function readWorkerVitals(
+    worker: Worker,
+  ): Promise<AdminWorkerVitals | null> {
+    try {
+      return await workerVitals(worker);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+
+      app.log.warn({ err: message }, "admin: worker vitals unavailable");
+
+      return null;
+    }
+  }
+
+  app.get("/api/admin/vitals", async (request, reply) => {
+    if (!(await requireAdmin(request))) {
+      return reply.code(403).send({ error: "admins only" });
+    }
+
+    const now = Date.now();
+    const worker = media.currentWorker();
+
+    const vitals: AdminVitals = {
+      now,
+      startedAt: STARTED_AT_MS,
+      uptimeMs: now - STARTED_AT_MS,
+      process: processVitals(),
+      worker: worker ? await readWorkerVitals(worker) : null,
+      memory: await hostMemory(),
+    };
+
+    return vitals;
   });
 
   app.post("/api/admin/users", async (request, reply) => {
