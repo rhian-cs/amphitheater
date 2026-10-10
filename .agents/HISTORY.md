@@ -2440,3 +2440,25 @@ Gates: client 236 PASS (unmute-to-100%, drag-above-zero unmutes,
 drag-to-zero mutes, restore-0.5-not-1 added; old standalone
 slider-drives-volume test absorbed), typecheck PASS (hook return shape
 renamed), lint PASS (warnings all pre-existing).
+
+## 2026-10-10 · AUDIO2: always-visible volume slider + pin between slider and fullscreen
+
+Maintainer request (round 2 of the tile-controls update): the slider's
+hover expansion made the control row reflow whenever it opened or
+closed, and pin sat leftmost instead of beside fullscreen.
+
+- Slider is now always rendered at a fixed `w-20` (`accent-primary`):
+  the row's layout is constant — no shift when the overlay reveals.
+  The overlay itself still fades in on tile-hover/focus-within
+  (unchanged contract).
+- The `group/vol` wrapper and every `group-hover/vol:*` /
+  `group-focus-within/vol:*` expansion class is gone — controls are
+  flat siblings of the overlay.
+- Order is now `[mute] [slider] [pin] [fullscreen] [pip]` — pin sits
+  between the volume slider and fullscreen exactly as requested.
+- AUDIO1's linking behavior untouched; no i18n changes (all keys
+  existed).
+
+Gates: client 237 PASS (always-visible-at-fixed-width and flat-order
+mute→slider→pin→fullscreen tests added; hover-expansion test removed),
+typecheck PASS, lint PASS (warnings all pre-existing).

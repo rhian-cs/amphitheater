@@ -80,8 +80,30 @@ export function ShareTile({
 
       {/* Controls, bottom-right: invisible (and click-through) until
           the tile is hovered or something inside is focused — the
-          keyboard path stays open without a pointer. */}
+          keyboard path stays open without a pointer. The slider holds
+          a fixed width so the row never reflows (no layout shift). */}
       <div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/60 p-1 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+        <button
+          type="button"
+          aria-label={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
+          title={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
+          onClick={toggleMuted}
+          className={tileButtonClassName()}
+        >
+          {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
+        </button>
+
+        <input
+          type="range"
+          aria-label={t("room.live.watch.volume")}
+          min={0}
+          max={1}
+          step={0.05}
+          value={volume}
+          onChange={(event) => setVolume(Number(event.target.value))}
+          className="w-20 accent-primary"
+        />
+
         {onTogglePin && (
           <button
             type="button"
@@ -94,30 +116,6 @@ export function ShareTile({
             {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
           </button>
         )}
-
-        <div className="group/vol flex items-center">
-          <button
-            type="button"
-            aria-label={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
-            title={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
-            onClick={toggleMuted}
-            className={tileButtonClassName()}
-          >
-            {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
-          </button>
-          {/* Compact by default; expands from the mute button on
-              hover/focus of the volume pair. */}
-          <input
-            type="range"
-            aria-label={t("room.live.watch.volume")}
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(event) => setVolume(Number(event.target.value))}
-            className="w-0 opacity-0 transition-all duration-150 group-focus-within/vol:ml-1 group-focus-within/vol:w-20 group-focus-within/vol:opacity-100 group-hover/vol:ml-1 group-hover/vol:w-20 group-hover/vol:opacity-100 accent-primary"
-          />
-        </div>
 
         <button
           type="button"

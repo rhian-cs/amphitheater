@@ -255,15 +255,36 @@ describe("ShareTile", () => {
     expect(overlay.className).toContain("focus-within:pointer-events-auto");
   });
 
-  it("expands the volume slider from its mute button on hover of the pair", () => {
+  it("keeps the volume slider always visible at a fixed width", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" />);
 
-    // Compact by default, expands on hover/focus of the volume pair.
+    // Always-on at a fixed width: the control row never reflows, so
+    // nothing shifts when the overlay reveals on hover.
     const slider = screen.getByRole("slider");
-    expect(slider.className).toContain("w-0");
-    expect(slider.className).toContain("group-hover/vol:w-20");
+    expect(slider.className).toContain("w-20");
+    expect(slider.className).not.toContain("w-0");
+    expect(slider.className).not.toContain("opacity-0");
+  });
+
+  it("lays the controls out mute → slider → pin → fullscreen", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(
+      <ShareTile share={share} name="bold-lynx" onTogglePin={() => {}} />,
+    );
+
+    // Pin sits between the volume slider and fullscreen (maintainer
+    // layout); flat siblings of the overlay, no wrapper groups. PiP
+    // is absent in jsdom, hence the exact four labels.
+    const overlay = (screen.getByRole("button", { name: "Fullscreen" })
+      .parentElement) as HTMLElement;
+    const labels = Array.from(overlay.children).map(
+      (child) => child.getAttribute("aria-label") ?? "",
+    );
+
+    expect(labels).toEqual(["Unmute", "Volume", "Pin", "Fullscreen"]);
   });
 
   it("fullscreens the tile container", () => {
