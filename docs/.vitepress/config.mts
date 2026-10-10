@@ -12,6 +12,7 @@ export default withMermaid({
     nav: [
       { text: "Home", link: "/" },
       { text: "Getting Started", link: "/getting-started/docker" },
+      { text: "Architecture", link: "/architecture/overview" },
     ],
 
     sidebar: [
@@ -24,6 +25,14 @@ export default withMermaid({
         items: [
           { text: "Run it with Docker", link: "/getting-started/docker" },
           { text: "A free domain (DuckDNS)", link: "/getting-started/duckdns" },
+        ],
+      },
+      {
+        text: "Architecture",
+        items: [
+          { text: "Overview", link: "/architecture/overview" },
+          { text: "Screen sharing", link: "/architecture/screensharing" },
+          { text: "Networking", link: "/architecture/networking" },
         ],
       },
     ],

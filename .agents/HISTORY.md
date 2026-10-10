@@ -2021,3 +2021,62 @@ topology).
   ("Give it a domain" → duckdns.md) is removed — one action, Get
   started; DuckDNS stays reachable from the prose link at the page
   foot and from docker.md.
+
+## 2026-10-06 · DOC2: Architecture — overview, screensharing, networking
+
+Second content slice of the DOC series: the three architecture pages
+from the plan (overview hosts the system diagram + anchors the two
+children), sidebar/nav wiring, index tip updated (usage/admin/desktop
+still pending). Docs only; CONTEXT untouched (lean-down is DOC7).
+
+- architecture/overview.md — the system picture as a public-safe
+  rewrite of the old internal whole-system diagram: same topology
+  (browser + desktop → Caddy → ONE Node process: REST + room ws +
+  static SPA + auth + SFU + sqlite), stripped of internals (no source
+  file names, no shared-package build-time plumbing, no vendored-module
+  naming — hygiene rules applied). Read-off properties as prose: one
+  process/image with version-matched client+server + protocol-version
+  welcome; two planes (control via proxy, media direct UDP); browser
+  first-class, desktop = same UI + native extras via the narrow bridge;
+  almost nothing persists (users/sessions only; no Redis/TURN/broker).
+- architecture/screensharing.md — the SFU model (one stream in, one
+  copy per viewer out; multiple simultaneous sharers; welcome snapshot
+  for late joiners; self-preview local, no self-consume), the share
+  session sequence diagram ported from CONTEXT nearly verbatim (already
+  public-safe), wire guarantees users can rely on (versioned welcome,
+  request/reply multiplexed on one socket, the four request-scoped
+  media error codes never kill the room, 64 KiB frame cap + rate
+  limits + room caps), codecs (Opus + VP8), the six-preset quality
+  table (1440p60/8M · 1440p30/5M · 1080p60/4M · 1080p30·default/2.5M ·
+  720p60/2M · 720p30/1.2M — verified against shareProfile.ts; the
+  server never enforces the cap, it's the sharer's upload promise),
+  viewer-side facts (muted-by-default, per-tile volume, viewer-local
+  pin/PiP), and the desktop-app paragraph (per-app audio + Wayland
+  portal picker — no upstream naming, full page deferred to DOC5).
+- architecture/networking.md — the two planes with a NEW mermaid
+  topology diagram (app → HTTPS/WSS 443 → Caddy → loopback 3000 with
+  ws upgrades through; RTC ↔ SRTP/UDP 40000-49999 direct, never through
+  the proxy — bidirectional dotted arrows), the four-row port table
+  (80/443 TCP to proxy, 3000 loopback-only, UDP range), why compose
+  uses host networking (bridge NAT + 10k UDP ports + ICE = flaky; the
+  one-container-no-port-algebra argument), the two addresses that make
+  or break remote viewing (ANNOUNCED = the address browsers dial,
+  LISTEN = the interface bound — "works on my machine but not for my
+  friends is one of these two, every time"), IPv6-only as first-class
+  (AAAA + public v6 + open the range; the reference deployment runs
+  this way). Cross-links to the Docker env table anchor both ways.
+- config.mts: nav gains Architecture; sidebar gains the Architecture
+  section (Overview / Screen sharing / Networking). index.md tip now
+  says usage/administration/desktop are coming, and the How-it-works
+  prose links the architecture pages.
+- Render verification beyond the build: mermaid renders client-side,
+  and these diagrams use syntax the build can't validate (edge-to-
+  subgraph, bidirectional dotted arrows, sequence notes) — so a
+  DOC0-style Playwright probe ran against vitepress preview: all four
+  pages (index + 3 new) render their diagram as real SVGs, zero page
+  errors. Probe deleted; preview server killed.
+
+Gates: docs build green (dead-link check passes incl. the #configure
+anchor target), typecheck PASS, lint PASS (0 docs warnings), desktop 47
++ client 234 + server 89 PASS. Docs: this entry only. Next: DOC3 — the
+usage guide (using rooms), verified against the live UI while writing.

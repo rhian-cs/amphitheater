@@ -61,11 +61,12 @@ flowchart LR
 It runs as one Docker image behind a TLS-terminating proxy (the guides
 use [Caddy](https://caddyserver.com)). Real-time media travels
 directly between each viewer and the server over UDP — it never passes
-through the proxy.
+through the proxy. The [architecture pages](/architecture/overview)
+take that apart piece by piece.
 
 ::: info
-These docs are growing: architecture, usage, administration, and
-desktop-app pages are on the way.
+These docs are growing: the usage, administration, and desktop-app
+pages are on the way.
 :::
 
 Ready to run one? Start with [Docker](/getting-started/docker) — and if
