@@ -1,5 +1,12 @@
 node_modules/
 dist/
+
+# Vendored runtimes carry their dist/ as-is — it IS their source,
+# not build output (the bare `dist/` rule above once kept the
+# @relay/audio runtime out of git; CI-built AppImages shipped
+# audio-dead while local builds worked. Guard: test/vendoredRuntime.test.ts).
+!desktop/vendor/*/dist/
+
 .env
 .env.*
 !.env.example

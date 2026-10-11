@@ -2991,3 +2991,38 @@ the desktop dev with `AMPHI_DESKTOP_DEV_URL` defaulting to
 wins (Vite bumps to 5174 when 5173 is taken). README dev block +
 CONTEXT Running & developing updated to match. No code, no types
 moved — script + docs only.
+
+**2026-10-11 — fix: released AppImages shipped audio-dead (vendored
+runtime's dist/ never in git).** Symptom (maintainer report): the
+released desktop app detects no apps playing audio and sharing
+carries no audio; `pnpm dev:desktop` works. Diagnosis on the dev
+box, layer by layer: prebuild IS committed and IS unpacked into the
+asar (`asarUnpack` configured, app.asar.unpacked verified); a
+locally-built AppImage (stale 0.0.0 release/, audio code identical
+to 0.1.1) detects everything live — run with audio routed to a
+pactl null sink (silent; the first attempt played alarm sounds out
+loud, sorry), it logged `audio apps: ffxiv_dx11.exe, sd_dummy,
+Spotify` plus each silent pw-play stream appearing/leaving. So
+packaging, asar loading, and PipeWire all work locally. The
+released artifact itself (gh release download v0.1.1, sha256
+verified) then reproduced instantly: `app audio unavailable:
+Cannot find module '.../app.asar/node_modules/@relay/audio/
+dist/index.js'. Please verify that the package.json has a valid
+"main" entry`. Root cause: .gitignore's bare `dist/` rule matches
+ANY dist directory, including the vendored package's — so when
+vendor/relay-audio was committed, only package.json, README, and
+the .node prebuild made it in; dist/index.js + loader.js (+ .d.ts)
+stayed untracked locals. Fresh CI checkouts installed a hollow
+file: dep and electron-builder packed it; the wrapper degraded to
+no-app-audio by design (both symptoms, one cause). Dev/local builds
+were blind to it because the working tree had the files. Fix:
+.gitignore negation `!desktop/vendor/*/dist/` (vendored runtimes
+carry their dist as-is — it IS their source), the four runtime
+files now tracked, and a guard test (desktop/test/
+vendoredRuntime.test.ts) that require.resolve's the package main —
+resolution throws exactly the wild error on a hollow checkout and
+never dlopens anything (dist/index.js loads the native addon at
+module scope). Local AppImage vs released artifact was the decisive
+delta; `pnpm test` would have caught this before any release.
+Both released AppImages (0.1.0, 0.1.1) are audio-dead; re-release
+is the maintainer's call. Desktop gates: 49 → 50.
