@@ -3026,3 +3026,13 @@ module scope). Local AppImage vs released artifact was the decisive
 delta; `pnpm test` would have caught this before any release.
 Both released AppImages (0.1.0, 0.1.1) are audio-dead; re-release
 is the maintainer's call. Desktop gates: 49 → 50.
+
+**Released as v0.1.2 (2026-10-11, maintainer-directed post-review of
+the audio-dead fix).** All seven package.jsons bumped together;
+curated notes at `.github/release-notes/v0.1.2.md` lead with the
+desktop hotfix and tell 0.1.1 server deployments they can stay (the
+0.1.2 image is version alignment only — no server changes since
+0.1.1). Gates at release: server 121, client 256, desktop 50 (+1
+guard), typecheck PASS, lint PASS (pre-existing warnings). Tag →
+release.yml: checks → Docker Hub 0.1.2 + latest + GitHub Release
+with the AppImage.

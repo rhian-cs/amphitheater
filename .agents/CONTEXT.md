@@ -34,8 +34,12 @@ window icon fix + tag-triggered pipeline (checks → Docker Hub
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack
 ICE comma pairs, firewall-friendly RTC port defaults 40000–40100,
 plural env names (breaking vs 0.1.0 — see RTC plane env below); all
-packages at 0.1.1.**
-Gate counts at last full run: server 121, client 256, desktop 49,
+packages at 0.1.1. v0.1.2 released same day, maintainer-directed
+hotfix: the CI-built 0.1.0/0.1.1 AppImages shipped audio-dead
+(vendored runtime's `dist/` never in git — negation + guard test
+fix; server side untouched, the 0.1.2 image is version alignment
+only); all packages at 0.1.2.**
+Gate counts at last full run: server 121, client 256, desktop 50,
 browser e2e 8/8, typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern). **Next session starts with: maintainer
