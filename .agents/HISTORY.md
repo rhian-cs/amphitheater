@@ -3036,3 +3036,11 @@ desktop hotfix and tell 0.1.1 server deployments they can stay (the
 guard), typecheck PASS, lint PASS (pre-existing warnings). Tag →
 release.yml: checks → Docker Hub 0.1.2 + latest + GitHub Release
 with the AppImage.
+
+**Post-release verification (v0.1.2, same session):** downloaded the
+shipped AppImage from the GitHub Release (sha256 verified), ran it
+with audio routed to a pactl null sink — `app audio: start`, live
+detection (`audio apps: ffxiv_dx11.exe, sd_dummy, Spotify`), and a
+silent pw-play stream tracked appearing/leaving. The 0.1.1
+artifact's failure line (`app audio unavailable`) is gone. Fix
+confirmed end-to-end on the released artifact.
