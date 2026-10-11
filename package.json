@@ -19,6 +19,7 @@
     "lint": "oxlint .",
     "format": "prettier --write .",
     "dist:linux": "pnpm --filter @amphi/shared --filter @amphi/client --filter @amphi/desktop build && pnpm --filter @amphi/desktop dist",
+    "install:desktop:linux": "pnpm dist:linux && sh desktop/scripts/install-appimage.sh",
     "licenses": "generate-license-file --input desktop/package.json --output desktop/THIRD_PARTY_NOTICES.txt --overwrite && generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite"
   },
   "devDependencies": {

@@ -3044,3 +3044,31 @@ detection (`audio apps: ffxiv_dx11.exe, sd_dummy, Spotify`), and a
 silent pw-play stream tracked appearing/leaving. The 0.1.1
 artifact's failure line (`app audio unavailable`) is gone. Fix
 confirmed end-to-end on the released artifact.
+
+**2026-10-11 — `pnpm install:desktop:linux`: local-checkout installer for
+the AppImage.** Maintainer ask (after deferring a curl|sh installer):
+install the app from a local checkout. New
+`desktop/scripts/install-appimage.sh` behind root `pnpm
+install:desktop:linux` (chains `dist:linux`): newest
+`desktop/release/amphitheater-*-x86_64.AppImage` →
+`~/.local/opt/amphitheater/` (one version on disk, older removed),
+symlink `~/.local/bin/amphitheater`, then icon + menu entry
+EXTRACTED FROM THE APPIMAGE ITSELF (`--appimage-extract` on the
+icon path and `*.desktop` — electron-builder embeds both) into
+`~/.local/share/icons/hicolor/<size>/apps/` and
+`~/.local/share/applications/amphitheater.desktop`, with only
+`Exec=` rewritten to the installed symlink (Icon/StartupWMClass/
+Categories stay as shipped). Root cause of the missing icon this
+fixes: a bare AppImage registers nothing — app grids need a hicolor
+icon + .desktop, which nothing was installing. Second half of that
+lesson, found live: ~/.local/share/icons/hicolor carried a stale
+icon-theme.cache, and GTK ignores icons the cache doesn't list —
+the installer now runs gtk-update-icon-cache after touching the
+icon dir (update-desktop-database alone refreshes MIME data, not
+icons). Idempotent re-run = update. Verified live: fresh 0.1.2
+build installed, entry + icon in place, re-run clean. The deferred curl|sh lesson for go-public day:
+release-asset downloads on a private repo 404 with a Bearer token —
+`browser_download_url` doesn't take them; the assets-API route
+(`Accept: application/octet-stream`) is the authenticated path, so
+the public script should use it (with optional GITHUB_TOKEN) rather
+than the browser URL.

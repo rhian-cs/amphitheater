@@ -204,6 +204,9 @@ pnpm typecheck        # builds @amphi/shared, then tsc per package (docs include
 pnpm lint             # oxlint at the root
 pnpm build            # all packages (client → vite dist, server → tsc dist,
                       # docs → vitepress dist; docs build FAILS on dead links)
+pnpm install:desktop:linux  # dist:linux + install that AppImage under ~/.local
+                      # (binary symlink, menu entry, icon — extracted from the
+                      # AppImage itself; re-run to update; one version on disk)
 ```
 
 Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
