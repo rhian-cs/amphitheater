@@ -105,3 +105,40 @@ test("first run: pick the instance, land on the lobby, remember it", async ({}, 
 
   await again.close();
 });
+
+test("navigation is locked to the shell origin", async ({}, testInfo) => {
+  const USER_DATA = userDataDir(testInfo);
+
+  await mkdir(USER_DATA, { recursive: true });
+
+  const app = await launchShell(USER_DATA);
+  const page = await firstWindow(app);
+
+  // window.open is refused outright: no second window ever exists.
+  // (A denied open returns null; an allowed one returns a Window —
+  // which cannot cross evaluate()'s boundary, so anything but null
+  // fails this assertion.)
+  const openedNothing = await page.evaluate(
+    (target) => window.open(target) === null,
+    `${INSTANCE}/`,
+  );
+  expect(openedNothing).toBe(true);
+  expect(app.windows()).toHaveLength(1);
+
+  // The full attack shape under test: a renderer-initiated load of
+  // reachable non-shell content (the throwaway instance serves a
+  // real SPA). The guard must cancel it in place — the window keeps
+  // the app://shell document, where the CSP + preload actually apply.
+  // (Assertion reads location from the page itself: toHaveURL is
+  // unusable after a canceled navigation, which leaves Playwright's
+  // frame bookkeeping mid-load forever.)
+  await page.evaluate((target) => {
+    location.href = target;
+  }, `${INSTANCE}/`);
+
+  await expect
+    .poll(async () => page.evaluate(() => location.href))
+    .toContain("app://shell/");
+
+  await app.close();
+});

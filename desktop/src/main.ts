@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveAppFile } from "./appProtocol.js";
 import { resolveClientRoot } from "./clientRoot.js";
 import { resolveIconPath } from "./iconPath.js";
+import { installNavigationGuard } from "./navigationGuard.js";
 import { installAudioBridge } from "./audioBridge.js";
 import { createNodeBinaryLookup } from "./pwNodeProps.js";
 import {
@@ -131,6 +132,13 @@ function createWindow() {
   });
   win.webContents.on("render-process-gone", (_event, details) => {
     log(`renderer gone: ${details.reason}`);
+  });
+
+  // The privileged window shows only the bundled client — nothing
+  // may navigate it anywhere else (see navigationGuard.ts).
+  installNavigationGuard(win.webContents, {
+    allowedPrefixes: DEV_URL ? [START_URL, DEV_URL] : [START_URL],
+    log,
   });
 
   if (DEV_URL) {

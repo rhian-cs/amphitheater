@@ -3072,3 +3072,54 @@ release-asset downloads on a private repo 404 with a Bearer token —
 (`Accept: application/octet-stream`) is the authenticated path, so
 the public script should use it (with optional GITHUB_TOKEN) rather
 than the browser URL.
+
+## 2026-10-11 · SEC1: desktop navigation lockdown (audit M1)
+
+First slice from the full security audit (`.scratch/SECURITY-AUDIT.md`,
+same date). The audit's central desktop question — "can an instance
+inject code into the shell?" — was answered NO by design (the window
+only ever loads the bundled `app://shell` document; all instance
+traffic is strictly-parsed JSON/ws; CSP `script-src 'self'`), but
+nothing ENFORCED "the window never navigates away": no
+`will-navigate` handler, no `setWindowOpenHandler`. A dropped link on
+the window (or a future regression) would have loaded remote content
+in the privileged renderer — preload bridge attached, and outside the
+app://-scoped CSP, which only covers protocol-handler responses.
+
+New `desktop/src/navigationGuard.ts` (narrow install* interface, the
+displayCapture pattern): `setWindowOpenHandler` denies everything
+(no popups exist in this app; external links would belong to
+shell.openExternal inside the handler, never a real window);
+`will-navigate` cancels any URL outside `app://shell/` — or the
+`AMPHI_DESKTOP_DEV_URL` origin when dev mode is on — and logs the
+denial (prefix match, not origin: the URL parser reports opaque
+origins for non-special schemes like app://; prefixes end in "/" so a
+sibling host can't match); `will-attach-webview` denies (webviewTag
+is off — this keeps the escape hatch closed if that pref ever flips).
+The app's own loads are untouched by construction: loadURL, reload,
+and history.pushState never emit will-navigate, so START_URL,
+Vite HMR reloads, and connectInstance's location.reload() don't
+route through the guard. Wired in `createWindow` right after the
+existing load-diagnostic listeners, with main's `log`.
+
+Tests: `desktop/test/navigationGuard.test.ts` (6 cases — predicate:
+shell paths pass, sibling hosts `app://shell.evil/`/`app://shellfish/`
+refused, other schemes refused, dev origin admitted only when
+configured; wiring: window.open denied, off-origin navigation
+cancelled + logged, shell navigation untouched, webview attach
+cancelled) and a second `e2e/test/desktop.e2e.ts` case proving the
+real attack shape against the throwaway instance: window.open of a
+reachable http origin returns null (no second window), and
+location.href of the instance's SPA is cancelled in place — the page
+keeps its app://shell href. The e2e assertion reads location.href via
+expect.poll, not toHaveURL: a CANCELED navigation leaves Playwright's
+frame bookkeeping "waiting for navigation to finish" forever
+(page.url() → ""), a gotcha worth remembering for future
+navigation-assertion tests.
+
+Gates: desktop 56 (+6), desktop e2e 2/2, typecheck, lint (new
+no-empty-pattern warning on the second test's `{}, testInfo`
+destructure mirrors the first test's pre-existing one). CONTEXT
+desktop row + gate counts updated. Audit follow-ups still open: M2
+(set-auth-token gating), M3 (consumer dedupe), L1–L5 — see the audit
+file's task split.
