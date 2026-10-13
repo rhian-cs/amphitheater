@@ -3123,3 +3123,46 @@ destructure mirrors the first test's pre-existing one). CONTEXT
 desktop row + gate counts updated. Audit follow-ups still open: M2
 (set-auth-token gating), M3 (consumer dedupe), L1–L5 — see the audit
 file's task split.
+
+## 2026-10-12 · Desktop: dev-mode fallback screen + auto-load for a dead Vite dev server
+
+Maintainer report: `pnpm dev:desktop` without `pnpm dev:client` gave a
+blank window — the DEV_URL load died with ERR_CONNECTION_REFUSED
+(logged, but the frame stayed empty; the trailing "client loaded" line
+was Electron's error page counting as a finish-load). Fix:
+desktop/src/devFallback.ts + wiring in main.ts's did-fail-load. On a
+MAIN-FRAME failure of exactly DEV_URL (subresource failures and
+ERR_ABORTED say nothing about the server, so they only log), the shell
+loads an inert fallback page as a data: URL — dark/amber to match the
+client tokens, names the unreachable URL and the `pnpm dev:client`
+command — and starts watchDevServer: a 2 s poll (Electron net.fetch
+injected; any HTTP response counts as up) that reloads the real dev
+URL exactly once when Vite answers. So the forgetful order
+(dev:desktop first) self-heals: fallback appears, dev:client starts,
+client loads — no restart. The page is deliberately inert (inline
+styles, no scripts, no requests; nothing executes before the client
+arrives) and needs no app:// special case; the guard story is intact
+because loadURL from main never emits will-navigate (navigationGuard
+already documents that). One watch at a time — a failure of a retried
+load replaces the watcher; cancelled on window close; late probe
+answers after cancel stay quiet (exactly-once onUp). Dev-only by
+construction: the packaged shell loads the bundled client and keeps
+its missing-bundle dialog; the fallback copy is hardcoded English like
+the shell's other error dialogs — the client's i18n pipeline doesn't
+reach the main process and this screen never ships in a build.
+did-finish-load's log shortens data: URLs to "dev fallback" so the
+fallback load doesn't dump the encoded page into the log. Tests: 8
+unit cases (devFallback.test.ts — page names URL + command, URL
+escaped so it can't break out of markup, no scripts/src/link; watch:
+onUp exactly-once an interval after the server answers, any response
+(404 included) = up, keeps waiting while refused, quiet after stop
+even for an in-flight probe) and a third desktop e2e case (reserve a
+free loopback port, launch with AMPHI_DESKTOP_DEV_URL pointed at it,
+assert "Dev server not running" is visible, then start a minimal HTTP
+server mid-flight — a stub page, not the real client, since the case
+proves the shell's retry — and assert its content appears).
+launchShell grew an extraEnv param for that. Gates: desktop 56 → 64,
+desktop e2e 3/3, browser e2e 8/8, typecheck PASS, lint PASS (the new
+no-empty-pattern warning on the third test's `{}, testInfo`
+destructure mirrors the file's pre-existing two). CONTEXT desktop row,
+gate counts, and the dev:desktop comment updated.

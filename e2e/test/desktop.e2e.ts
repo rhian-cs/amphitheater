@@ -1,4 +1,6 @@
 import { mkdir } from "node:fs/promises";
+import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { createRequire } from "node:module";
 import {
@@ -31,7 +33,26 @@ function userDataDir(testInfo: { outputPath: (name: string) => string }) {
 
 const INSTANCE = `http://127.0.0.1:${PORT}`;
 
-async function launchShell(userData: string): Promise<ElectronApplication> {
+/** A loopback port with nothing on it — the "dev server never
+ *  started" state. Probed then released; the race back is nil on
+ *  loopback, and the shell's watch retries every 2 s regardless. */
+function reserveFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as net.AddressInfo;
+
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function launchShell(
+  userData: string,
+  extraEnv: Record<string, string> = {},
+): Promise<ElectronApplication> {
   // require("electron") in a node context returns the binary path —
   // deterministic under pnpm's strict node_modules, where playwright's
   // own resolution wouldn't find desktop's electron.
@@ -40,7 +61,11 @@ async function launchShell(userData: string): Promise<ElectronApplication> {
   return electron.launch({
     executablePath,
     args: [DESKTOP_DIR],
-    env: { ...process.env, AMPHI_DESKTOP_USER_DATA: userData },
+    env: {
+      ...process.env,
+      AMPHI_DESKTOP_USER_DATA: userData,
+      ...extraEnv,
+    },
   });
 }
 
@@ -140,5 +165,39 @@ test("navigation is locked to the shell origin", async ({}, testInfo) => {
     .poll(async () => page.evaluate(() => location.href))
     .toContain("app://shell/");
 
+  await app.close();
+});
+
+test("dev mode: dead dev server shows a fallback, then auto-loads when it comes up", async ({}, testInfo) => {
+  const USER_DATA = userDataDir(testInfo);
+
+  await mkdir(USER_DATA, { recursive: true });
+
+  const DEV_PORT = await reserveFreePort();
+
+  // Shell pointed at a dev server that doesn't exist — the
+  // "dev:desktop without dev:client" mistake.
+  const app = await launchShell(USER_DATA, {
+    AMPHI_DESKTOP_DEV_URL: `http://127.0.0.1:${DEV_PORT}`,
+  });
+  const page = await firstWindow(app);
+
+  // Not a blank frame: the fallback names the problem.
+  await expect(page.getByText("Dev server not running")).toBeVisible();
+
+  // The dev server "starts" mid-flight — a minimal page, not the
+  // real client: this case proves the shell's retry, not the client.
+  const devServer = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end('<!doctype html><meta charset="utf-8"><p>dev server up</p>');
+  });
+
+  await new Promise<void>((resolve) => devServer.listen(DEV_PORT, resolve));
+
+  await expect(page.getByText("dev server up")).toBeVisible({
+    timeout: 10_000,
+  });
+
+  devServer.close();
   await app.close();
 });

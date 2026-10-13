@@ -29,6 +29,7 @@ import {
   installDisplayCapture,
 } from "./relay/displayCapture.js";
 import { DESKTOP_CSP, DESKTOP_DEV_CSP } from "./csp.js";
+import { devFallbackUrl, watchDevServer } from "./devFallback.js";
 
 /** The shell's internal origin for the client bundle. */
 const SCHEME = "app";
@@ -43,6 +44,10 @@ const START_URL = `${SCHEME}://${HOST}/`;
  * pattern below is valid either way.
  */
 const DEV_URL = process.env.AMPHI_DESKTOP_DEV_URL?.replace(/\/?$/, "/");
+
+/** Chromium's code for a load superseded by another — never a
+ *  verdict on the server, so the dev fallback ignores it. */
+const ERR_ABORTED = -3;
 
 const CLIENT_ROOT = resolveClientRoot({
   isPackaged: app.isPackaged,
@@ -101,6 +106,28 @@ function serveClient() {
 
 let mainWindow: BrowserWindow | null = null;
 
+// Dev fallback lifecycle (devFallback.ts): one watch at a time — a
+// failure of a retried DEV_URL load replaces the previous watcher.
+let stopDevWatch: (() => void) | null = null;
+
+/** Dev mode only: swap the blank failed frame for the fallback page
+ *  and watch for the dev server to come up. */
+function showDevFallback(win: BrowserWindow) {
+  if (!DEV_URL) return;
+
+  log(`dev server unreachable — fallback shown, watching ${DEV_URL}`);
+  void win.loadURL(devFallbackUrl(DEV_URL));
+
+  stopDevWatch?.();
+  stopDevWatch = watchDevServer(DEV_URL, {
+    fetchImpl: (target) => net.fetch(target),
+    onUp: () => {
+      log(`dev server up — loading ${DEV_URL}`);
+      void win.loadURL(DEV_URL);
+    },
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -125,11 +152,23 @@ function createWindow() {
 
   // An event that isn't logged didn't happen — page loads included.
   win.webContents.on("did-finish-load", () => {
-    log(`client loaded (${win.webContents.getURL()})`);
+    const url = win.webContents.getURL();
+    log(`client loaded (${url.startsWith("data:") ? "dev fallback" : url})`);
   });
-  win.webContents.on("did-fail-load", (_event, code, description, url) => {
-    log(`client load FAILED: ${url} (${code} ${description})`);
-  });
+  win.webContents.on(
+    "did-fail-load",
+    (_event, code, description, url, isMainFrame) => {
+      log(`client load FAILED: ${url} (${code} ${description})`);
+
+      // Main frame only: a failed DEV_URL load means the Vite dev
+      // server isn't running — show the fallback and watch for it
+      // (devFallback.ts). Subresource failures and ERR_ABORTED say
+      // nothing about the server, so they only log.
+      if (!isMainFrame || code === ERR_ABORTED || url !== DEV_URL) return;
+
+      showDevFallback(win);
+    },
+  );
   win.webContents.on("render-process-gone", (_event, details) => {
     log(`renderer gone: ${details.reason}`);
   });
@@ -163,6 +202,9 @@ function createWindow() {
 
   win.on("closed", () => {
     mainWindow = null;
+
+    stopDevWatch?.();
+    stopDevWatch = null;
   });
   mainWindow = win;
 }
