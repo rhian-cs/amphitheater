@@ -7,6 +7,7 @@ import {
   clearInstance,
   currentInstanceOrigin,
   forgetInstance,
+  isInsecureInstanceOrigin,
   listInstances,
   normalizeInstanceUrl,
   readAuthToken,
@@ -154,6 +155,25 @@ describe("auth tokens (the bridge vault, audit L1)", () => {
     expect(
       localStorage.getItem("amphi.authToken.https://amphi.example"),
     ).not.toBeNull();
+  });
+});
+
+describe("isInsecureInstanceOrigin (audit L2)", () => {
+  it("flags plain http off loopback", () => {
+    expect(isInsecureInstanceOrigin("http://amphi.example")).toBe(true);
+    expect(isInsecureInstanceOrigin("http://192.168.1.5:8080")).toBe(true);
+  });
+
+  it("passes https, loopback http, and non-URLs", () => {
+    expect(isInsecureInstanceOrigin("https://amphi.example")).toBe(false);
+    expect(isInsecureInstanceOrigin("http://localhost:4318")).toBe(false);
+    expect(isInsecureInstanceOrigin("http://127.0.0.1:4318")).toBe(false);
+
+    // URL.hostname keeps the brackets — the exemption must match
+    // exactly that spelling.
+    expect(isInsecureInstanceOrigin("http://[::1]:4318")).toBe(false);
+
+    expect(isInsecureInstanceOrigin("not a url")).toBe(false);
   });
 });
 

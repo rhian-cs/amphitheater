@@ -3329,3 +3329,49 @@ typecheck PASS, lint PASS (9 pre-existing warnings), browser e2e
 8/8, desktop e2e 3/3 (the first-run test boots the real shell with
 the new preload + vault wiring). CONTEXT client/desktop rows + gate
 counts updated. Audit follow-ups remaining: L2-L5.
+
+## 2026-10-13 · SEC5: picker confirms non-loopback http instances (audit L2)
+
+Fifth slice from the security audit (.scratch, local), on the
+security-fixes branch. L2: normalizeInstanceUrl happily accepts
+http:// origins and the desktop CSP allows plain-http instances by
+design (Jellyfin model — LAN plaintext is a feature). The problem
+was never the capability; it was that nothing told the user what
+that choice means: off-loopback http puts the 7-day bearer token on
+the wire in cleartext, readable by anything between the shell and
+the server. Acceptable when chosen knowingly on a trusted LAN;
+dangerous when pointed at a public http domain.
+
+Fix — make the choice knowing, once, where it's made:
+- client/src/instance.ts: isInsecureInstanceOrigin(origin) — true
+  iff http: AND hostname not loopback (localhost / 127.0.0.1 /
+  [::1]; URL.hostname keeps the brackets, so the exemption matches
+  exactly that spelling). Loopback never leaves the machine; junk
+  input reads false (not ours to judge).
+- client/src/pages/InstanceChooser.tsx: the add path gates on it —
+  ConfirmDialog (the same native-dialog component as remove, but
+  NOT danger-styled: this is a caution, not a destructive action)
+  naming the origin and what travels cleartext; "Connect anyway"
+  proceeds through the same probe → commit path ("commitAdd",
+  extracted from onAdd so both gates share it), Cancel returns to
+  the form with the value intact. i18n keys picker.insecure*.
+- Scope decisions, deliberate: the gate fires at ADD time only.
+  Saved rows never nag — that dialog IS the "chosen knowingly" the
+  tradeoff requires, and per-connect nagging would punish the
+  legit LAN setup the model exists for (pinned by a test). The
+  http capability itself is untouched (pinned by the desktop e2e,
+  which adds a plain-http instance end-to-end). Loopback http
+  skips the dialog entirely (pinned).
+
+Tests: instance.test.ts +2 (predicate: flags http off loopback incl
+private LAN IPs; passes https / all three loopback spellings /
+non-URLs) and InstancePicker.test.tsx +4 (confirm appears with NO
+probe sent, cancel aborts clean; "Connect anyway" probes + commits
+the http origin; loopback http connects with no dialog; saved http
+row connects without nagging). Gates: client 259 → 265, typecheck
+PASS, lint PASS (9 pre-existing), browser e2e 8/8, desktop e2e 3/3
+(first-run test adds http://127.0.0.1 — loopback exempt, so it also
+regression-proves the exemption in the real shell). Server and
+desktop unit suites untouched (no server/desktop code changed).
+CONTEXT picker row + gate counts updated. Audit follow-ups
+remaining: L3 (needs maintainer decision), L4, L5.

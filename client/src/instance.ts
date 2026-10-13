@@ -39,6 +39,23 @@ export function normalizeInstanceUrl(input: string): string | null {
   return url.origin;
 }
 
+// Audit L2: loopback never leaves the machine, so plain http there
+// is as private as https. Off loopback it puts the bearer token on
+// the wire in the clear — the chooser confirms those once, at add
+// time. (URL.hostname keeps the brackets on IPv6.)
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** True when this instance origin would carry secrets in cleartext. */
+export function isInsecureInstanceOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+
+    return url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname);
+  } catch {
+    return false; // not a URL we normalized — not ours to judge
+  }
+}
+
 // Current-version envelopes are not re-validated by the storage layer
 // (only migrations validate), so the consumer validates on use —
 // currentInstanceOrigin() re-normalizes whatever it reads.
