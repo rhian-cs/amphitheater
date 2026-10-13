@@ -31,6 +31,7 @@ export type MediaPeer = {
   transports: Map<string, PeerTransport>;
   /** At most one producer per kind — the produce op enforces it. */
   producers: Map<string, Producer>;
+  /** At most one consumer per producer — the consume op enforces it. */
   consumers: Map<string, Consumer>;
 };
 

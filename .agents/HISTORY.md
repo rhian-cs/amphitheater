@@ -3166,3 +3166,55 @@ desktop e2e 3/3, browser e2e 8/8, typecheck PASS, lint PASS (the new
 no-empty-pattern warning on the third test's `{}, testInfo`
 destructure mirrors the file's pre-existing two). CONTEXT desktop row,
 gate counts, and the dev:desktop comment updated.
+
+## 2026-10-13 · SEC2: one consumer per producer (audit M3)
+
+Second slice from the security audit (.scratch, local). The media
+plane capped every per-peer resource except the one with no guard:
+transports (1 per direction, duplicate-direction), producers (1 per
+kind, kind-taken) — but consume() minted a fresh mediasoup Consumer
+for every valid frame with zero per-producer dedupe. Any room
+participant (guest, no account; the room link is the capability, and
+the welcome snapshot hands every joiner the full producer list) could
+replay `consume` frames with the same producerId at the rate limit's
+pace (20 msgs/10 s ⇒ 2/s) and accumulate unbounded consumers — each
+an INDEPENDENT forwarding copy with its own RTX buffer, so the bleed
+was CPU and bandwidth, not just memory: 10 minutes of replay against
+one 3 Mbps share ≈ 1,200 consumers ≈ 3.6 Gbps of duplicate fan-out
+through one recv transport, and OUT bytes are exactly the counter
+netHistory exists to explain (the provider-billing side). Cleanup
+never fires while the peer stays (teardown is leave/producer-close
+only; stopConsume is client-initiated). No ICE/DTLS needed either —
+consume() only checks the transport entry exists and points the right
+way. Follow-up verification during the deep-dive: the multi-transport
+variant of the attack is already closed (transport cap), so consumers
+were the only unbounded axis.
+
+Fix in consume(): the kind-taken lesson applied to the recv side —
+before minting (after canConsume, so invalid requests never churn a
+live consumer), scan peer.consumers for an OPEN entry with a matching
+producerId, delete + close it, mint the fresh one. Close-and-replace,
+not reject: a legit re-subscribe (recv-transport rebuild on an ICE
+restart) still ends up with a working consumer, the reply shape never
+changes, and the old consumer's close is silent — the reply carries
+its replacement. Legit traffic can't even reach the path: watchClient
+already refuses a second consume for the same producerId client-side
+("welcome snapshot plus live event racing"), and multiple tabs are
+separate peers with separate consumer maps (the dedupe is per-peer by
+construction). Post-fix bound: consumers per peer ≤ live producers
+≤ 2 × (peers−1); the attack collapses to 2 create+close churns/s.
+Types row gained the matching doc line (one consumer per producer —
+the consume op enforces it). No protocol/wire change.
+
+Tests: server/test/consume.test.ts (3 unit cases with faked
+state/router/transport — the mechanics the wire can't show: replace
+closes the old consumer and stores exactly one live entry; other
+producers' consumers untouched; stale closed-but-not-deleted entries
+skipped, not matched) and a wire-level case in mediaSignaling.test.ts
+against the real worker: three replays of the same producerId each
+answer a healthy consumed with a FRESH id, the audio subscription
+still lands alongside, and a trailing rename proves no error frame
+queued. Gates: server 121 → 125 (+4), browser e2e 8/8 (the live-tile
+test pushes the real client through the dedupe path), typecheck +
+lint PASS. CONTEXT server row + gate counts updated. Audit follow-ups
+remaining: M2 (set-auth-token gating), L1–L5.

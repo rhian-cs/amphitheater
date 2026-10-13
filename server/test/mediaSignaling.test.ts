@@ -423,6 +423,51 @@ describe("media signaling (4a)", () => {
     expect((await sharer.next("error")).code).toBe("unknown-producer");
   });
 
+  it("re-consuming a producer replaces instead of stacking (dedupe)", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const share = await startSharing(sharer.socket, sharer.next);
+    const viewer = await joinRoom(roomId, "quiet-falcon");
+    const recv = await prepareViewer(viewer.socket, viewer.next);
+
+    const subscribe = async (producerId: string) => {
+      send(viewer.socket, {
+        type: "consume",
+        transportId: recv.transportId,
+        producerId,
+        rtpCapabilities: recv.rtpCapabilities,
+      });
+
+      return viewer.next("consumed");
+    };
+
+    // Replay attack shape: same producerId, three valid frames.
+    const first = await subscribe(share.video.producerId);
+    const second = await subscribe(share.video.producerId);
+    const third = await subscribe(share.video.producerId);
+
+    // Every reply is a healthy consumed with a FRESH id — the server
+    // replaced, never stacked. (The unbounded-consumer bug this pins
+    // out is server-internal; the mechanics are unit-tested in
+    // consume.test.ts.)
+    expect(second.consumerId).not.toBe(first.consumerId);
+    expect(third.consumerId).not.toBe(second.consumerId);
+
+    // The dedupe is scoped per producer: the audio subscription
+    // still lands alongside the replaced video one.
+    const audio = await subscribe(share.audio.producerId);
+
+    expect(audio.consumerId).not.toBe(third.consumerId);
+    expect(audio.kind).toBe("audio");
+
+    // And the connection stayed healthy throughout — no error frame
+    // queued behind the replays.
+    send(viewer.socket, { type: "rename", displayName: "renamed-falcon" });
+    expect((await viewer.next("peer-renamed")).displayName).toBe(
+      "renamed-falcon",
+    );
+  });
+
   it("answers media-failed for garbage rtpParameters and keeps the connection", async () => {
     const roomId = await createRoom();
     const { socket, next } = await joinRoom(roomId, "bold-otter");

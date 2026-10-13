@@ -40,6 +40,24 @@ export async function consume(
     return { ok: false, reason: "not-consumable" };
   }
 
+  // One consumer per producer per peer — the produce/kind-taken
+  // lesson applied to the recv side. Without this, replaying valid
+  // consume frames mints unbounded consumers (each an independent
+  // forwarding copy with its own RTX buffer — CPU, bandwidth, and
+  // exactly the OUT-bytes counter netHistory bills by) at the rate
+  // limit's pace; with it, a duplicate is one create+close of churn.
+  // Replace, not reject: a legit re-subscribe (say, after rebuilding
+  // the recv transport) still ends up with a working consumer, and
+  // the reply shape never changes. The old consumer's close is
+  // silent — the reply carries its replacement.
+  for (const [existingId, existing] of peer.consumers) {
+    if (existing.producerId !== producerId || existing.closed) continue;
+
+    peer.consumers.delete(existingId);
+    existing.close();
+    break;
+  }
+
   // Unpaused from the start: at this scale the client attaches the
   // track immediately and the jitter buffer covers the gap. (The
   // paused-then-resume dance is available if 4c ever needs it.)
