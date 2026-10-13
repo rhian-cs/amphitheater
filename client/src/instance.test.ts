@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   apiFetch,
   probeInstance,
@@ -18,7 +18,13 @@ import {
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
 import { fakeDesktopBridge } from "./testing/fakeDesktopBridge";
 
-const DESKTOP: Bridge = fakeDesktopBridge();
+// Fresh per test: the fake's token vault is stateful (it stands in
+// for the shell's on-disk one), so tests must not inherit tokens.
+let DESKTOP: Bridge;
+
+beforeEach(() => {
+  DESKTOP = fakeDesktopBridge();
+});
 
 function asDesktop(on: boolean): void {
   if (on) {
@@ -31,7 +37,6 @@ function asDesktop(on: boolean): void {
 afterEach(() => {
   asDesktop(false);
   clearInstance();
-  clearAuthToken("https://amphi.example");
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -100,16 +105,55 @@ describe("setInstance", () => {
   });
 });
 
-describe("auth tokens", () => {
-  it("round-trips per instance", () => {
-    storeAuthToken("https://amphi.example", "tok-1");
+describe("auth tokens (the bridge vault, audit L1)", () => {
+  it("round-trips per instance", async () => {
+    asDesktop(true);
+    await storeAuthToken("https://amphi.example", "tok-1");
 
-    expect(readAuthToken("https://amphi.example")).toBe("tok-1");
-    expect(readAuthToken("https://other.example")).toBe("");
+    expect(await readAuthToken("https://amphi.example")).toBe("tok-1");
+    expect(await readAuthToken("https://other.example")).toBe("");
 
-    clearAuthToken("https://amphi.example");
+    await clearAuthToken("https://amphi.example");
 
-    expect(readAuthToken("https://amphi.example")).toBe("");
+    expect(await readAuthToken("https://amphi.example")).toBe("");
+  });
+
+  it("reads empty in a browser and never stores", async () => {
+    await storeAuthToken("https://amphi.example", "never-written");
+
+    expect(await readAuthToken("https://amphi.example")).toBe("");
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("migrates legacy localStorage tokens into the vault on first read", async () => {
+    asDesktop(true);
+
+    // The pre-L1 world wrote envelopes straight to localStorage.
+    localStorage.setItem(
+      "amphi.authToken.https://amphi.example",
+      JSON.stringify({ v: 1, value: "legacy-token" }),
+    );
+
+    expect(await readAuthToken("https://amphi.example")).toBe("legacy-token");
+
+    // The plaintext dies the moment the vault has it, and later
+    // reads come from the vault alone.
+    expect(
+      localStorage.getItem("amphi.authToken.https://amphi.example"),
+    ).toBeNull();
+    expect(await readAuthToken("https://amphi.example")).toBe("legacy-token");
+  });
+
+  it("leaves legacy envelopes untouched in a browser", async () => {
+    localStorage.setItem(
+      "amphi.authToken.https://amphi.example",
+      JSON.stringify({ v: 1, value: "legacy-token" }),
+    );
+
+    expect(await readAuthToken("https://amphi.example")).toBe("");
+    expect(
+      localStorage.getItem("amphi.authToken.https://amphi.example"),
+    ).not.toBeNull();
   });
 });
 
@@ -127,7 +171,7 @@ describe("apiFetch", () => {
   it("targets the instance with the bearer token in the desktop shell", async () => {
     asDesktop(true);
     setInstance("https://amphi.example");
-    storeAuthToken("https://amphi.example", "tok-1");
+    await storeAuthToken("https://amphi.example", "tok-1");
 
     const fetchMock = vi.fn(async () => new Response("{}"));
     vi.stubGlobal("fetch", fetchMock);
@@ -152,7 +196,7 @@ describe("apiFetch", () => {
 
     await apiFetch("/api/auth/sign-in/username", { method: "POST" });
 
-    expect(readAuthToken("https://amphi.example")).toBe("fresh-token");
+    expect(await readAuthToken("https://amphi.example")).toBe("fresh-token");
   });
 
   it("never persists tokens in the browser (same-origin)", async () => {
@@ -172,7 +216,7 @@ describe("apiFetch", () => {
   it("leaves absolute URLs alone (better-auth with a baseURL)", async () => {
     asDesktop(true);
     setInstance("https://amphi.example");
-    storeAuthToken("https://amphi.example", "tok-1");
+    await storeAuthToken("https://amphi.example", "tok-1");
 
     const fetchMock = vi.fn(async () => new Response("{}"));
     vi.stubGlobal("fetch", fetchMock);

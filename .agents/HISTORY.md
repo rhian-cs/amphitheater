@@ -3264,3 +3264,68 @@ it the setup itself now gets stripped. Gates: server 125 → 130 (+5),
 browser e2e 8/8 (admin pane signs in through a real browser — the
 cookie path through the gate), typecheck + lint PASS. CONTEXT server
 row + gate counts updated. Audit follow-ups remaining: L1-L5.
+
+## 2026-10-13 · SEC4: desktop bearer tokens in the safeStorage vault (audit L1)
+
+Fourth slice from the security audit (.scratch, local) — first one
+on the security-fixes worktree/branch. L1: the desktop client kept
+instance bearer tokens in the app://shell localStorage
+(amphi.authToken.<origin> envelopes) — the one plaintext copy of a
+7-day session credential, sitting in the profile directory readable
+by anything with the user's file access (and in backups). The
+browser never stored tokens at all (capture only runs with an
+instance chosen, i.e. desktop-only), so this was purely the shell's
+problem.
+
+Fix — the token moves behind the bridge into a main-process vault:
+- shared/src/desktop.ts: DesktopBridge grows getAuthToken /
+  storeAuthToken / clearAuthToken (the narrow documented interface
+  stays narrow — the client still never learns Electron exists).
+- desktop/src/tokenStore.ts (installTokenStore, the install*
+  pattern with structural ipcMain/safeStorage shapes): tokens are
+  sealed with Electron safeStorage (the OS keyring secret,
+  libsecret on Linux) before touching disk — one JSON envelope
+  under userData/auth-tokens.json, base64 safeStorage blobs.
+  Degrades deliberately: keyring unavailable (headless, odd setups)
+  → tokens live in memory for the session, NOTHING written to disk,
+  one log line, re-sign-in on restart instead of plaintext at rest.
+  Decrypt failure on load (keyring rotated, file copied between
+  machines) drops that entry — a dead token reads as absent, never
+  crashes boot. Storing "" clears; malformed channel input is
+  ignored; every mutation logs.
+- preload.cts: three invoke pass-throughs (amphi:get/store/clear-
+  auth-token). main.ts wires the vault in app.whenReady before any
+  window exists.
+- client/src/instance.ts: readAuthToken/storeAuthToken/clearAuthToken
+  become async and route through the bridge when present; browsers
+  read "" and never store (unchanged behavior). apiFetch awaits the
+  read before building headers and awaits the set-auth-token capture
+  before returning; signOut awaits the clear. Legacy migration: one
+  per session, triggered by first token access, hands pre-vault
+  localStorage envelopes to the bridge and removes the plaintext —
+  memoized per-bridge (a WeakMap; one real shell has exactly one
+  bridge, so once per session in production, once per fresh fake in
+  tests), best-effort (a bridge failure leaves the plaintext for the
+  next launch instead of failing every fetch), and the raw
+  localStorage scan is key-discovery only — the envelope itself
+  goes through the storage layer both directions.
+- fakeDesktopBridge: the token half is a real in-memory map (store
+  then read behaves like the vault); instance.test.ts fakes go
+  per-test (beforeEach) so token state can't leak between tests.
+
+Tests: desktop/test/tokenStore.test.ts (6 — IPC round-trip with a
+channel-capturing ipcMain fake + a deterministic cipher fake; sealed-
+never-plaintext on disk (base64 blob, no raw token) AND restart
+round-trip via a second install on the same tmpdir file; store-""
+clears; tampered blob drops with the would-not-decrypt log; keyring
+absent → session works, no file, memory-only logged; malformed
+channel input ignored) and instance.test.ts (+3 net: round-trip per
+instance, browser reads-empty-never-stores, legacy migration
+[plaintext dies the moment the vault has it; later reads vault-only],
+browser leaves legacy envelopes untouched). desktopAudio.test.ts's
+inline bridge gained the three no-op methods (DesktopBridge grew).
+Gates: client 256 → 259, desktop 64 → 70, server 130/130 untouched,
+typecheck PASS, lint PASS (9 pre-existing warnings), browser e2e
+8/8, desktop e2e 3/3 (the first-run test boots the real shell with
+the new preload + vault wiring). CONTEXT client/desktop rows + gate
+counts updated. Audit follow-ups remaining: L2-L5.

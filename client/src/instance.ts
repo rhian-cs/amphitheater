@@ -13,8 +13,13 @@
  * desktop case — a browser keeps its httpOnly cookie session, and a
  * localStorage token would be an XSS downgrade for zero benefit.
  */
-import { isDesktopClient } from "./desktop";
-import { createStore, type StorageDeclaration } from "./storage";
+import { desktopBridge, isDesktopClient } from "./desktop";
+import type { DesktopBridge } from "@amphi/shared/desktop";
+import {
+  createStore,
+  safeLocalStorage,
+  type StorageDeclaration,
+} from "./storage";
 
 /**
  * A usable instance URL → its origin ("https://host[:port]"): scheme
@@ -88,25 +93,98 @@ export async function connectInstance(origin: string): Promise<HealthVerdict> {
   return verdict;
 }
 
-/* ---- bearer tokens (3f), one per instance ------------------------ */
+/* ---- bearer tokens (3f → L1), one per instance --------------------- */
 
 // One key per instance: switching instances never crosses token
-// identities. Fresh key family — no legacy shapes to migrate.
+// identities. In the desktop shell the vault is the bridge's
+// safeStorage store (encrypted at rest under userData) — tokens
+// never touch localStorage, which is plaintext inside the profile
+// directory. Browsers never stored tokens at all (the capture in
+// apiFetch only runs with an instance chosen, i.e. desktop) and
+// read "" here.
+const TOKEN_KEY_PREFIX = "amphi.authToken.";
+
 const tokenDeclaration = (origin: string): StorageDeclaration<string> => ({
-  key: `amphi.authToken.${origin}`,
+  key: `${TOKEN_KEY_PREFIX}${origin}`,
   entry: { version: 1, fallback: "" },
 });
 
-export function readAuthToken(origin: string): string {
-  return createStore(tokenDeclaration(origin)).read();
+/**
+ * Tokens from before the vault (audit L1) still sit in localStorage
+ * envelopes. One migration per session — triggered by the first
+ * token access — hands each to the bridge and forgets the
+ * plaintext, so no request can observe a half-migrated store.
+ * Best-effort: if the bridge refuses, the legacy value stays for
+ * the next launch instead of failing every fetch.
+ */
+const legacyMigrations = new WeakMap<DesktopBridge, Promise<void>>();
+
+function migrateLegacyTokens(bridge: DesktopBridge): Promise<void> {
+  // The ONE sanctioned raw scan: key discovery. The envelope itself
+  // still goes through the storage layer, both directions.
+  const storage = safeLocalStorage();
+  const keys =
+    storage === null
+      ? []
+      : Object.keys(storage).filter((key) => key.startsWith(TOKEN_KEY_PREFIX));
+
+  return Promise.all(
+    keys.map(async (key) => {
+      const origin = key.slice(TOKEN_KEY_PREFIX.length);
+      const legacy = createStore(tokenDeclaration(origin)).read();
+
+      if (legacy !== "") await bridge.storeAuthToken(origin, legacy);
+
+      createStore(tokenDeclaration(origin)).remove();
+    }),
+  ).then(() => undefined);
 }
 
-export function storeAuthToken(origin: string, token: string): void {
-  createStore(tokenDeclaration(origin)).write(token);
+function ensureLegacyTokensMigrated(bridge: DesktopBridge): Promise<void> {
+  // Memoized per bridge — one real shell has exactly one, so this
+  // is once per session in production.
+  let migration = legacyMigrations.get(bridge);
+
+  if (!migration) {
+    migration = migrateLegacyTokens(bridge).catch(() => {
+      // Leave the plaintext for the next launch; this session's
+      // requests still work (they read whatever the vault has).
+      legacyMigrations.delete(bridge);
+    });
+    legacyMigrations.set(bridge, migration);
+  }
+
+  return migration;
 }
 
-export function clearAuthToken(origin: string): void {
-  createStore(tokenDeclaration(origin)).remove();
+export async function readAuthToken(origin: string): Promise<string> {
+  const bridge = desktopBridge();
+
+  if (!bridge) return "";
+
+  await ensureLegacyTokensMigrated(bridge);
+
+  return bridge.getAuthToken(origin);
+}
+
+export async function storeAuthToken(
+  origin: string,
+  token: string,
+): Promise<void> {
+  const bridge = desktopBridge();
+
+  if (!bridge) return;
+
+  await ensureLegacyTokensMigrated(bridge);
+  await bridge.storeAuthToken(origin, token);
+}
+
+export async function clearAuthToken(origin: string): Promise<void> {
+  const bridge = desktopBridge();
+
+  if (!bridge) return;
+
+  await bridge.clearAuthToken(origin);
 }
 
 /* ---- saved instances (Minecraft-style server list) ---------------- */
@@ -248,7 +326,7 @@ export async function apiFetch(
 
   // Desktop only: no token means byte-identical passthrough for
   // every same-origin caller.
-  const token = origin === "" ? "" : readAuthToken(origin);
+  const token = origin === "" ? "" : await readAuthToken(origin);
 
   const res =
     token === ""
@@ -258,7 +336,7 @@ export async function apiFetch(
   if (origin !== "") {
     const fresh = res.headers.get("set-auth-token");
 
-    if (fresh !== null) storeAuthToken(origin, fresh);
+    if (fresh !== null) await storeAuthToken(origin, fresh);
   }
 
   return res;

@@ -61,5 +61,5 @@ export async function signOut(): Promise<void> {
   // The desktop's bearer token is now dead weight — drop it.
   const origin = currentInstanceOrigin();
 
-  if (origin !== "") clearAuthToken(origin);
+  if (origin !== "") await clearAuthToken(origin);
 }
