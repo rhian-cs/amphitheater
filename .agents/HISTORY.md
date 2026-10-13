@@ -3264,3 +3264,18 @@ it the setup itself now gets stripped. Gates: server 125 → 130 (+5),
 browser e2e 8/8 (admin pane signs in through a real browser — the
 cookie path through the gate), typecheck + lint PASS. CONTEXT server
 row + gate counts updated. Audit follow-ups remaining: L1-L5.
+
+## 2026-10-12 · copy: admin hand-off label "One-time password" → "Password"
+
+Maintainer-directed one-liner: the account hand-off card in the admin
+labeled the generated secret "One-time password", but users have no
+way to change their password afterwards — the label implied a
+first-sign-in rotation that can't happen. Label is now "Password";
+the card body ("Hand these credentials over once — the password will
+not be shown again.") still carries the once-only mechanics, so the
+shown-once property stays communicated where it belongs. Only the
+i18n value changed (`admin.oneTime.password` in en.json) — the key,
+the `oneTimePassword` API field, and the OneTimePasswordCard
+component keep their names (internal identifiers, not user copy);
+login already said "Password", so the two screens now agree. No tests
+asserted the old label; no gate counts moved.

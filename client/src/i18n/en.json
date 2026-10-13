@@ -123,7 +123,7 @@
       "title": "Account created",
       "body": "Hand these credentials over once — the password will not be shown again.",
       "username": "Username",
-      "password": "One-time password",
+      "password": "Password",
       "copy": "Copy",
       "copied": "Copied",
       "done": "Done"
