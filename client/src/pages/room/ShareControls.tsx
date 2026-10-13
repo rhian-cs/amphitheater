@@ -56,7 +56,7 @@ export function ShareControls({
         <button
           type="button"
           onClick={onStart}
-          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 transition hover:bg-primary-strong"
+          className="flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-neutral-950 leading-4 transition hover:bg-primary-strong"
         >
           <MonitorUp className="size-4" aria-hidden />
           {t("room.live.share.action")}
