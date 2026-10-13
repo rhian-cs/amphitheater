@@ -3218,3 +3218,49 @@ queued. Gates: server 121 → 125 (+4), browser e2e 8/8 (the live-tile
 test pushes the real client through the dedupe path), typecheck +
 lint PASS. CONTEXT server row + gate counts updated. Audit follow-ups
 remaining: M2 (set-auth-token gating), L1–L5.
+
+## 2026-10-13 · SEC3: set-auth-token hand-off gated to desktop origins (audit M2)
+
+Third slice from the security audit (.scratch, local). Better Auth's
+bearer plugin mirrors every fresh session cookie into a
+`set-auth-token` response header — that hand-off is how the desktop
+shell (a different origin, app://shell, where cookies can't follow)
+obtains its bearer token. But the plugin emits it UNCONDITIONALLY
+(verified in dist: its `after` hook fires on any response carrying a
+non-deleted session cookie — sign-in, sign-up, token rotation), and a
+same-origin browser page can read response headers too. The cookie is
+httpOnly; `set-auth-token` is the one PLAINTEXT copy of the session
+token, so a hypothetical XSS in the SPA could harvest it at sign-in
+and exfiltrate a bearer credential that never touches a cookie jar.
+
+Fix: the hand-off is scoped in the auth route family's forwarding
+handler (routes/auth.ts), where better-auth's Response headers are
+copied onto the Fastify reply — `set-auth-token` is skipped unless
+`isTokenHandoffOrigin(request.headers.origin)`. The predicate lives
+in origins.ts next to the allowlists it reads: hand-off = DESKTOP_
+ALLOWED_ORIGINS (app://shell) + DEV_ALLOWED_ORIGINS (the dev Vite
+origins — desktop in dev signs in from localhost:5173). Env extras
+are deliberately NOT included: a second operator-run web origin is a
+trusted COOKIE origin, and the hand-off is the desktop's, not a
+property of trust. Origin is a browser-forbidden header, so a page
+cannot forge its way in; no-Origin (curl-shaped) requests are stripped
+too. Browsers are untouched by construction — same-origin sign-ins
+keep the httpOnly cookie and never needed the header. Desktop flows
+are untouched: every desktop request carries app://shell (or the dev
+origin), so sign-in AND token rotations still arrive. No client,
+protocol, or CORS change; the CORS expose-list keeps naming the
+header (harmless — it only matters where the header survives).
+
+Tests (bearerAuth.test.ts, +5): shell origin → token present; dev
+Vite origin → present; instance's own origin with matching host (the
+true same-origin XSS shape — better-auth 403s untrusted origins, so
+the host header must match) → token stripped, set-cookie intact, 200;
+no Origin → stripped, cookie intact; env-extra mirror origin on an
+app built with the production wiring (createAuth + buildApp both
+given the origin — buildTestApp doesn't thread extras into auth, so
+the test constructs the app manually) → trusted 200 but stripped.
+The suite's beforeAll sign-in gained `origin: app://shell` — without
+it the setup itself now gets stripped. Gates: server 125 → 130 (+5),
+browser e2e 8/8 (admin pane signs in through a real browser — the
+cookie path through the gate), typecheck + lint PASS. CONTEXT server
+row + gate counts updated. Audit follow-ups remaining: L1-L5.
