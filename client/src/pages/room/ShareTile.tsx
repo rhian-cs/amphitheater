@@ -97,10 +97,10 @@ export function ShareTile({
           aria-label={t("room.live.watch.volume")}
           min={0}
           max={1}
-          step={0.05}
+          step={0.01}
           value={volume}
           onChange={(event) => setVolume(Number(event.target.value))}
-          className="w-20 accent-primary"
+          className="w-24 accent-primary"
         />
 
         {onTogglePin && (

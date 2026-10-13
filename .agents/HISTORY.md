@@ -3279,3 +3279,33 @@ the `oneTimePassword` API field, and the OneTimePasswordCard
 component keep their names (internal identifiers, not user copy);
 login already said "Password", so the two screens now agree. No tests
 asserted the old label; no gate counts moved.
+
+## 2026-10-12 · volume slider: perceptual (dB-linear) gain curve
+
+Maintainer-reported: a loud stream lowered "too much" lost precision
+and hit mute almost immediately. Root cause was the classic linear
+volume control — slider position mapped straight to
+`video.volume`, but ears hear loudness in dB: the slider's top half
+covered ~6 dB of perceptible change while everything below ~0.1 gain
+(−20 dB) crammed into the last 10 % of travel, and `step={0.05}`
+made each bottom notch a 6+ dB jump ending in 0 = mute. Fix:
+`useTileAudio` now keeps the slider position (0–1) as its single
+source of truth and derives element gain via the exported
+`gainFromVolume()` — a dB-linear curve over `MAX_ATTENUATION_DB = 60`
+(position 1 → unity, every 10 % of travel = 6 dB, position 0 → exact
+0 so the mute-is-zero invariant survives untouched); ShareTile's
+slider step dropped 0.05 → 0.01 (≈ 0.6 dB per notch). Unmute-restore
+and autoplay-fallback semantics unchanged — they operate on
+positions. Tests: ShareTile's two slider-0.5 assertions now expect
+`gainFromVolume(0.5)` (−30 dB ≈ 0.0316); new useTileAudio.test.ts
+pins the curve (endpoints exact, midpoint −30 dB, equal position
+steps = equal dB everywhere). Gates: client 256 → 259 (+3),
+typecheck + lint PASS (warnings pre-existing). CONTEXT gate counts
+updated. No HISTORY-relevant server changes.
+
+## 2026-10-12 · volume slider: w-20 → w-24
+
+Maintainer ask, same session as the dB-curve slice: a little more
+track for the now-perceptually-uniform slider — w-24 (96 px) buys
+finer dB-per-pixel on the drag path. Only the class and its
+fixed-width test assertion changed.

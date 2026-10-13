@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchedShare } from "../../media/watchClient";
 import { ShareTile } from "./ShareTile";
+import { gainFromVolume } from "./useTileAudio";
 import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
@@ -110,7 +111,7 @@ describe("ShareTile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
 
-    expect(videoOf(container).volume).toBe(0.5);
+    expect(videoOf(container).volume).toBeCloseTo(gainFromVolume(0.5));
     expect(videoOf(container).muted).toBe(false);
     expect(screen.getByRole("button", { name: "Mute" }).tagName).toBe("BUTTON");
   });
@@ -140,7 +141,7 @@ describe("ShareTile", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
 
-    expect(videoOf(container).volume).toBe(0.5);
+    expect(videoOf(container).volume).toBeCloseTo(gainFromVolume(0.5));
     expect(videoOf(container).muted).toBe(false);
   });
 
@@ -304,7 +305,7 @@ describe("ShareTile", () => {
     // Always-on at a fixed width: the control row never reflows, so
     // nothing shifts when the overlay reveals on hover.
     const slider = screen.getByRole("slider");
-    expect(slider.className).toContain("w-20");
+    expect(slider.className).toContain("w-24");
     expect(slider.className).not.toContain("w-0");
     expect(slider.className).not.toContain("opacity-0");
   });
