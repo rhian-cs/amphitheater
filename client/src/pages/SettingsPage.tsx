@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft } from "lucide-react";
 import { isDesktopClient } from "../desktop";
@@ -15,16 +15,29 @@ import { InstanceChooser } from "./InstanceChooser";
 export function SettingsPage() {
   const { t } = useTranslation();
   const desktop = isDesktopClient();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // A deep link opens /settings as the first history entry (key
+  // "default") — nothing behind it to go back to, so the click
+  // falls through to the link's own to="/". Any other key means
+  // the user arrived from another page; history back returns there.
+  const hasAppHistory = location.key !== "default";
 
   return (
     <main className="w-full max-w-md">
       <p>
         <Link
           to="/"
+          onClick={(e) => {
+            if (!hasAppHistory) return;
+            e.preventDefault();
+            navigate(-1);
+          }}
           className="inline-flex items-center gap-1.5 text-sm text-neutral-400 transition hover:text-neutral-200"
         >
           <ArrowLeft className="size-4" aria-hidden />
-          {t("settings.backHome")}
+          {t("settings.back")}
         </Link>
       </p>
 

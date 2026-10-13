@@ -3309,3 +3309,20 @@ Maintainer ask, same session as the dB-curve slice: a little more
 track for the now-perceptually-uniform slider — w-24 (96 px) buys
 finer dB-per-pixel on the drag path. Only the class and its
 fixed-width test assertion changed.
+
+## 2026-10-12 · settings back arrow: whence-you-came, home fallback
+
+Maintainer ask: the settings page's back arrow was a hard link to
+"/" — from a room's settings detour it dumped you on the landing
+page instead of the room you left. The arrow now runs history back
+when there is app history to go back to (any in-app arrival:
+`location.key !== "default"`), and keeps the link's own `to="/"`
+fallback for deep links that open /settings as the first history
+entry (fresh browser tab, the desktop shell). Copy: `settings.backHome`
+("Home") renamed `settings.back` ("Back") — the label could no
+longer promise home when it returns you to a room. Tests: label
+assertion updated; +2 (back-to-room via two-entry history,
+deep-link fallback to "/"). Gates: client 259 → 261, typecheck +
+lint PASS (warnings pre-existing). AboutPage's back link is
+unchanged — it goes to a fixed parent (Settings), which stays
+correct.

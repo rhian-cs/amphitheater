@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
 import { fakeDesktopBridge } from "../testing/fakeDesktopBridge";
@@ -72,11 +72,11 @@ function healthy() {
 }
 
 describe("SettingsPage in the browser (D3: slimmed)", () => {
-  it("is back-home, title, and the About link — nothing else", () => {
+  it("is back, title, and the About link — nothing else", () => {
     renderSettings();
 
     expect(
-      screen.getByRole("link", { name: "Home" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Back" }).getAttribute("href"),
     ).toBe("/");
     expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
     expect(
@@ -89,6 +89,36 @@ describe("SettingsPage in the browser (D3: slimmed)", () => {
     // (the navbar's pencil owns display names since D1).
     expect(screen.queryByText("Instances")).toBeNull();
     expect(screen.queryByLabelText(/Display name/)).toBeNull();
+  });
+});
+
+describe("SettingsPage back arrow (whence-you-came, home fallback)", () => {
+  function renderWithRoutes(initialEntries: string[]) {
+    return render(
+      <MemoryRouter initialEntries={initialEntries}>
+        <Routes>
+          <Route path="/" element={<p>home-stub</p>} />
+          <Route path="/r/:id" element={<p>room-stub</p>} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it("with app history: goes back to the page the user came from", () => {
+    renderWithRoutes(["/r/0011223344556677", "/settings"]);
+
+    fireEvent.click(screen.getByRole("link", { name: "Back" }));
+
+    expect(screen.getByText("room-stub")).toBeTruthy();
+  });
+
+  it("deep-linked (first history entry): falls back to home", () => {
+    renderWithRoutes(["/settings"]);
+
+    fireEvent.click(screen.getByRole("link", { name: "Back" }));
+
+    expect(screen.getByText("home-stub")).toBeTruthy();
   });
 });
 

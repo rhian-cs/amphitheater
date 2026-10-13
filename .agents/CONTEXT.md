@@ -39,7 +39,7 @@ hotfix: the CI-built 0.1.0/0.1.1 AppImages shipped audio-dead
 (vendored runtime's `dist/` never in git — negation + guard test
 fix; server side untouched, the 0.1.2 image is version alignment
 only); all packages at 0.1.2.**
-Gate counts at last full run: server 130, client 259, desktop 64,
+Gate counts at last full run: server 130, client 261, desktop 64,
 browser e2e 8/8, desktop e2e 3/3, typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern). **Next session starts with: maintainer
