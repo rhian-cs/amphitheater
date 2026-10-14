@@ -72,8 +72,14 @@ test("an account creates, a guest joins, they see each other", async ({
 
   await expect(rosterA).toContainText("e2e-renamed");
   // The pencil click outside the panel closed it (light dismiss) —
-  // reopen for the (you) side of the fanout.
-  await expect(await openRoster(guestPage)).toContainText("e2e-renamed (you)");
+  // reopen for the (you) side of the fanout. The self row carries
+  // the visitor tag (audit L3) — and the account's name in the same
+  // panel is badge-less: server-stamped, not just claimed.
+  const guestRoster = await openRoster(guestPage);
+
+  await expect(guestRoster).toContainText("e2e-renamed (visitor) (you)");
+  await expect(guestRoster).toContainText("E2E Admin");
+  await expect(guestRoster.getByRole("listitem")).toHaveCount(2);
 
   // A parting shrinks the roster — the count badge drops first
   // (the renamed peer's entry goes with it, by design).

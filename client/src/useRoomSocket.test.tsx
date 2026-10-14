@@ -42,13 +42,13 @@ function lastSocket(): FakeWebSocket {
 }
 
 /** Drives the fake socket through join and returns the welcome-d state. */
-function join(socket: FakeWebSocket): void {
+function join(socket: FakeWebSocket, serverName = "amber-otter"): void {
   socket.open();
   socket.receive({
     type: "welcome",
     protocolVersion: PROTOCOL_VERSION,
-    you: "aaaa",
-    peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+    you: { id: "aaaa", displayName: serverName, isVisitor: true },
+    peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
     producers: [],
   });
 }
@@ -71,13 +71,14 @@ describe("useRoomSocket", () => {
       phase: "joined",
       you: "aaaa",
       yourName: "amber-otter",
-      peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+      isSelfVisitor: true,
+      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
     });
 
     act(() =>
       socket.receive({
         type: "peer-joined",
-        peer: { id: "cccc", displayName: "swift-heron" },
+        peer: { id: "cccc", displayName: "swift-heron", isVisitor: true },
       }),
     );
 
@@ -146,7 +147,7 @@ describe("useRoomSocket", () => {
       socket.receive({
         type: "welcome",
         protocolVersion: PROTOCOL_VERSION,
-        you: "aaaa",
+        you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
         peers: [],
         producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
       });
@@ -234,7 +235,7 @@ describe("useRoomSocket", () => {
     act(() =>
       socket.receive({
         type: "peer-joined",
-        peer: { id: "zzzz", displayName: "x" },
+        peer: { id: "zzzz", displayName: "x", isVisitor: true },
       }),
     );
 
@@ -243,13 +244,18 @@ describe("useRoomSocket", () => {
     });
   });
 
-  it("an account joins under its authed name, not the guest identity", () => {
+  it("an account joins under its authed name, not the guest identity", async () => {
     sessionState.user = { username: "admin", name: "Admin", role: "admin" };
 
-    const { result } = renderRoomHook();
+    const rendered = renderRoomHook();
+
+    // The token read is async (audit L3) — flush it, then the socket exists.
+    await act(async () => {});
+
+    const { result } = rendered;
     const socket = lastSocket();
 
-    act(() => join(socket));
+    act(() => join(socket, "Admin"));
 
     expect(socket.sent[0]).toBe(
       JSON.stringify({
@@ -261,7 +267,7 @@ describe("useRoomSocket", () => {
     expect(result.current.connection).toMatchObject({ yourName: "Admin" });
   });
 
-  it("waits for the session to resolve before opening the socket", () => {
+  it("waits for the session to resolve before opening the socket", async () => {
     // Pending: connecting an account under the unknown-yet name would
     // join it as the guest — the exact bug this gate exists for.
     sessionState.isPending = true;
@@ -276,6 +282,7 @@ describe("useRoomSocket", () => {
 
     sessionState.isPending = false;
     act(() => rendered.rerender());
+    await act(async () => {}); // flush the async token read
 
     const socket = lastSocket();
 

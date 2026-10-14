@@ -219,12 +219,14 @@
       "connecting": "Connecting to the room…",
       "roster": "In the room",
       "you": "(you)",
+      "visitorTag": "(visitor)",
       "ended": {
         "connectionLost": "Connection lost — reload the page to rejoin.",
         "protocolMismatch": "This page and the server are out of sync — reload to pick up the new version.",
         "roomFull": "This room is full.",
         "roomNotFound": "This room is gone.",
         "invalidMessage": "The room dropped this connection.",
+        "invalidState": "The server closed this connection: signed-in members join under their account name and can't rename. Reload to rejoin.",
         "rateLimited": "Too many messages — the room dropped this connection."
       },
       "share": {

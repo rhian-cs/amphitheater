@@ -27,7 +27,10 @@ export type ProducerEvent =
 
 /** Events the room UI reacts to; the socket layer translates frames into these. */
 export type RoomSocketHandlers = {
-  onJoined: (welcome: WelcomeMessage, displayName: string) => void;
+  /** `welcome` arrived: the join is complete. `welcome.you` is the
+   * SERVER's view of this peer (audit L3) — stamped name included —
+   * so that's what the UI shows, never the name it sent. */
+  onJoined: (welcome: WelcomeMessage) => void;
   onPeerJoined: (peer: PeerView) => void;
   onPeerLeft: (peerId: PeerId) => void;
   onPeerRenamed: (peerId: PeerId, displayName: string) => void;
@@ -95,8 +98,11 @@ function roomSocketUrl(roomId: string): string {
 
 /**
  * Opens a room socket and walks the join handshake under the peer's
- * identity. The SocketCtor parameter exists so tests can drive the state
- * machine with a double — production always gets the global WebSocket.
+ * identity. A non-null token (audit L3) asks the server to join as
+ * the account — the server stamps the name; `displayName` stands only
+ * for visitors and token-less joins. The SocketCtor parameter exists
+ * so tests can drive the state machine with a double — production
+ * always gets the global WebSocket.
  *
  * Media frames share the socket (protocol v3): requests are awaited via
  * mediaRequest, and the four media error codes are request-scoped —
@@ -106,6 +112,7 @@ function roomSocketUrl(roomId: string): string {
 export function connectToRoom(
   roomId: string,
   displayName: string,
+  token: string | null,
   handlers: RoomSocketHandlers,
   SocketCtor: typeof WebSocket = WebSocket,
 ): RoomSocket {
@@ -117,6 +124,7 @@ export function connectToRoom(
         type: "join",
         protocolVersion: PROTOCOL_VERSION,
         displayName,
+        ...(token !== null ? { token } : {}),
       }),
     );
   };
@@ -171,7 +179,7 @@ export function connectToRoom(
 
     switch (message.type) {
       case "welcome":
-        handlers.onJoined(message, displayName);
+        handlers.onJoined(message);
         return;
       case "peer-joined":
         handlers.onPeerJoined(message.peer);

@@ -22,6 +22,7 @@ export const ERROR_COPY_KEYS = {
   "room-full": "room.live.ended.roomFull",
   "room-not-found": "room.live.ended.roomNotFound",
   "invalid-message": "room.live.ended.invalidMessage",
+  "invalid-state": "room.live.ended.invalidState",
   "rate-limited": "room.live.ended.rateLimited",
 } as const satisfies Record<
   Exclude<ShareErrorCode, "capture-cancelled">,

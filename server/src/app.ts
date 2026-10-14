@@ -4,12 +4,13 @@ import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
 import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import type { TransportListenIp } from "mediasoup/types";
-import type { Auth } from "./auth.js";
+import { type Auth } from "./auth.js";
 import type { Db } from "./db/connection.js";
 import { createMedia } from "./media/index.js";
 import { createNetHistory } from "./netHistory.js";
 import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
 import { createRegistry, type RegistryOptions } from "./rooms.js";
+import { createJoinIdentityResolver } from "./session.js";
 import { registerAdminApi } from "./routes/admin.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerHealthRoute } from "./routes/health.js";
@@ -19,7 +20,7 @@ import { registerStaticSpa } from "./routes/static.js";
 import { registerSetupRoute } from "./routes/setup.js";
 
 export type AppOptions = RegistryOptions &
-  WsOptions & {
+  Omit<WsOptions, "resolveJoinIdentity"> & {
     /** Better Auth instance: /api/auth/*, room-creation gate, admin API. */
     auth: Auth;
     /** Database identity state lives in (setup check, admin queries). */
@@ -130,6 +131,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerRoomRoutes(app, { auth: opts.auth, rooms });
   registerRoomWebSocket(app, rooms, media, {
     allowedOrigins: opts.allowedOrigins,
+    // Audit L3: account joins resolve through the sessions session.ts
+    // owns — see createJoinIdentityResolver there.
+    resolveJoinIdentity: createJoinIdentityResolver(opts.auth),
     joinTimeoutMs: opts.joinTimeoutMs,
     now: opts.now,
   });

@@ -31,6 +31,27 @@ export function isValidDisplayName(name: string): boolean {
   return ![...name].some((ch) => ch < " " || ch === "\u007f");
 }
 
+/* ---- the account wire name (audit L3) --------------------------------- */
+
+/** The name an account wears in rooms, resolved identically on both
+ * ends: the display name when it fits the wire rules, else the
+ * username, else null (the caller falls back — for the server that's
+ * the client-sent guest identity; setup's optional name field carries
+ * no length cap and better-auth defaults a missing one to the synthetic
+ * email, so an invalid name must never get a join rejected). The
+ * server STAMPS token joins with this; the client only uses it to
+ * pre-fill the join frame it sends. */
+export function accountWireName(
+  name: string,
+  username: string,
+): string | null {
+  if (isValidDisplayName(name)) return name;
+
+  if (isValidDisplayName(username)) return username;
+
+  return null;
+}
+
 /* Word lists carried over verbatim from the prototype's names.ts
  * (Screego-style adjective-noun, e.g. "quiet-falcon"). */
 const NAME_ADJECTIVES = [

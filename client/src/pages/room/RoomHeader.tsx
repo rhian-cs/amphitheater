@@ -60,6 +60,7 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
 export function RoomHeader({
   roomId,
   you,
+  isSelfVisitor,
   peers,
   share,
   profileId,
@@ -71,6 +72,8 @@ export function RoomHeader({
 }: {
   roomId: string;
   you: string;
+  /** The server's verdict on this join (audit L3) — the roster's self tag. */
+  isSelfVisitor: boolean;
   peers: PeerView[];
   share: ScreenShareState;
   profileId: ShareProfileId;
@@ -103,7 +106,7 @@ export function RoomHeader({
       </p>
 
       <div className="flex items-center gap-2">
-        <Roster you={you} peers={peers} />
+        <Roster you={you} isSelfVisitor={isSelfVisitor} peers={peers} />
         {pickable && (
           <Popover
             label={t("room.live.share.profileLabel")}

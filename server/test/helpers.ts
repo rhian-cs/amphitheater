@@ -16,8 +16,9 @@ export type TestApp = {
   auth: Auth;
 };
 
-/** Password the bootstrap helper signs admins in with. */
-const BOOTSTRAP_PASSWORD = "bootstrap-password-1";
+/** Password the bootstrap helper signs admins in with. Tests that
+ * need a raw bearer token (ws account joins, audit L3) reuse it. */
+export const BOOTSTRAP_PASSWORD = "bootstrap-password-1";
 
 /**
  * The production app shape against a throwaway in-memory database:

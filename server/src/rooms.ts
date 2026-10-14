@@ -15,8 +15,15 @@ const PEER_ID_BYTES = 8;
 /** Reaper sweep cadence — coarse by design; rooms live for an hour. */
 const REAP_INTERVAL_MS = 30_000;
 
-/** A peer is its socket: membership and fan-out share one source of truth. */
-export type RoomPeer = { id: PeerId; displayName: string; socket: WebSocket };
+/** A peer is its socket: membership and fan-out share one source of truth.
+ * `isVisitor` (audit L3) is stamped at join from a verified session
+ * token and never changes — the roster's badge draws from it. */
+export type RoomPeer = {
+  id: PeerId;
+  displayName: string;
+  isVisitor: boolean;
+  socket: WebSocket;
+};
 
 /** Server-side room state. */
 export type Room = {
@@ -116,7 +123,12 @@ export function createRegistry(opts: RegistryOptions = {}) {
     },
 
     /** Registers a peer (and its socket) in a room, honoring the peer cap. */
-    addPeer(roomId: string, socket: WebSocket, displayName: string): AddPeerResult {
+    addPeer(
+      roomId: string,
+      socket: WebSocket,
+      displayName: string,
+      isVisitor: boolean,
+    ): AddPeerResult {
       const room = rooms.get(roomId);
 
       if (!room) return { ok: false, reason: "room_not_found" };
@@ -129,7 +141,7 @@ export function createRegistry(opts: RegistryOptions = {}) {
         id = randomBytes(PEER_ID_BYTES).toString("hex");
       } while (room.peers.has(id));
 
-      const peer: RoomPeer = { id, displayName, socket };
+      const peer: RoomPeer = { id, displayName, isVisitor, socket };
       room.peers.set(id, peer);
 
       return { ok: true, peer, peerCount: room.peers.size };

@@ -6,7 +6,7 @@ import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import "../../i18n"; // initializes i18next for useTranslation
-import type { RoomConnection } from "../../useRoomSocket";
+import type { RoomConnection } from "../../roomState";
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
@@ -41,9 +41,10 @@ const JOINED: Extract<RoomConnection, { phase: "joined" }> = {
   phase: "joined",
   you: "aaaa",
   yourName: "amber-otter",
+  isSelfVisitor: true,
   peers: [
-    { id: "bbbb", displayName: "bold-lynx" },
-    { id: "cccc", displayName: "swift-heron" },
+    { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
+    { id: "cccc", displayName: "swift-heron", isVisitor: false },
   ],
 };
 
@@ -88,9 +89,13 @@ describe("RoomStatus", () => {
 
     const panel = openRoster();
 
-    expect(panel.textContent).toContain("amber-otter (you)");
-    expect(panel.textContent).toContain("bold-lynx");
+    expect(panel.textContent).toContain("amber-otter (visitor) (you)");
+    expect(panel.textContent).toContain("bold-lynx (visitor)");
     expect(panel.textContent).toContain("swift-heron");
+
+    // Exactly two tags: the self visitor + bold-lynx. swift-heron's
+    // account name is badge-less — that absence IS the guarantee (L3).
+    expect(panel.textContent?.match(/\(visitor\)/g)).toHaveLength(2);
   });
 
   it("shows the share button and waiting copy while joined", () => {

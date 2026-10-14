@@ -29,7 +29,7 @@ function lastSocket(): FakeWebSocket {
 }
 
 function connect(displayName = "quiet-falcon"): void {
-  connectToRoom(ROOM_ID, displayName, NOOP_HANDLERS, FAKE_WEBSOCKET);
+  connectToRoom(ROOM_ID, displayName, null, NOOP_HANDLERS, FAKE_WEBSOCKET);
 }
 
 describe("connectToRoom", () => {
@@ -51,14 +51,32 @@ describe("connectToRoom", () => {
     ]);
   });
 
+  it("sends the bearer token on the join when it has one (L3)", () => {
+    connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      "tok-1",
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+    );
+
+    lastSocket().open();
+
+    expect(JSON.parse(lastSocket().sent[0]!)).toMatchObject({
+      type: "join",
+      token: "tok-1",
+    });
+  });
+
   it("translates frames into handler calls", () => {
     const calls: string[] = [];
     connectToRoom(
       ROOM_ID,
       "quiet-falcon",
+      null,
       {
-        onJoined: (welcome, name) =>
-          calls.push(`joined:${welcome.you}:${name}`),
+        onJoined: (welcome) =>
+          calls.push(`joined:${welcome.you.id}:${welcome.you.displayName}`),
         onPeerJoined: (peer) => calls.push(`peer-joined:${peer.displayName}`),
         onPeerLeft: (peerId) => calls.push(`peer-left:${peerId}`),
         onPeerRenamed: (peerId, name) =>
@@ -85,13 +103,13 @@ describe("connectToRoom", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: "aaaa",
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
       peers: [],
       producers: [],
     });
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx" },
+      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
     });
     socket.receive({
       type: "peer-renamed",
@@ -130,6 +148,7 @@ describe("connectToRoom", () => {
     connectToRoom(
       ROOM_ID,
       "quiet-falcon",
+      null,
       {
         ...NOOP_HANDLERS,
         onJoined: () => calls.push("joined"),
@@ -159,6 +178,7 @@ describe("connectToRoom", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
+      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
     );
@@ -195,6 +215,7 @@ describe("media requests over the room socket", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
+      null,
       { ...NOOP_HANDLERS, ...handlers },
       FAKE_WEBSOCKET,
     );
@@ -216,7 +237,7 @@ describe("media requests over the room socket", () => {
 
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx" },
+      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
     });
     socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
 
@@ -338,6 +359,7 @@ describe("media requests over the room socket", () => {
     const notOpen = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
+      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
     );
@@ -355,16 +377,16 @@ describe("parseServerMessage", () => {
         JSON.stringify({
           type: "welcome",
           protocolVersion: 2,
-          you: "aaaa",
-          peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+          you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
+          peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
           producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
         }),
       ),
     ).toEqual({
       type: "welcome",
       protocolVersion: 2,
-      you: "aaaa",
-      peers: [{ id: "bbbb", displayName: "bold-lynx" }],
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
+      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
       producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
     });
 
@@ -372,10 +394,13 @@ describe("parseServerMessage", () => {
       parseServerMessage(
         JSON.stringify({
           type: "peer-joined",
-          peer: { id: "x", displayName: "y" },
+          peer: { id: "x", displayName: "y", isVisitor: true },
         }),
       ),
-    ).toEqual({ type: "peer-joined", peer: { id: "x", displayName: "y" } });
+    ).toEqual({
+      type: "peer-joined",
+      peer: { id: "x", displayName: "y", isVisitor: true },
+    });
 
     expect(
       parseServerMessage(JSON.stringify({ type: "peer-left", peerId: "x" })),

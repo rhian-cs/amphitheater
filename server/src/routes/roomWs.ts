@@ -1,46 +1,50 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
-import {
-  parseClientMessage,
-  PROTOCOL_VERSION,
-  RATE_LIMIT_MAX_MESSAGES,
-  RATE_LIMIT_WINDOW_MS,
-  type RoomErrorCode,
-} from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
-import {
-  announceTeardown,
-  handleMediaMessage,
-  isMediaClientMessage,
-} from "../mediaSignaling/index.js";
-import type { Media } from "../media/index.js";
 import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "../origins.js";
+import type { Media } from "../media/index.js";
+import { announceTeardown } from "../mediaSignaling/index.js";
 import type { RoomRegistry } from "../rooms.js";
-import { broadcastFrame, sendFrame } from "../wire.js";
+import { broadcastFrame, POLICY_CLOSE_CODE, rejectConnection } from "../wire.js";
+import {
+  completeJoinHandshake,
+  type ResolveJoinIdentity,
+  type Session,
+} from "./wsJoin.js";
+import { createSlidingWindowLimiter, handleFrame } from "./wsFrames.js";
 
 /**
- * The ws room core (tasks 2c/2d). One endpoint, an origin gate, a strict
- * join handshake, membership fan-out — and, since 2d gave peers names,
- * one sustained post-join message (`rename`) behind a sliding-window
- * rate limit. Media signaling arrives in task 4 by extending the union
- * in @amphi/shared/protocol.
+ * The ws room core (tasks 2c/2d): one endpoint, an origin gate, and
+ * the per-connection state machine — unauthenticated until the join
+ * handshake completes, then frames. The two phases live next door:
+ * wsJoin.ts (the handshake, audit L3's stamped identities) and
+ * wsFrames.ts (post-join frames + the rate limiter).
  */
-
-/** Close code for policy rejections; the error frame before it says why. */
-const POLICY_CLOSE_CODE = 1008;
 
 /** How long a socket may sit connected without completing the join. */
 const DEFAULT_JOIN_TIMEOUT_MS = 10_000;
 
-/** Membership for one connection; null until the join handshake succeeds. */
-type Session = { peerId: string };
-
 export type WsOptions = {
   /** Extra origins allowed to open room sockets (AMPHI_ALLOWED_ORIGINS). */
   allowedOrigins?: readonly string[];
+  /** Resolves join credentials to the account they belong to, or
+   * null (audit L3) — session.ts builds the real one. */
+  resolveJoinIdentity: ResolveJoinIdentity;
   /** Join-handshake timeout; tests shrink it. */
   joinTimeoutMs?: number;
   /** Injectable clock for rate-limit tests. */
   now?: () => number;
+};
+
+/** Per-connection policy + services, assembled by the route. */
+type ConnectionGate = {
+  origin: string | undefined;
+  host: string | undefined;
+  cookie: string | undefined;
+  extraOrigins: readonly string[];
+  resolveJoinIdentity: ResolveJoinIdentity;
+  joinTimeoutMs: number;
+  now: () => number;
+  log: FastifyBaseLogger;
 };
 
 /**
@@ -74,23 +78,26 @@ export function registerRoomWebSocket(
   app: FastifyInstance,
   rooms: RoomRegistry,
   media: Media,
-  opts: WsOptions = {},
+  opts: WsOptions,
 ): void {
   const extraOrigins = [...DEV_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])];
   const joinTimeoutMs = opts.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
+  const resolveJoinIdentity = opts.resolveJoinIdentity;
 
   app.get(
     "/api/rooms/:id/ws",
     { websocket: true },
-    (socket: WebSocket, request) => {
+    (socket, request) => {
       const { id } = request.params as { id: string };
-      const { origin, host } = request.headers;
+      const { origin, host, cookie } = request.headers;
 
       handleConnection(socket, rooms, media, id, {
         origin,
         host,
+        cookie: typeof cookie === "string" ? cookie : undefined,
         extraOrigins,
+        resolveJoinIdentity,
         joinTimeoutMs,
         now,
         log: app.log,
@@ -99,15 +106,7 @@ export function registerRoomWebSocket(
   );
 }
 
-type ConnectionGate = {
-  origin: string | undefined;
-  host: string | undefined;
-  extraOrigins: readonly string[];
-  joinTimeoutMs: number;
-  now: () => number;
-  log: FastifyBaseLogger;
-};
-
+/** One connection's life: gate, join, frames, teardown — in order. */
 function handleConnection(
   socket: WebSocket,
   rooms: RoomRegistry,
@@ -136,10 +135,14 @@ function handleConnection(
 
   let session: Session | null = null;
 
-  // Sliding-window rate limiter, scoped to this connection (it dies with
-  // the socket — nothing to clean up). Reachable since 2d: `rename` is the
-  // first message a peer can send more than once.
-  const sendTimes: number[] = [];
+  // The join resolves credentials (async) before the peer is
+  // registered; frames arriving during that gap are protocol misuse —
+  // a client always waits for `welcome` — and get the same rejection
+  // a second join attempt always got.
+  let isJoinInFlight = false;
+
+  // Scoped to this connection — dies with the socket, like the limiter.
+  const limiter = createSlidingWindowLimiter({ now: gate.now });
 
   // Squatting guard: no join within the window, no socket.
   const joinTimer = setTimeout(() => {
@@ -150,21 +153,43 @@ function handleConnection(
   joinTimer.unref(); // a pending timeout must not hold the process open
 
   socket.on("message", (data: Buffer) => {
-    if (!session) {
-      session = completeJoinHandshake(
+    if (session !== null) {
+      handleFrame({
         socket,
         rooms,
         media,
         roomId,
+        session,
+        limiter,
+        log: gate.log,
         data,
-        gate.log,
-      );
-      clearTimeout(joinTimer);
+      });
 
       return;
     }
 
-    handleMessage(socket, rooms, media, roomId, session, sendTimes, data, gate);
+    if (isJoinInFlight) {
+      rejectConnection(socket, "invalid-message");
+
+      return;
+    }
+
+    isJoinInFlight = true;
+
+    void completeJoinHandshake({
+      socket,
+      rooms,
+      media,
+      roomId,
+      cookie: gate.cookie,
+      resolveJoinIdentity: gate.resolveJoinIdentity,
+      log: gate.log,
+      data,
+    }).then((joined) => {
+      isJoinInFlight = false;
+      clearTimeout(joinTimer);
+      session = joined;
+    });
   });
 
   socket.on("close", () => {
@@ -174,146 +199,6 @@ function handleConnection(
 
     removePeerAndAnnounce(rooms, media, roomId, session.peerId, gate.log);
   });
-}
-
-/** The first frame must be a valid, current-version join. */
-function completeJoinHandshake(
-  socket: WebSocket,
-  rooms: RoomRegistry,
-  media: Media,
-  roomId: string,
-  data: Buffer,
-  log: FastifyBaseLogger,
-): Session | null {
-  const message = parseClientMessage(data.toString());
-
-  if (!message || message.type !== "join") {
-    rejectConnection(socket, "invalid-message");
-    return null;
-  }
-
-  if (message.protocolVersion !== PROTOCOL_VERSION) {
-    rejectConnection(socket, "protocol-mismatch");
-    return null;
-  }
-
-  const joined = rooms.addPeer(roomId, socket, message.displayName);
-
-  if (!joined.ok) {
-    rejectConnection(socket, "room-full");
-    return null;
-  }
-
-  sendFrame(socket, {
-    type: "welcome",
-    protocolVersion: PROTOCOL_VERSION,
-    you: joined.peer.id,
-    peers: rooms
-      .listPeers(roomId)
-      .filter((peer) => peer.id !== joined.peer.id)
-      .map((peer) => ({ id: peer.id, displayName: peer.displayName })),
-    // Late-join catch-up: the shares already live in the room.
-    producers: media.listProducers(roomId),
-  });
-
-  broadcastFrame(
-    rooms,
-    roomId,
-    {
-      type: "peer-joined",
-      peer: { id: joined.peer.id, displayName: joined.peer.displayName },
-    },
-    joined.peer.id,
-  );
-
-  log.info(
-    {
-      roomId,
-      peerId: joined.peer.id,
-      displayName: joined.peer.displayName,
-      peerCount: joined.peerCount,
-    },
-    "peer joined",
-  );
-
-  return { peerId: joined.peer.id };
-}
-
-/** One post-join inbound frame: rate-checked, then applied or rejected. */
-function handleMessage(
-  socket: WebSocket,
-  rooms: RoomRegistry,
-  media: Media,
-  roomId: string,
-  session: Session,
-  sendTimes: number[],
-  data: Buffer,
-  gate: ConnectionGate,
-): void {
-  const message = parseClientMessage(data.toString());
-
-  // Garbage self-terminates on the first frame; the limiter exists
-  // for floods of *valid* messages — roster and media alike.
-  if (!message) {
-    rejectConnection(socket, "invalid-message");
-
-    return;
-  }
-
-  // A post-join "join" is protocol misuse: same treatment as garbage.
-  if (message.type !== "rename" && !isMediaClientMessage(message)) {
-    rejectConnection(socket, "invalid-message");
-
-    return;
-  }
-
-  const time = gate.now();
-
-  while (sendTimes.length > 0) {
-    const oldest = sendTimes[0];
-
-    if (oldest === undefined || time - oldest < RATE_LIMIT_WINDOW_MS) {
-      break;
-    }
-
-    sendTimes.shift();
-  }
-
-  if (sendTimes.length >= RATE_LIMIT_MAX_MESSAGES) {
-    gate.log.info(
-      { roomId, peerId: session.peerId },
-      "ws closed: rate limited",
-    );
-    rejectConnection(socket, "rate-limited");
-
-    return;
-  }
-
-  sendTimes.push(time);
-
-  if (isMediaClientMessage(message)) {
-    handleMediaMessage(
-      { socket, rooms, media, roomId, peerId: session.peerId, log: gate.log },
-      message,
-    );
-
-    return;
-  }
-
-  rooms.renamePeer(roomId, session.peerId, message.displayName);
-
-  // Echoed to the renamer too: the server is the source of truth, so the
-  // UI updates on confirmation rather than optimistic local state.
-  broadcastFrame(rooms, roomId, {
-    type: "peer-renamed",
-    peerId: session.peerId,
-    displayName: message.displayName,
-  });
-
-  gate.log.info(
-    { roomId, peerId: session.peerId, displayName: message.displayName },
-    "peer renamed",
-  );
 }
 
 function removePeerAndAnnounce(
@@ -339,9 +224,4 @@ function removePeerAndAnnounce(
     { roomId, peerId, closedProducers: teardown.closedProducers.length },
     "peer left",
   );
-}
-
-function rejectConnection(socket: WebSocket, code: RoomErrorCode): void {
-  sendFrame(socket, { type: "error", code });
-  socket.close(POLICY_CLOSE_CODE);
 }

@@ -1,4 +1,8 @@
-import { generateDisplayName, isValidDisplayName } from "@amphi/shared/names";
+import {
+  accountWireName,
+  generateDisplayName,
+  isValidDisplayName,
+} from "@amphi/shared/names";
 import { currentInstanceOrigin } from "./instance";
 import { createStore, type StorageDeclaration } from "./storage";
 /**
@@ -58,21 +62,15 @@ export function forgetDisplayName(storage?: Storage): void {
 
 /* ---- the account name ---------------------------------------------- */
 
-/** The name an account joins a room under: the display name when it
- * fits the wire rules, else the username, else null (the caller keeps
- * the guest identity). Setup's optional name field carries no length
- * cap and better-auth defaults a missing one to the synthetic email —
- * either can outrun the 32-char wire limit, and an invalid name must
- * never get the join frame rejected. */
+/** The name an account joins a room under: the shared wire rule
+ * (audit L3 — `accountWireName` in @amphi/shared/names), kept here as
+ * the client's historical entry point. The SERVER stamps token joins
+ * with the same rule; this only pre-fills what the client sends. */
 export function accountDisplayName(
   name: string,
   username: string,
 ): string | null {
-  if (isValidDisplayName(name)) return name;
-
-  if (isValidDisplayName(username)) return username;
-
-  return null;
+  return accountWireName(name, username);
 }
 
 /** Persist the identity for this instance (Settings page). */

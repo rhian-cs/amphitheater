@@ -1,4 +1,4 @@
-import type { ServerMessage } from "@amphi/shared/protocol";
+import type { RoomErrorCode, ServerMessage } from "@amphi/shared/protocol";
 import { WebSocket } from "ws";
 import type { RoomRegistry } from "./rooms.js";
 
@@ -14,6 +14,9 @@ export function sendFrame(socket: WebSocket, message: ServerMessage): void {
   socket.send(JSON.stringify(message));
 }
 
+/** Close code for policy rejections; the error frame before it says why. */
+export const POLICY_CLOSE_CODE = 1008;
+
 /** To everyone in the room, or everyone but one peer. */
 export function broadcastFrame(
   rooms: RoomRegistry,
@@ -26,4 +29,15 @@ export function broadcastFrame(
 
     sendFrame(peer.socket, message);
   }
+}
+
+/** Policy rejection: the error frame carries the code, then the
+ * policy close. Every ws rejection path ends here — one shape, three
+ * files' worth of callers. */
+export function rejectConnection(
+  socket: WebSocket,
+  code: RoomErrorCode,
+): void {
+  sendFrame(socket, { type: "error", code });
+  socket.close(POLICY_CLOSE_CODE);
 }

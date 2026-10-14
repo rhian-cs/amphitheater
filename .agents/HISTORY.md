@@ -3375,3 +3375,105 @@ regression-proves the exemption in the real shell). Server and
 desktop unit suites untouched (no server/desktop code changed).
 CONTEXT picker row + gate counts updated. Audit follow-ups
 remaining: L3 (needs maintainer decision), L4, L5.
+
+## 2026-10-13 · SEC6: server-stamped identity — the visitor badge (audit L3)
+
+Sixth slice from the security audit (.scratch, local), on the
+security-fixes branch. L3: ws join was unauthenticated by design
+(room id = capability), and PeerView was id + displayName only —
+so any guest could join wearing the admin's exact name with equal
+roster standing. A trust bug in a tool whose threat model is
+"small trusted groups". Maintainer call (this slice's shape):
+mark ANONYMOUS joins with a [visitor] tag instead of badging
+accounts, and logged-in users cannot change their display name.
+Net rule: a name is either server-guaranteed (no badge) or
+honestly anonymous ([visitor]) — nothing in between. The visitor
+pencil is unchanged; the 32-char wire limit (shared/names.ts,
+both borders) already satisfies the "character limit" ask.
+
+Wire (protocol v4, breaking — welcome.you became a full PeerView
+so the client learns its server-STAMPED name):
+- shared/protocol.ts: PeerView grows isVisitor (STAMPED BY THE
+  SERVER — a client asserting it means nothing); JoinMessage grows
+  optional token; welcome.you: PeerView (was bare PeerId); new
+  ROOM_ERROR_CODE invalid-state ("well-formed message this peer's
+  state forbids").
+- shared/names.ts: accountWireName(name, username) — display name
+  if wire-valid, else username, else null; the rule both ends share
+  (client accountDisplayName now delegates).
+- server rooms.ts: RoomPeer.isVisitor stamped at addPeer.
+- server roomWs.ts: TWO roads to an account join — the desktop's
+  bearer token in the join frame, OR the browser's session cookie
+  on the ws upgrade itself (browsers ride cookies up the
+  handshake; the desktop has no cookies and carries the token).
+  Whichever resolves through auth.api.getSession (the resolver is
+  a structural dep — roomWs never imports better-auth) wins the
+  STAMP: displayName = accountWireName(user), isVisitor = false,
+  whatever the client asked to be called. Unresolvable token (or
+  cookie) degrades to a visitor join + log — a stale sign-in must
+  not lock you out of a room you hold the id for. The handshake is
+  now async (session resolution hits the DB): a joinInFlight guard
+  rejects early frames (a client always waits for welcome), and a
+  socket that died during resolution is not registered (no silent
+  leaked peer). rename from an account join → error invalid-state
+  + close, logged loudly (the UI never offers it; a spoofing
+  client must not get a silent no-op).
+- client: useRoomSocket awaits the vault token (browsers read ""
+  → no token field on the join) and takes identity from
+  welcome.you (yourName + isSelfVisitor — never its own idea);
+  roster self row + peer rows and every tile chip render the
+  (visitor) tag (VisitorTag component, room.live.visitorTag);
+  ENDED/ERROR copy maps gain invalidState.
+
+THE BUG THE E2E CAUGHT (worth keeping): useSessionUser returned a
+fresh {username, name, role} object every render; the socket
+effect's new `user` dep + setConnection in the effect body made a
+render loop that closed each socket before it opened — only on
+SIGNED-IN pages (null is a stable identity), so every unit test
+with a mocked session and the raw-ws repro passed while the
+browser e2e flapped. Fix at the source: the user projection is
+now useMemo'd in useSessionUser. Effect deps that consume identity
+must not be fed per-render objects.
+
+Tests: server +6 wire tests (token join stamps the account name —
+client-sent name ignored; account join announced unbadged while
+the visitor sees it badged; upgrade-cookie join resolves (browser
+road); stale token → visitor; account rename refused invalid-state
++ close 1008; second frame during join resolution rejected) +
+existing fixtures updated for v4 shapes. Client: roomSocket token
+frame + welcome.you plumbing, roster/tile badge rendering (self +
+peers; exactly-two-tags assertion pins the badge-less account),
+unit/fixtures across useRoomSocket/RoomStatus/ShareTiles/ShareTile.
+Gates: server 130 → 136, client 265 → 267, desktop 70/70
+untouched, typecheck PASS, lint PASS (9 pre-existing), browser e2e
+8/8 (roster assertion strengthened: guest self row
+"e2e-renamed (visitor) (you)", account "E2E Admin" badge-less in
+the same panel), desktop e2e 3/3. CONTEXT server/client rows +
+gate counts updated. Audit follow-ups remaining: L4, L5.
+
+Review refactors folded into this slice (same commit):
+- Server file split (462-line roomWs.ts → three): routes/wsJoin.ts
+  (the handshake — Session/JoinIdentity types, identityHeadersFor,
+  resolveJoinName, announceJoin; the flow reads top to bottom),
+  routes/wsFrames.ts (post-join frames: createSlidingWindowLimiter,
+  handleFrame, applyRename with the account-rename refusal), and
+  roomWs.ts as the endpoint + connection state machine only.
+  wire.ts gained POLICY_CLOSE_CODE + rejectConnection (one rejection
+  shape, three callers).
+- Session-resolution seam consolidated in server/src/session.ts
+  (review): readSession (HTTP) AND createJoinIdentityResolver (ws
+  join) — "session → user shape, or null" written exactly once;
+  auth.ts is instance-construction only again.
+- Client split: roomState.ts holds the pure frame→state transitions
+  (connectionFromWelcome, applyPeerJoined/Left/Renamed, applyClosed,
+  applyProducerEvent) with direct unit tests for edges the socket
+  tests can't reach cleanly; useRoomSocket.ts keeps identity, socket
+  lifecycle, and the stable surface (its handlers one-line into the
+  transitions; a variadic isLive wrapper — the single-arg version
+  silently dropped rename's second argument, caught by the suite).
+- New unit tests: server/test/wsJoin.test.ts (the credential decision
+  table incl. the no-wire-name branch: resolved identity, both names
+  unfit, client-sent name stands but the join stays unbadged) and
+  client/src/roomState.test.ts. Gates after refactors: server 143
+  (+7), client 279 (+12), desktop 70, typecheck, lint, browser e2e
+  8/8, desktop e2e 3/3.

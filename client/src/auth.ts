@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { createAuthClient } from "better-auth/react";
 import { adminClient, usernameClient } from "better-auth/client/plugins";
 import { isDesktopClient } from "./desktop";
@@ -35,23 +36,29 @@ export const authClient = createAuthClient(
       },
 );
 
-/** Session seam for the UI (mocked in tests): pending → known state. */
+/** Session seam for the UI (mocked in tests): pending → known state.
+ * The `user` projection is memoized — it feeds effect deps
+ * (useRoomSocket's token read, audit L3), and a fresh object per
+ * render would churn those effects forever. */
 export function useSessionUser(): {
   isPending: boolean;
   user: { username: string; name: string; role: string } | null;
 } {
   const { data, isPending } = authClient.useSession();
 
-  return {
-    isPending,
-    user: data?.user
-      ? {
-          username: data.user.username ?? "",
-          name: data.user.name,
-          role: data.user.role ?? "user",
-        }
-      : null,
-  };
+  const user = useMemo(
+    () =>
+      data?.user
+        ? {
+            username: data.user.username ?? "",
+            name: data.user.name,
+            role: data.user.role ?? "user",
+          }
+        : null,
+    [data],
+  );
+
+  return { isPending, user };
 }
 
 /** Sign out and let useSession refetch behind it. */

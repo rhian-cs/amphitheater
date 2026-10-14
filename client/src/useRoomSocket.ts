@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  MediaErrorCode,
-  PeerId,
-  PeerView,
   ProducerView,
-  RoomErrorCode,
   ServerMessage,
 } from "@amphi/shared/protocol";
 import { useSessionUser } from "./auth";
+import { currentInstanceOrigin, readAuthToken } from "./instance";
 import { accountDisplayName, ensureDisplayName } from "./displayName";
 import {
   connectToRoom,
@@ -15,23 +12,25 @@ import {
   type MediaRequestMessage,
   type RoomSocket,
 } from "./roomSocket";
+import {
+  applyClosed,
+  applyPeerJoined,
+  applyPeerLeft,
+  applyPeerRenamed,
+  applyProducerEvent,
+  connectionFromWelcome,
+  type RoomConnection,
+} from "./roomState";
 
-/** Why the connection ended: the server's code, or the network's silence. Media codes can't — they answer requests, they don't kill connections. */
-export type EndedReason =
-  Exclude<RoomErrorCode, MediaErrorCode> | "connection-lost";
-
-/** The room connection as the UI sees it — one phase at a time. */
-export type RoomConnection =
-  | { phase: "connecting" }
-  | { phase: "joined"; you: PeerId; yourName: string; peers: PeerView[] }
-  | { phase: "ended"; reason: EndedReason };
-
-function isJoined(
-  connection: RoomConnection,
-): connection is Extract<RoomConnection, { phase: "joined" }> {
-  return connection.phase === "joined";
-}
-
+/**
+ * Owns the room socket for a mounted room page: connect on mount (and on
+ * roomId change) under the identity this client carries — the account's
+ * server-stamped name when signed in (audit L3), the persistent guest
+ * identity otherwise — translate frames into connection state (the pure
+ * transitions in roomState.ts), hang up on unmount. No auto-reconnect
+ * in v1 — a lost connection shows an explicit reload prompt; the room
+ * page is short-lived enough for that to be honest.
+ */
 export type RoomSession = {
   connection: RoomConnection;
   /** Adopts a new display name; a no-op unless joined. */
@@ -45,15 +44,6 @@ export type RoomSession = {
   producers: ProducerView[];
 };
 
-/**
- * Owns the room socket for a mounted room page: connect on mount (and on
- * roomId change) under the identity this client carries — the account's
- * name when signed in (the username IS the display name for accounts),
- * the persistent guest identity otherwise — translate frames into
- * connection state, hang up on unmount. No auto-reconnect in v1 — a
- * lost connection shows an explicit reload prompt; the room page
- * is short-lived enough for that to be honest.
- */
 export function useRoomSocket(
   roomId: string,
   SocketCtor: typeof WebSocket = WebSocket,
@@ -90,124 +80,69 @@ export function useRoomSocket(
 
     let isLive = true;
 
-    socketRef.current = connectToRoom(
-      roomId,
-      joinName,
-      {
-        onJoined: (welcome, joinedAs) => {
-          if (!isLive) return;
+    // The token read is async (the shell's vault lives behind the
+    // bridge) — resolve it before opening the socket so the FIRST
+    // join frame carries it. A visitor (or a browser account, whose
+    // token reads "") has no token to offer — `|| null` keeps the
+    // join frame clean of an empty string.
+    void (async () => {
+      const token = user
+        ? (await readAuthToken(currentInstanceOrigin())) || null
+        : null;
 
-          setConnection({
-            phase: "joined",
-            you: welcome.you,
-            yourName: joinedAs,
-            peers: welcome.peers,
-          });
-          // Late-join catch-up: shares that started before this peer
-          // arrived, already shape-validated by the parser.
-          setProducers(welcome.producers);
+      if (!isLive) return;
+
+      // Frame handlers must die with the effect: `live` wraps each
+      // in the isLive guard (variadic — renames carry two arguments).
+      const live = <A extends unknown[]>(apply: (...args: A) => void) =>
+        (...args: A): void => {
+          if (isLive) apply(...args);
+        };
+
+      socketRef.current = connectToRoom(
+        roomId,
+        joinName,
+        token,
+        {
+          onJoined: live((welcome) => {
+            setConnection(connectionFromWelcome(welcome));
+            // Late-join catch-up: shares that started before this peer
+            // arrived, already shape-validated by the parser.
+            setProducers(welcome.producers);
+          }),
+          onPeerJoined: live((peer) =>
+            setConnection((current) => applyPeerJoined(current, peer)),
+          ),
+          onPeerLeft: live((peerId) =>
+            setConnection((current) => applyPeerLeft(current, peerId)),
+          ),
+          onPeerRenamed: live((peerId, displayName) =>
+            setConnection((current) =>
+              applyPeerRenamed(current, peerId, displayName),
+            ),
+          ),
+          onProducerEvent: live((event) =>
+            setProducers((current) => applyProducerEvent(current, event)),
+          ),
+          // Fatal error frames only — the media codes answer requests
+          // and never reach this handler (roomSocket sorts them).
+          onRejected: live((code) =>
+            setConnection({ phase: "ended", reason: code }),
+          ),
+          onClosed: live(() =>
+            setConnection((current) => applyClosed(current)),
+          ),
         },
-        onPeerJoined: (peer) => {
-          if (!isLive) return;
-
-          setConnection((current) =>
-            isJoined(current)
-              ? { ...current, peers: [...current.peers, peer] }
-              : current,
-          );
-        },
-        onPeerLeft: (peerId) => {
-          if (!isLive) return;
-
-          setConnection((current) =>
-            isJoined(current)
-              ? {
-                  ...current,
-                  peers: current.peers.filter((peer) => peer.id !== peerId),
-                }
-              : current,
-          );
-        },
-        // The renamer gets the echo too (server is the source of truth),
-        // so your own name updates the same way everyone else's does.
-        onPeerRenamed: (peerId, newDisplayName) => {
-          if (!isLive) return;
-
-          setConnection((current) => {
-            if (!isJoined(current)) return current;
-
-            if (peerId === current.you) {
-              return { ...current, yourName: newDisplayName };
-            }
-
-            return {
-              ...current,
-              peers: current.peers.map((peer) =>
-                peer.id === peerId
-                  ? { ...peer, displayName: newDisplayName }
-                  : peer,
-              ),
-            };
-          });
-        },
-        onProducerEvent: (event) => {
-          if (!isLive) return;
-
-          if (event.type === "new") {
-            setProducers((current) =>
-              // Idempotent by producer id: the welcome snapshot and a
-              // live event can name the same share.
-              current.some(
-                (existing) => existing.producerId === event.producer.producerId,
-              )
-                ? current
-                : [...current, event.producer],
-            );
-
-            return;
-          }
-
-          if (event.type === "closed") {
-            setProducers((current) =>
-              current.filter(
-                (existing) => existing.producerId !== event.producerId,
-              ),
-            );
-
-            return;
-          }
-
-          // consumer-closed is redundant for tile state — the server
-          // always sends producer-closed alongside it in the same
-          // teardown announcement, and tiles key off producers.
-        },
-        onRejected: (code) => {
-          if (!isLive) return;
-
-          setConnection({ phase: "ended", reason: code });
-        },
-        // A close after a server error keeps the error (the code is the
-        // story); any other close — mid-handshake or mid-room — is a lost
-        // connection.
-        onClosed: () => {
-          if (!isLive) return;
-
-          setConnection((current) =>
-            current.phase === "ended"
-              ? current
-              : { phase: "ended", reason: "connection-lost" },
-          );
-        },
-      },
-      SocketCtor,
-    );
+        SocketCtor,
+      );
+    })();
 
     return () => {
       isLive = false;
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [roomId, SocketCtor, joinName, isPending]);
+  }, [roomId, SocketCtor, joinName, isPending, user]);
 
   const rename = useCallback((newName: string) => {
     socketRef.current?.rename(newName);

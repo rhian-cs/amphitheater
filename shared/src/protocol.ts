@@ -10,16 +10,30 @@ import { isValidDisplayName } from "./names.js";
  * a mismatch gets a clean "upgrade your client" error instead of a
  * mystery failure. v2 (task 2d): peers carry display names. v3
  * (task 4a): media signaling — transport/produce/consume pairs, router
- * capabilities, and welcome's late-join producer snapshot. Bump on any
+ * capabilities, and welcome's late-join producer snapshot. v4 (audit
+ * L3): peers carry `isVisitor` (server-stamped — a name is either
+ * server-guaranteed or honestly visitor-badged), join accepts an
+ * optional bearer token, and welcome's `you` is a full PeerView so
+ * the client learns its server-stamped name. Bump on any
  * breaking change.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Server-assigned, opaque per-room peer id. No PII, no cross-room meaning. */
 export type PeerId = string;
 
-/** Public shape of a peer on the wire: an opaque id plus its display name. */
-export type PeerView = { id: PeerId; displayName: string };
+/**
+ * Public shape of a peer on the wire: an opaque id, its display name,
+ * and whether it joined anonymously (audit L3). `isVisitor` is
+ * STAMPED BY THE SERVER from a verified session token — a client
+ * asserting it means nothing — so a badge-less name is provably that
+ * account's name and a visitor can never pass as one.
+ */
+export type PeerView = {
+  id: PeerId;
+  displayName: string;
+  isVisitor: boolean;
+};
 
 /** A live share in a room: who, which track, opaque producer id. */
 export type ProducerView = {
@@ -49,6 +63,8 @@ export type RoomErrorCode =
   | "room-full"
   | "room-not-found"
   | "invalid-message"
+  /** Well-formed message that this peer's state forbids (audit L3: an account join cannot rename). */
+  | "invalid-state"
   | "rate-limited"
   /** Media request aimed at a transport that is unknown, not yours, or of the wrong direction. */
   | "unknown-transport"
@@ -87,8 +103,14 @@ export interface JoinMessage {
   type: "join";
   /** The client's PROTOCOL_VERSION; a mismatch gets a clean upgrade error. */
   protocolVersion: number;
-  /** The display name this peer wears; validated by isValidDisplayName. */
+  /** The display name this peer wears; validated by isValidDisplayName.
+   * For token joins the server IGNORES this and stamps the account's
+   * wire name (audit L3) — it stands only for visitors and for the
+   * rare account whose name fits no wire rule. */
   displayName: string;
+  /** Optional bearer token (audit L3): present = "resolve my session
+   * and join me as the account". Absent or unresolvable = visitor. */
+  token?: string;
 }
 
 /** A peer adopting a new display name mid-room (task 2d). */
@@ -190,8 +212,12 @@ export interface WelcomeMessage {
   type: "welcome";
   /** The server's PROTOCOL_VERSION (the client checks its own side of the skew). */
   protocolVersion: number;
-  /** This connection's peer id. */
-  you: PeerId;
+  /** This connection, as the server sees it (audit L3): id plus the
+   * STAMPED name — for token joins that's the account's wire name,
+   * whatever the client asked to be called — and the server's verdict
+   * on whether this join is a visitor. The client's own idea of its
+   * name is never authoritative. */
+  you: PeerView;
   /** Snapshot of the peers already in the room, excluding `you`. */
   peers: PeerView[];
   /** Live shares at join time — late-join catch-up (each also arrives live as `new-producer`). */
@@ -382,7 +408,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
-  const { protocolVersion, displayName } = candidate;
+  const { protocolVersion, displayName, token } = candidate;
 
   if (
     typeof protocolVersion !== "number" ||
@@ -395,7 +421,16 @@ function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
     return null;
   }
 
-  return { type: "join", protocolVersion, displayName };
+  // A token is optional, but present-but-not-a-string is malformed
+  // (undefined slips through JSON.parse as absent — the honest cases).
+  if (token !== undefined && typeof token !== "string") return null;
+
+  return {
+    type: "join",
+    protocolVersion,
+    displayName,
+    ...(token !== undefined ? { token } : {}),
+  };
 }
 
 /** Every valid RoomErrorCode — proves the parser's set is exhaustive. */
@@ -404,6 +439,7 @@ const ROOM_ERROR_CODES = [
   "room-full",
   "room-not-found",
   "invalid-message",
+  "invalid-state",
   "rate-limited",
   "unknown-transport",
   "unknown-producer",
@@ -416,11 +452,16 @@ const ROOM_ERROR_CODE_SET = new Set<string>(ROOM_ERROR_CODES);
 function isPeerView(value: unknown): value is PeerView {
   if (typeof value !== "object" || value === null) return false;
 
-  const { id, displayName } = value as { id?: unknown; displayName?: unknown };
+  const { id, displayName, isVisitor } = value as {
+    id?: unknown;
+    displayName?: unknown;
+    isVisitor?: unknown;
+  };
 
   return (
     typeof id === "string" &&
     typeof displayName === "string" &&
+    typeof isVisitor === "boolean" &&
     isValidDisplayName(displayName)
   );
 }
@@ -571,7 +612,7 @@ function parseWelcome(
     return null;
   }
 
-  if (typeof you !== "string") return null;
+  if (!isPeerView(you)) return null;
 
   if (!Array.isArray(peers) || !peers.every(isPeerView)) return null;
 
