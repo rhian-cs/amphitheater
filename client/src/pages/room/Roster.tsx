@@ -2,14 +2,25 @@ import { useTranslation } from "react-i18next";
 import { Users } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import { Popover } from "./Popover";
+import { VisitorTag } from "./VisitorTag";
 
 /**
  * The people in the room, behind one header button (D4): you first,
  * then everyone else, by name — zero footprint while closed, live
  * count on the button. The panel IS the roster; nothing else renders
- * it.
+ * it. Visitor tags (audit L3) ride every anonymous name — self
+ * included — so an untagged name always means a server-guaranteed
+ * account name.
  */
-export function Roster({ you, peers }: { you: string; peers: PeerView[] }) {
+export function Roster({
+  you,
+  isSelfVisitor,
+  peers,
+}: {
+  you: string;
+  isSelfVisitor: boolean;
+  peers: PeerView[];
+}) {
   const { t } = useTranslation();
 
   return (
@@ -25,11 +36,19 @@ export function Roster({ you, peers }: { you: string; peers: PeerView[] }) {
     >
       <ul className="flex flex-col gap-1">
         <li className="font-medium text-neutral-200">
-          {you} <span className="font-normal text-neutral-500">{t("room.live.you")}</span>
+          {you}{" "}
+          {isSelfVisitor && <VisitorTag />}{" "}
+          <span className="font-normal text-neutral-500">{t("room.live.you")}</span>
         </li>
         {peers.map((peer) => (
           <li key={peer.id} className="text-neutral-400">
             {peer.displayName}
+            {peer.isVisitor && (
+              <>
+                {" "}
+                <VisitorTag />
+              </>
+            )}
           </li>
         ))}
       </ul>

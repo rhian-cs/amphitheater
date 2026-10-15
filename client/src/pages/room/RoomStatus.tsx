@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { PeerId, PeerView } from "@amphi/shared/protocol";
-import type { EndedReason, RoomConnection } from "../../useRoomSocket";
+import type { EndedReason, RoomConnection } from "../../roomState";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
@@ -20,6 +20,7 @@ const ENDED_COPY_KEYS = {
   "room-full": "room.live.ended.roomFull",
   "room-not-found": "room.live.ended.roomNotFound",
   "invalid-message": "room.live.ended.invalidMessage",
+  "invalid-state": "room.live.ended.invalidState",
   "rate-limited": "room.live.ended.rateLimited",
 } as const satisfies Record<EndedReason, string>;
 
@@ -63,6 +64,7 @@ export function RoomStatus({
         <JoinedRoom
           roomId={roomId}
           you={connection.yourName}
+          isSelfVisitor={connection.isSelfVisitor}
           peers={connection.peers}
           share={share}
           shareProfileId={shareProfileId}
@@ -86,6 +88,7 @@ export function RoomStatus({
 function JoinedRoom({
   roomId,
   you,
+  isSelfVisitor,
   peers,
   share,
   shareProfileId,
@@ -98,6 +101,8 @@ function JoinedRoom({
 }: {
   roomId: string;
   you: string;
+  /** The server's verdict on this join (audit L3) — roster badge. */
+  isSelfVisitor: boolean;
   peers: PeerView[];
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
@@ -111,16 +116,24 @@ function JoinedRoom({
   const { t } = useTranslation();
 
   // Tiles never show this peer's own share (local preview covers it),
-  // so a missing peer can only be a race — a name is still owed.
-  const nameOf = (peerId: PeerId): string =>
-    peers.find((peer) => peer.id === peerId)?.displayName ??
-    t("room.live.watch.unknownSharer");
+  // so a missing peer can only be a race — a name is still owed, but
+  // no badge: an unknown peer's standing is unknown, and a wrong tag
+  // is worse than none.
+  const nameOf = (peerId: PeerId): { name: string; isVisitor: boolean } => {
+    const peer = peers.find((entry) => entry.id === peerId);
+
+    return {
+      name: peer?.displayName ?? t("room.live.watch.unknownSharer"),
+      isVisitor: peer?.isVisitor ?? false,
+    };
+  };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col text-left">
       <RoomHeader
         roomId={roomId}
         you={you}
+        isSelfVisitor={isSelfVisitor}
         peers={peers}
         share={share}
         profileId={shareProfileId}

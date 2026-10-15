@@ -11,7 +11,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import type { AppOptions } from "../src/app.js";
-import { bootstrapAdmin, buildTestApp } from "./helpers.js";
+import { bootstrapAdmin, BOOTSTRAP_PASSWORD, buildTestApp } from "./helpers.js";
 
 /**
  * Real sockets against a listening server: light-my-request cannot
@@ -96,6 +96,7 @@ function closed(socket: WebSocket): Promise<void> {
 async function joinRoom(
   roomId: string,
   displayName = "quiet-falcon",
+  token?: string,
 ): Promise<{ socket: WebSocket; welcome: WelcomeMessage }> {
   const socket = connect(roomId);
 
@@ -105,10 +106,31 @@ async function joinRoom(
       type: "join",
       protocolVersion: PROTOCOL_VERSION,
       displayName,
+      ...(token !== undefined ? { token } : {}),
     }),
   );
 
   return { socket, welcome: await nextMessage<WelcomeMessage>(socket) };
+}
+
+/** The admin's bearer token — the same 7-day credential the desktop
+ * vault holds; ws joins carry it to become account joins (audit L3). */
+async function adminToken(app: FastifyInstance): Promise<string> {
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/username",
+    // The desktop shell's origin — the set-auth-token hand-off is
+    // gated to it (audit M2).
+    headers: { origin: "app://shell" },
+    payload: { username: "root", password: BOOTSTRAP_PASSWORD },
+  });
+  const token = signIn.headers["set-auth-token"];
+
+  if (typeof token !== "string" || token === "") {
+    throw new Error("sign-in did not hand out a bearer token");
+  }
+
+  return token;
 }
 
 type ServerFrame = ServerMessage;
@@ -126,7 +148,8 @@ describe("ws room core (2c-1)", () => {
 
     expect(welcome.type).toBe("welcome");
     expect(welcome.protocolVersion).toBe(PROTOCOL_VERSION);
-    expect(welcome.you).toMatch(/^[0-9a-f]{16}$/);
+    expect(welcome.you.id).toMatch(/^[0-9a-f]{16}$/);
+    expect(welcome.you.isVisitor).toBe(true);
     expect(welcome.peers).toEqual([]);
   });
 
@@ -137,14 +160,15 @@ describe("ws room core (2c-1)", () => {
     const second = await joinRoom(roomId, "bold-lynx");
 
     expect(second.welcome.peers).toEqual([
-      { id: first.welcome.you, displayName: "amber-otter" },
+      { id: first.welcome.you.id, displayName: "amber-otter", isVisitor: true },
     ]);
 
     const announced = await nextMessage<PeerJoinedMessage>(first.socket);
 
     expect(announced.type).toBe("peer-joined");
-    expect(announced.peer.id).toBe(second.welcome.you);
+    expect(announced.peer.id).toBe(second.welcome.you.id);
     expect(announced.peer.displayName).toBe("bold-lynx");
+    expect(announced.peer.isVisitor).toBe(true);
   });
 
   it("announces a peer leaving when its socket closes", async () => {
@@ -158,7 +182,7 @@ describe("ws room core (2c-1)", () => {
     const announced = await nextMessage<PeerLeftMessage>(second.socket);
 
     expect(announced.type).toBe("peer-left");
-    expect(announced.peerId).toBe(first.welcome.you);
+    expect(announced.peerId).toBe(first.welcome.you.id);
   });
 
   it("rejects unknown or malformed room ids as room-not-found", async () => {
@@ -435,7 +459,7 @@ describe("identity: display names + rename (2d)", () => {
 
     expect(selfEcho).toEqual({
       type: "peer-renamed",
-      peerId: first.welcome.you,
+      peerId: first.welcome.you.id,
       displayName: "swift-heron",
     });
     expect(told).toEqual(selfEcho);
@@ -454,7 +478,7 @@ describe("identity: display names + rename (2d)", () => {
     const latecomer = await joinRoom(roomId);
 
     expect(latecomer.welcome.peers).toEqual([
-      { id: first.welcome.you, displayName: "swift-heron" },
+      { id: first.welcome.you.id, displayName: "swift-heron", isVisitor: true },
     ]);
   });
 
@@ -504,6 +528,127 @@ describe("identity: display names + rename (2d)", () => {
       type: "error",
       code: "rate-limited",
     });
+    expect(await closeCode).toBe(1008);
+  });
+});
+
+describe("identity: visitor badge + account joins (L3)", () => {
+  it("stamps a token join with the account name — whatever it asked to be called", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const token = await adminToken(app);
+
+    // The client asks to be called "quiet-falcon"; the server's
+    // answer is the account's wire name ("Root" — bootstrapAdmin
+    // signs up with name "Root", username "root").
+    const { welcome } = await joinRoom(roomId, "quiet-falcon", token);
+
+    expect(welcome.you.displayName).toBe("Root");
+    expect(welcome.you.isVisitor).toBe(false);
+  });
+
+  it("announces the account join unbadged; visitors wear the tag", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const token = await adminToken(app);
+
+    const visitor = await joinRoom(roomId, "amber-otter");
+    const account = await joinRoom(roomId, "quiet-falcon", token);
+
+    const announced = await nextMessage<PeerJoinedMessage>(visitor.socket);
+
+    expect(announced.peer).toEqual({
+      id: account.welcome.you.id,
+      displayName: "Root",
+      isVisitor: false,
+    });
+
+    // The account sees the visitor badged — spoofing "Root" as a
+    // visitor can never look like the account.
+    expect(account.welcome.peers).toEqual([
+      { id: visitor.welcome.you.id, displayName: "amber-otter", isVisitor: true },
+    ]);
+  });
+
+  it("resolves a browser account from the upgrade cookie (L3)", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+
+    // The browser shape: no token in the join frame — the session
+    // cookie rides the ws upgrade itself.
+    const socket = connect(roomId, { cookie: sessionCookie });
+
+    await opened(socket);
+    socket.send(
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
+    );
+
+    const welcome = await nextMessage<WelcomeMessage>(socket);
+
+    expect(welcome.you.displayName).toBe("Root");
+    expect(welcome.you.isVisitor).toBe(false);
+  });
+
+  it("joins as a visitor when the token no longer resolves", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+
+    // A stale sign-in must degrade to a visitor join, not a rejection:
+    // the room is a capability, the token is only an upgrade offer.
+    const { welcome } = await joinRoom(roomId, "amber-otter", "stale-token");
+
+    expect(welcome.you.displayName).toBe("amber-otter");
+    expect(welcome.you.isVisitor).toBe(true);
+  });
+
+  it("refuses a rename from an account join — the stamped name stands", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const token = await adminToken(app);
+
+    const { socket } = await joinRoom(roomId, "quiet-falcon", token);
+    const closeCode = nextClose(socket);
+
+    socket.send(JSON.stringify({ type: "rename", displayName: "spoofed" }));
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-state" });
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("rejects a second frame while the join is still resolving", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const token = await adminToken(app);
+    const socket = connect(roomId);
+
+    await opened(socket);
+
+    // Two frames before any welcome: the token join resolves through
+    // the real DB (a genuine async gap), and the early frame must not
+    // be treated as a second join attempt.
+    const closeCode = nextClose(socket);
+
+    socket.send(
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+        token,
+      }),
+    );
+    socket.send(
+      JSON.stringify({ type: "rename", displayName: "swift-heron" }),
+    );
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-message" });
     expect(await closeCode).toBe(1008);
   });
 });

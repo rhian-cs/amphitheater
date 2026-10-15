@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import type { PeerView, ProducerView } from "@amphi/shared/protocol";
+import type { WelcomeMessage } from "@amphi/shared/protocol";
+import {
+  applyClosed,
+  applyPeerJoined,
+  applyPeerLeft,
+  applyPeerRenamed,
+  applyProducerEvent,
+  connectionFromWelcome,
+  isJoined,
+  type RoomConnection,
+} from "./roomState";
+
+/**
+ * The pure frame→state transitions (useRoomSocket's split, SEC6
+ * cleanup): every edge the hook can only reach through a live socket
+ * — events before join, close after error, duplicate producer
+ * announcements — asserted directly here.
+ */
+
+const WELCOME: WelcomeMessage = {
+  type: "welcome",
+  protocolVersion: 4,
+  you: { id: "aaaa", displayName: "amber-otter", isVisitor: true },
+  peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: false }],
+  producers: [],
+};
+
+function joined(): Extract<RoomConnection, { phase: "joined" }> {
+  return connectionFromWelcome(WELCOME);
+}
+
+/** Narrows a transition's result for assertions — these tests' happy
+ * paths always expect the joined phase, and a throw beats a lie. */
+function asJoined(
+  connection: RoomConnection,
+): Extract<RoomConnection, { phase: "joined" }> {
+  if (!isJoined(connection)) throw new Error("expected joined state");
+
+  return connection;
+}
+
+const PEER: PeerView = { id: "cccc", displayName: "swift-heron", isVisitor: true };
+
+describe("connectionFromWelcome", () => {
+  it("takes self identity from the server's view — name and verdict both", () => {
+    const state = joined();
+
+    expect(state).toEqual({
+      phase: "joined",
+      you: "aaaa",
+      yourName: "amber-otter",
+      isSelfVisitor: true,
+      peers: WELCOME.peers,
+    });
+  });
+});
+
+describe("applyPeerJoined", () => {
+  it("appends the peer once joined", () => {
+    const state = asJoined(applyPeerJoined(joined(), PEER));
+
+    expect(state.peers.map((peer) => peer.id)).toEqual(["bbbb", "cccc"]);
+  });
+
+  it("is inert before the join completes — frame-order honesty", () => {
+    const connecting: RoomConnection = { phase: "connecting" };
+
+    expect(applyPeerJoined(connecting, PEER)).toBe(connecting);
+    expect(applyPeerJoined({ phase: "ended", reason: "room-full" }, PEER)).toEqual(
+      { phase: "ended", reason: "room-full" },
+    );
+  });
+});
+
+describe("applyPeerLeft", () => {
+  it("drops the peer; unknown ids (races) filter to nothing", () => {
+    const state = applyPeerLeft(applyPeerJoined(joined(), PEER), "cccc");
+
+    expect(isJoined(state) && state.peers.map((peer) => peer.id)).toEqual([
+      "bbbb",
+    ]);
+
+    const unknown = applyPeerLeft(joined(), "zzzz");
+
+    expect(isJoined(unknown) && unknown.peers).toHaveLength(1);
+  });
+});
+
+describe("applyPeerRenamed", () => {
+  it("renames you (the renamer gets the echo too)", () => {
+    const state = asJoined(applyPeerRenamed(joined(), "aaaa", "renamed-self"));
+
+    expect(state.yourName).toBe("renamed-self");
+    expect(state.peers[0]?.displayName).toBe("bold-lynx");
+  });
+
+  it("renames another peer and touches nothing else", () => {
+    const state = asJoined(applyPeerRenamed(joined(), "bbbb", "swift-heron"));
+
+    expect(state.yourName).toBe("amber-otter");
+    expect(state.peers).toEqual([
+      { id: "bbbb", displayName: "swift-heron", isVisitor: false },
+    ]);
+  });
+
+  it("is a no-op (same reference) while not joined", () => {
+    const connecting: RoomConnection = { phase: "connecting" };
+
+    expect(applyPeerRenamed(connecting, "aaaa", "x")).toBe(connecting);
+  });
+});
+
+describe("applyClosed", () => {
+  it("keeps a server error — the code is the story", () => {
+    const ended: RoomConnection = { phase: "ended", reason: "rate-limited" };
+
+    expect(applyClosed(ended)).toBe(ended);
+  });
+
+  it("reads as connection-lost from any other phase", () => {
+    expect(applyClosed({ phase: "connecting" })).toEqual({
+      phase: "ended",
+      reason: "connection-lost",
+    });
+    expect(applyClosed(joined())).toEqual({
+      phase: "ended",
+      reason: "connection-lost",
+    });
+  });
+});
+
+describe("applyProducerEvent", () => {
+  const VIDEO: ProducerView = { peerId: "bbbb", producerId: "p1", kind: "video" };
+
+  it("adds new shares idempotently — welcome snapshot vs live race", () => {
+    const once = applyProducerEvent([], { type: "new", producer: VIDEO });
+
+    expect(once).toEqual([VIDEO]);
+    expect(
+      applyProducerEvent(once, { type: "new", producer: VIDEO }),
+    ).toBe(once);
+  });
+
+  it("removes on producer-closed; consumer-closed is inert for tiles", () => {
+    const live = applyProducerEvent([], { type: "new", producer: VIDEO });
+
+    expect(
+      applyProducerEvent(live, { type: "consumer-closed", consumerId: "c1" }),
+    ).toBe(live);
+    expect(
+      applyProducerEvent(live, { type: "closed", producerId: "p1" }),
+    ).toEqual([]);
+  });
+});
+
+describe("isJoined", () => {
+  it("narrows exactly the joined phase", () => {
+    expect(isJoined(joined())).toBe(true);
+    expect(isJoined({ phase: "connecting" })).toBe(false);
+  });
+});

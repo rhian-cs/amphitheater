@@ -44,7 +44,7 @@ describe("ShareTile", () => {
   it("labels the tile and its video with the sharer's name", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     // getBy* throws when absent, so presence is asserted by resolving.
     expect(screen.getByText("bold-lynx").tagName).toBe("SPAN");
@@ -56,7 +56,7 @@ describe("ShareTile", () => {
   it("starts unmuted at full volume — audio on by default", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     expect(videoOf(container).muted).toBe(false);
     expect(videoOf(container).volume).toBe(1);
@@ -85,7 +85,7 @@ describe("ShareTile", () => {
       value: play,
     });
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     // The unmuted attempt's rejection lands on a microtask — flush it.
     await act(async () => {});
@@ -106,7 +106,7 @@ describe("ShareTile", () => {
   it("unmutes when the slider is dragged above zero — the pair is linked", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
@@ -119,7 +119,7 @@ describe("ShareTile", () => {
   it("mutes when the slider hits zero — the button state follows", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
@@ -131,7 +131,7 @@ describe("ShareTile", () => {
   it("unmute restores the last audible volume, not the default", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     fireEvent.change(screen.getByRole("slider"), { target: { value: "0.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));
@@ -148,7 +148,7 @@ describe("ShareTile", () => {
   it("shows no pin control unless the parent passes one", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    render(<ShareTile share={share} name="bold-lynx" />);
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
   });
@@ -158,7 +158,12 @@ describe("ShareTile", () => {
     const onTogglePin = vi.fn();
 
     const { rerender } = render(
-      <ShareTile share={share} name="bold-lynx" onTogglePin={onTogglePin} />,
+      <ShareTile
+          share={share}
+          name="bold-lynx"
+          isVisitor
+          onTogglePin={onTogglePin}
+        />,
     );
 
     const pin = screen.getByRole("button", { name: "Pin" });
@@ -171,6 +176,7 @@ describe("ShareTile", () => {
       <ShareTile
         share={share}
         name="bold-lynx"
+        isVisitor={false}
         pinned
         onTogglePin={onTogglePin}
       />,
@@ -183,7 +189,7 @@ describe("ShareTile", () => {
   it("hides picture-in-picture where the JS API is absent (jsdom, Firefox)", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    render(<ShareTile share={share} name="bold-lynx" />);
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     expect(
       screen.queryByRole("button", { name: "Picture in picture" }),
@@ -208,7 +214,7 @@ describe("ShareTile", () => {
 
     try {
       const { container } = render(
-        <ShareTile share={share} name="bold-lynx" />,
+        <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
       );
       const video = videoOf(container);
 
@@ -249,7 +255,7 @@ describe("ShareTile", () => {
   it("double-clicks the video surface to fullscreen — and only the video", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
     const box = container.firstElementChild as HTMLElement;
 
     fireEvent.doubleClick(videoOf(container));
@@ -264,13 +270,30 @@ describe("ShareTile", () => {
   it("fades the name chip on tile hover and keeps it on chip hover", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    render(<ShareTile share={share} name="bold-lynx" />);
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     // The fade contract is the classes: tile-hover dims hard, the
-    // chip's own hover wins back full opacity (the ! matters).
-    const chip = screen.getByText("bold-lynx");
+    // chip's own hover wins back full opacity (the ! matters). The
+    // name sits in an inner span (the tag rides the same chip).
+    const chip = screen.getByText("bold-lynx").parentElement as HTMLElement;
+
     expect(chip.className).toContain("group-hover:opacity-15");
     expect(chip.className).toContain("hover:opacity-100!");
+  });
+
+  it("tags an anonymous sharer in the name chip, not an account (L3)", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    const { unmount } = render(
+      <ShareTile share={share} name="bold-lynx" isVisitor />,
+    );
+
+    expect(screen.getByText("(visitor)")).toBeTruthy();
+
+    unmount();
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
+
+    expect(screen.queryByText("(visitor)")).toBeNull();
   });
 
   it("carries the hover + keyboard reveal contract on the control overlay", () => {
@@ -278,7 +301,12 @@ describe("ShareTile", () => {
     const onTogglePin = vi.fn();
 
     render(
-      <ShareTile share={share} name="bold-lynx" onTogglePin={onTogglePin} />,
+      <ShareTile
+          share={share}
+          name="bold-lynx"
+          isVisitor
+          onTogglePin={onTogglePin}
+        />,
     );
 
     // jsdom cannot apply CSS pseudo-classes (group-hover,
@@ -300,7 +328,7 @@ describe("ShareTile", () => {
   it("keeps the volume slider always visible at a fixed width", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    render(<ShareTile share={share} name="bold-lynx" />);
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
     // Always-on at a fixed width: the control row never reflows, so
     // nothing shifts when the overlay reveals on hover.
@@ -314,7 +342,12 @@ describe("ShareTile", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
     render(
-      <ShareTile share={share} name="bold-lynx" onTogglePin={() => {}} />,
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        onTogglePin={() => {}}
+      />,
     );
 
     // Pin sits between the volume slider and fullscreen (maintainer
@@ -332,7 +365,7 @@ describe("ShareTile", () => {
   it("fullscreens the tile container", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
-    const { container } = render(<ShareTile share={share} name="bold-lynx" />);
+    const { container } = render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
     const box = container.firstElementChild as HTMLElement;
 
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));

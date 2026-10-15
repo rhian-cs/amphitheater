@@ -26,8 +26,8 @@ const NAMES: Record<string, string> = {
   cccc: "swift-heron",
 };
 
-function nameOf(peerId: string): string {
-  return NAMES[peerId] ?? "unknown";
+function nameOf(peerId: string): { name: string; isVisitor: boolean } {
+  return { name: NAMES[peerId] ?? "unknown", isVisitor: peerId !== "cccc" };
 }
 
 describe("ShareTiles", () => {
@@ -72,7 +72,8 @@ describe("ShareTiles", () => {
     // (the pin is the only aria-pressed button in a caption bar).
     const lynxPin = screen
       .getByText("bold-lynx")
-      .parentElement?.querySelector("button[aria-pressed]") as HTMLElement;
+      .closest("div")!
+      .querySelector("button[aria-pressed]") as HTMLElement;
 
     fireEvent.click(lynxPin);
 
@@ -106,7 +107,8 @@ describe("ShareTiles", () => {
 
     const lynxPin = screen
       .getByText("bold-lynx")
-      .parentElement?.querySelector("button[aria-pressed]") as HTMLElement;
+      .closest("div")!
+      .querySelector("button[aria-pressed]") as HTMLElement;
 
     fireEvent.click(lynxPin);
 

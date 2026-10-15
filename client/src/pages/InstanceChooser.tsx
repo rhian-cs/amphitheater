@@ -6,6 +6,7 @@ import {
   connectInstance,
   currentInstanceOrigin,
   forgetInstance,
+  isInsecureInstanceOrigin,
   listInstances,
   normalizeInstanceUrl,
   type HealthVerdict,
@@ -210,6 +211,7 @@ export function InstanceChooser() {
   const [busy, setBusy] = useState(false);
   const [addError, setAddError] = useState<AddError | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [insecure, setInsecure] = useState<string | null>(null);
 
   async function connectSaved(origin: string): Promise<void> {
     setBadRow(null);
@@ -224,7 +226,19 @@ export function InstanceChooser() {
     if (verdict !== "ok") setBadRow(origin);
   }
 
-  async function onAdd(event: FormEvent) {
+  /** The probe → commit half of "add", shared by both gates. */
+  async function commitAdd(origin: string): Promise<void> {
+    setBusy(true);
+    setAddError(null);
+
+    const verdict = await connectInstance(origin);
+
+    setBusy(false);
+
+    if (verdict !== "ok") setAddError(VERDICT_TO_ADD_ERROR[verdict]);
+  }
+
+  function onAdd(event: FormEvent) {
     event.preventDefault();
 
     const origin = normalizeInstanceUrl(value.trim());
@@ -234,14 +248,15 @@ export function InstanceChooser() {
       return;
     }
 
-    setBusy(true);
-    setAddError(null);
+    // Audit L2: off-loopback http carries the token in cleartext —
+    // ask once, here, where the choice is made. Saved rows never
+    // nag: this dialog IS the knowing choice the model asks for.
+    if (isInsecureInstanceOrigin(origin)) {
+      setInsecure(origin);
+      return;
+    }
 
-    const verdict = await connectInstance(origin);
-
-    setBusy(false);
-
-    if (verdict !== "ok") setAddError(VERDICT_TO_ADD_ERROR[verdict]);
+    void commitAdd(origin);
   }
 
   function confirmRemove(): void {
@@ -291,6 +306,22 @@ export function InstanceChooser() {
           isDanger
           onConfirm={confirmRemove}
           onCancel={() => setRemoving(null)}
+        />
+      )}
+
+      {insecure !== null && (
+        <ConfirmDialog
+          title={t("picker.insecureTitle")}
+          body={t("picker.insecureBody", { origin: insecure })}
+          confirmLabel={t("picker.insecureConfirm")}
+          cancelLabel={t("picker.insecureCancel")}
+          onConfirm={() => {
+            const origin = insecure;
+
+            setInsecure(null);
+            void commitAdd(origin);
+          }}
+          onCancel={() => setInsecure(null)}
         />
       )}
     </div>

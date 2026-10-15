@@ -3326,3 +3326,287 @@ deep-link fallback to "/"). Gates: client 259 → 261, typecheck +
 lint PASS (warnings pre-existing). AboutPage's back link is
 unchanged — it goes to a fixed parent (Settings), which stays
 correct.
+
+## 2026-10-13 · SEC4: desktop bearer tokens in the safeStorage vault (audit L1)
+
+Fourth slice from the security audit (.scratch, local) — first one
+on the security-fixes worktree/branch. L1: the desktop client kept
+instance bearer tokens in the app://shell localStorage
+(amphi.authToken.<origin> envelopes) — the one plaintext copy of a
+7-day session credential, sitting in the profile directory readable
+by anything with the user's file access (and in backups). The
+browser never stored tokens at all (capture only runs with an
+instance chosen, i.e. desktop-only), so this was purely the shell's
+problem.
+
+Fix — the token moves behind the bridge into a main-process vault:
+- shared/src/desktop.ts: DesktopBridge grows getAuthToken /
+  storeAuthToken / clearAuthToken (the narrow documented interface
+  stays narrow — the client still never learns Electron exists).
+- desktop/src/tokenStore.ts (installTokenStore, the install*
+  pattern with structural ipcMain/safeStorage shapes): tokens are
+  sealed with Electron safeStorage (the OS keyring secret,
+  libsecret on Linux) before touching disk — one JSON envelope
+  under userData/auth-tokens.json, base64 safeStorage blobs.
+  Degrades deliberately: keyring unavailable (headless, odd setups)
+  → tokens live in memory for the session, NOTHING written to disk,
+  one log line, re-sign-in on restart instead of plaintext at rest.
+  Decrypt failure on load (keyring rotated, file copied between
+  machines) drops that entry — a dead token reads as absent, never
+  crashes boot. Storing "" clears; malformed channel input is
+  ignored; every mutation logs.
+- preload.cts: three invoke pass-throughs (amphi:get/store/clear-
+  auth-token). main.ts wires the vault in app.whenReady before any
+  window exists.
+- client/src/instance.ts: readAuthToken/storeAuthToken/clearAuthToken
+  become async and route through the bridge when present; browsers
+  read "" and never store (unchanged behavior). apiFetch awaits the
+  read before building headers and awaits the set-auth-token capture
+  before returning; signOut awaits the clear. Legacy migration: one
+  per session, triggered by first token access, hands pre-vault
+  localStorage envelopes to the bridge and removes the plaintext —
+  memoized per-bridge (a WeakMap; one real shell has exactly one
+  bridge, so once per session in production, once per fresh fake in
+  tests), best-effort (a bridge failure leaves the plaintext for the
+  next launch instead of failing every fetch), and the raw
+  localStorage scan is key-discovery only — the envelope itself
+  goes through the storage layer both directions.
+- fakeDesktopBridge: the token half is a real in-memory map (store
+  then read behaves like the vault); instance.test.ts fakes go
+  per-test (beforeEach) so token state can't leak between tests.
+
+Tests: desktop/test/tokenStore.test.ts (6 — IPC round-trip with a
+channel-capturing ipcMain fake + a deterministic cipher fake; sealed-
+never-plaintext on disk (base64 blob, no raw token) AND restart
+round-trip via a second install on the same tmpdir file; store-""
+clears; tampered blob drops with the would-not-decrypt log; keyring
+absent → session works, no file, memory-only logged; malformed
+channel input ignored) and instance.test.ts (+3 net: round-trip per
+instance, browser reads-empty-never-stores, legacy migration
+[plaintext dies the moment the vault has it; later reads vault-only],
+browser leaves legacy envelopes untouched). desktopAudio.test.ts's
+inline bridge gained the three no-op methods (DesktopBridge grew).
+Gates: client 256 → 259, desktop 64 → 70, server 130/130 untouched,
+typecheck PASS, lint PASS (9 pre-existing warnings), browser e2e
+8/8, desktop e2e 3/3 (the first-run test boots the real shell with
+the new preload + vault wiring). CONTEXT client/desktop rows + gate
+counts updated. Audit follow-ups remaining: L2-L5.
+
+## 2026-10-13 · SEC5: picker confirms non-loopback http instances (audit L2)
+
+Fifth slice from the security audit (.scratch, local), on the
+security-fixes branch. L2: normalizeInstanceUrl happily accepts
+http:// origins and the desktop CSP allows plain-http instances by
+design (Jellyfin model — LAN plaintext is a feature). The problem
+was never the capability; it was that nothing told the user what
+that choice means: off-loopback http puts the 7-day bearer token on
+the wire in cleartext, readable by anything between the shell and
+the server. Acceptable when chosen knowingly on a trusted LAN;
+dangerous when pointed at a public http domain.
+
+Fix — make the choice knowing, once, where it's made:
+- client/src/instance.ts: isInsecureInstanceOrigin(origin) — true
+  iff http: AND hostname not loopback (localhost / 127.0.0.1 /
+  [::1]; URL.hostname keeps the brackets, so the exemption matches
+  exactly that spelling). Loopback never leaves the machine; junk
+  input reads false (not ours to judge).
+- client/src/pages/InstanceChooser.tsx: the add path gates on it —
+  ConfirmDialog (the same native-dialog component as remove, but
+  NOT danger-styled: this is a caution, not a destructive action)
+  naming the origin and what travels cleartext; "Connect anyway"
+  proceeds through the same probe → commit path ("commitAdd",
+  extracted from onAdd so both gates share it), Cancel returns to
+  the form with the value intact. i18n keys picker.insecure*.
+- Scope decisions, deliberate: the gate fires at ADD time only.
+  Saved rows never nag — that dialog IS the "chosen knowingly" the
+  tradeoff requires, and per-connect nagging would punish the
+  legit LAN setup the model exists for (pinned by a test). The
+  http capability itself is untouched (pinned by the desktop e2e,
+  which adds a plain-http instance end-to-end). Loopback http
+  skips the dialog entirely (pinned).
+
+Tests: instance.test.ts +2 (predicate: flags http off loopback incl
+private LAN IPs; passes https / all three loopback spellings /
+non-URLs) and InstancePicker.test.tsx +4 (confirm appears with NO
+probe sent, cancel aborts clean; "Connect anyway" probes + commits
+the http origin; loopback http connects with no dialog; saved http
+row connects without nagging). Gates: client 259 → 265, typecheck
+PASS, lint PASS (9 pre-existing), browser e2e 8/8, desktop e2e 3/3
+(first-run test adds http://127.0.0.1 — loopback exempt, so it also
+regression-proves the exemption in the real shell). Server and
+desktop unit suites untouched (no server/desktop code changed).
+CONTEXT picker row + gate counts updated. Audit follow-ups
+remaining: L3 (needs maintainer decision), L4, L5.
+
+## 2026-10-13 · SEC6: server-stamped identity — the visitor badge (audit L3)
+
+Sixth slice from the security audit (.scratch, local), on the
+security-fixes branch. L3: ws join was unauthenticated by design
+(room id = capability), and PeerView was id + displayName only —
+so any guest could join wearing the admin's exact name with equal
+roster standing. A trust bug in a tool whose threat model is
+"small trusted groups". Maintainer call (this slice's shape):
+mark ANONYMOUS joins with a [visitor] tag instead of badging
+accounts, and logged-in users cannot change their display name.
+Net rule: a name is either server-guaranteed (no badge) or
+honestly anonymous ([visitor]) — nothing in between. The visitor
+pencil is unchanged; the 32-char wire limit (shared/names.ts,
+both borders) already satisfies the "character limit" ask.
+
+Wire (protocol v4, breaking — welcome.you became a full PeerView
+so the client learns its server-STAMPED name):
+- shared/protocol.ts: PeerView grows isVisitor (STAMPED BY THE
+  SERVER — a client asserting it means nothing); JoinMessage grows
+  optional token; welcome.you: PeerView (was bare PeerId); new
+  ROOM_ERROR_CODE invalid-state ("well-formed message this peer's
+  state forbids").
+- shared/names.ts: accountWireName(name, username) — display name
+  if wire-valid, else username, else null; the rule both ends share
+  (client accountDisplayName now delegates).
+- server rooms.ts: RoomPeer.isVisitor stamped at addPeer.
+- server roomWs.ts: TWO roads to an account join — the desktop's
+  bearer token in the join frame, OR the browser's session cookie
+  on the ws upgrade itself (browsers ride cookies up the
+  handshake; the desktop has no cookies and carries the token).
+  Whichever resolves through auth.api.getSession (the resolver is
+  a structural dep — roomWs never imports better-auth) wins the
+  STAMP: displayName = accountWireName(user), isVisitor = false,
+  whatever the client asked to be called. Unresolvable token (or
+  cookie) degrades to a visitor join + log — a stale sign-in must
+  not lock you out of a room you hold the id for. The handshake is
+  now async (session resolution hits the DB): a joinInFlight guard
+  rejects early frames (a client always waits for welcome), and a
+  socket that died during resolution is not registered (no silent
+  leaked peer). rename from an account join → error invalid-state
+  + close, logged loudly (the UI never offers it; a spoofing
+  client must not get a silent no-op).
+- client: useRoomSocket awaits the vault token (browsers read ""
+  → no token field on the join) and takes identity from
+  welcome.you (yourName + isSelfVisitor — never its own idea);
+  roster self row + peer rows and every tile chip render the
+  (visitor) tag (VisitorTag component, room.live.visitorTag);
+  ENDED/ERROR copy maps gain invalidState.
+
+THE BUG THE E2E CAUGHT (worth keeping): useSessionUser returned a
+fresh {username, name, role} object every render; the socket
+effect's new `user` dep + setConnection in the effect body made a
+render loop that closed each socket before it opened — only on
+SIGNED-IN pages (null is a stable identity), so every unit test
+with a mocked session and the raw-ws repro passed while the
+browser e2e flapped. Fix at the source: the user projection is
+now useMemo'd in useSessionUser. Effect deps that consume identity
+must not be fed per-render objects.
+
+Tests: server +6 wire tests (token join stamps the account name —
+client-sent name ignored; account join announced unbadged while
+the visitor sees it badged; upgrade-cookie join resolves (browser
+road); stale token → visitor; account rename refused invalid-state
++ close 1008; second frame during join resolution rejected) +
+existing fixtures updated for v4 shapes. Client: roomSocket token
+frame + welcome.you plumbing, roster/tile badge rendering (self +
+peers; exactly-two-tags assertion pins the badge-less account),
+unit/fixtures across useRoomSocket/RoomStatus/ShareTiles/ShareTile.
+Gates: server 130 → 136, client 265 → 267, desktop 70/70
+untouched, typecheck PASS, lint PASS (9 pre-existing), browser e2e
+8/8 (roster assertion strengthened: guest self row
+"e2e-renamed (visitor) (you)", account "E2E Admin" badge-less in
+the same panel), desktop e2e 3/3. CONTEXT server/client rows +
+gate counts updated. Audit follow-ups remaining: L4, L5.
+
+Review refactors folded into this slice (same commit):
+- Server file split (462-line roomWs.ts → three): routes/wsJoin.ts
+  (the handshake — Session/JoinIdentity types, identityHeadersFor,
+  resolveJoinName, announceJoin; the flow reads top to bottom),
+  routes/wsFrames.ts (post-join frames: createSlidingWindowLimiter,
+  handleFrame, applyRename with the account-rename refusal), and
+  roomWs.ts as the endpoint + connection state machine only.
+  wire.ts gained POLICY_CLOSE_CODE + rejectConnection (one rejection
+  shape, three callers).
+- Session-resolution seam consolidated in server/src/session.ts
+  (review): readSession (HTTP) AND createJoinIdentityResolver (ws
+  join) — "session → user shape, or null" written exactly once;
+  auth.ts is instance-construction only again.
+- Client split: roomState.ts holds the pure frame→state transitions
+  (connectionFromWelcome, applyPeerJoined/Left/Renamed, applyClosed,
+  applyProducerEvent) with direct unit tests for edges the socket
+  tests can't reach cleanly; useRoomSocket.ts keeps identity, socket
+  lifecycle, and the stable surface (its handlers one-line into the
+  transitions; a variadic isLive wrapper — the single-arg version
+  silently dropped rename's second argument, caught by the suite).
+- New unit tests: server/test/wsJoin.test.ts (the credential decision
+  table incl. the no-wire-name branch: resolved identity, both names
+  unfit, client-sent name stands but the join stays unbadged) and
+  client/src/roomState.test.ts. Gates after refactors: server 143
+  (+7), client 279 (+12), desktop 70, typecheck, lint, browser e2e
+  8/8, desktop e2e 3/3.
+
+### 2026-10-14 — SEC7: first-admin bootstrap race (audit L4)
+
+Seventh slice from the security audit, `security-fixes` branch.
+
+**Finding, corrected by investigation**: L4 claimed two concurrent
+sign-ups on a fresh install could both pass `countUsers() > 0` and
+both mint admins. Half true. The registration-gate race IS reachable
+(both in-flight sign-ups count 0 before either insert — a racer can
+mint one stray plain account during setup minutes). The double-admin
+half is NOT reachable on this stack, and provably so: the
+count→stamp→insert chain runs on one synchronous `node:sqlite`
+connection and only interleaves at macrotask boundaries (hash
+completions), where the count is already current. A regression test
+fired two concurrent bootstraps at the OLD count-then-stamp — one
+admin, three runs running.
+
+**Fix anyway — structural over incidental**: the stamp became an
+atomic claim (`user.create.after`): one statement —
+`UPDATE user SET role='admin' WHERE id = me AND NOT EXISTS (SELECT 1
+FROM user WHERE role='admin')`. The invariant stops depending on
+event-loop scheduling and better-auth's internal await chain; it holds
+under any driver, any refactor. Admin-created users can never claim
+(an admin exists — that's who's creating them); sessions read role
+fresh from the table, so nothing downstream sees a stale value.
+
+**Residual, accepted + documented**: the stray plain account from the
+gate race. Low privilege (rooms only), cleanup-able by the operator
+via the admin API, and only mintable in the setup-minutes window by
+someone who already knows the fresh instance's URL. Closing it fully
+would mean owning better-auth's insert (a transaction around a
+library we don't control) — not worth the coupling for this harm.
+
+**Tests**: auth.test.ts +1 — fresh app, two concurrent first
+sign-ups, exactly one admin (assertions deliberately loose on WHICH
+signup wins: 200/403 split is scheduling noise; one-admin is the
+invariant). Gates: server 143 → 144, typecheck, lint (9
+pre-existing). No client/desktop/protocol change. CONTEXT server row
++ gate counts updated. Audit follow-ups remaining: L5.
+
+### 2026-10-14 — SEC8: CI actions pinned to commit SHAs (audit L5)
+
+Eighth and final actioned slice from the security audit,
+`security-fixes` branch.
+
+**Finding**: every `uses:` in both workflows (release.yml, docs.yml)
+rode mutable major tags — checkout@v4, setup-node@v4,
+pnpm/action-setup@v4, docker/login-action@v3, docker/build-push-action@v6,
+upload-pages-artifact@v3, deploy-pages@v4. A tag is a pointer anyone
+with write access to the upstream repo can repoint; CI runs with the
+repo's secrets (Docker Hub token, release write), so a repointed tag
+is a supply-chain takeover that shows up as no diff at all.
+
+**Fix**: all 14 uses pinned to full commit SHAs, each with the
+readable version in a trailing comment. SHAs resolved authoritatively
+via `git ls-remote` against each upstream (not from memory or a
+blog post): checkout v4.4.0, pnpm/action-setup v4.3.0 (annotated tag —
+pinned to the dereferenced commit b906affc, not the tag object),
+setup-node v4.4.0, upload-pages-artifact v3.0.1, deploy-pages v4.0.5,
+login-action v3.7.0, build-push-action v6.19.2. Both files gained a
+short header comment stating the policy: bump SHA and version comment
+together. Both YAMLs parse (3 + 2 jobs); zero `@vN` uses remain.
+
+**Deliberate non-addition**: no Dependabot config for the
+github-actions ecosystem — it targets main and opens update PRs on a
+private repo where the maintainer may not want the noise. Cheap to
+add later (`.github/dependabot.yml`, ecosystem: github-actions);
+noted in the audit tracker as the optional follow-up.
+
+No code paths touched; suites unaffected (server 144, client 279,
+desktop 70 from the last full run stand).

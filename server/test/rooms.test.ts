@@ -211,7 +211,7 @@ describe("room TTL reaping (2c-3)", () => {
     const created = reg.create();
     if (!created.ok) throw new Error("create failed");
 
-    reg.addPeer(created.room.id, stubSocket(), "quiet-falcon");
+    reg.addPeer(created.room.id, stubSocket(), "quiet-falcon", true);
 
     fakeNow = 1_000_000;
     expect(reg.reap()).toEqual([]);
@@ -224,7 +224,7 @@ describe("room TTL reaping (2c-3)", () => {
     const created = reg.create();
     if (!created.ok) throw new Error("create failed");
 
-    const added = reg.addPeer(created.room.id, stubSocket(), "quiet-falcon");
+    const added = reg.addPeer(created.room.id, stubSocket(), "quiet-falcon", true);
     if (!added.ok) throw new Error("addPeer failed");
 
     fakeNow = 50;
@@ -302,7 +302,7 @@ describe("registry renamePeer (unit, 2d)", () => {
     const created = reg.create();
     if (!created.ok) throw new Error("create failed");
 
-    const added = reg.addPeer(created.room.id, stubSocket(), "amber-otter");
+    const added = reg.addPeer(created.room.id, stubSocket(), "amber-otter", true);
     if (!added.ok) throw new Error("addPeer failed");
 
     const renamed = reg.renamePeer(
@@ -313,7 +313,12 @@ describe("registry renamePeer (unit, 2d)", () => {
 
     expect(renamed).toBe(true);
     expect(reg.listPeers(created.room.id)).toEqual([
-      { id: added.peer.id, displayName: "swift-heron", socket: stubSocket() },
+      {
+        id: added.peer.id,
+        displayName: "swift-heron",
+        isVisitor: true,
+        socket: stubSocket(),
+      },
     ]);
   });
 

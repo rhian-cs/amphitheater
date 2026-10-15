@@ -7,6 +7,7 @@ import {
   Menu,
   net,
   protocol,
+  safeStorage,
   session,
 } from "electron";
 import { existsSync } from "node:fs";
@@ -18,6 +19,7 @@ import { resolveClientRoot } from "./clientRoot.js";
 import { resolveIconPath } from "./iconPath.js";
 import { installNavigationGuard } from "./navigationGuard.js";
 import { installAudioBridge } from "./audioBridge.js";
+import { installTokenStore } from "./tokenStore.js";
 import { createNodeBinaryLookup } from "./pwNodeProps.js";
 import {
   createAppAudio,
@@ -275,6 +277,15 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
+
+    // Instance bearer tokens (audit L1): safeStorage-sealed under
+    // userData before the client can ask for one. Needs no window.
+    installTokenStore({
+      ipcMain,
+      safeStorage,
+      filePath: join(app.getPath("userData"), "auth-tokens.json"),
+      log,
+    });
 
     serveClient();
     // Portal capture: without a main-process handler, getDisplayMedia

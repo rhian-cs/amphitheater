@@ -53,6 +53,10 @@
     "errorInvalid": "That doesn't look like a server address — it should start with http:// or https://.",
     "errorUnreachable": "Couldn't reach that address. Check that the server is running and reachable from this machine.",
     "errorNotAmphi": "That's a server, but it isn't an Amphitheater instance.",
+    "insecureTitle": "This instance uses plain http://",
+    "insecureBody": "Your sign-in token and everything this app exchanges with {{origin}} will travel across the network unencrypted — anyone in between can read them. On a trusted home LAN that's a normal setup; on any other network, it isn't.",
+    "insecureConfirm": "Connect anyway",
+    "insecureCancel": "Cancel",
     "versionNote": "Desktop client v{{version}}"
   },
   "settings": {
@@ -215,12 +219,14 @@
       "connecting": "Connecting to the room…",
       "roster": "In the room",
       "you": "(you)",
+      "visitorTag": "(visitor)",
       "ended": {
         "connectionLost": "Connection lost — reload the page to rejoin.",
         "protocolMismatch": "This page and the server are out of sync — reload to pick up the new version.",
         "roomFull": "This room is full.",
         "roomNotFound": "This room is gone.",
         "invalidMessage": "The room dropped this connection.",
+        "invalidState": "The server closed this connection: signed-in members join under their account name and can't rename. Reload to rejoin.",
         "rateLimited": "Too many messages — the room dropped this connection."
       },
       "share": {

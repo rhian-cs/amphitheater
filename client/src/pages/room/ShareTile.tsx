@@ -15,6 +15,7 @@ import { useShareVideo } from "./useShareVideo";
 import { useTileAudio } from "./useTileAudio";
 import { useTileFullscreen } from "./useTileFullscreen";
 import { useTilePip } from "./useTilePip";
+import { VisitorTag } from "./VisitorTag";
 
 /** Icon-only control riding the video scrim: quiet until hovered. */
 function tileButtonClassName(): string {
@@ -32,11 +33,15 @@ function tileButtonClassName(): string {
 export function ShareTile({
   share,
   name,
+  isVisitor,
   pinned = false,
   onTogglePin,
 }: {
   share: WatchedShare;
   name: string;
+  /** The sharer's standing (audit L3): tagged when anonymous — a
+   * badge-less chip is a server-guaranteed account name. */
+  isVisitor: boolean;
   /** True while this tile holds the stage (pinned/spotlight). */
   pinned?: boolean;
   /** Provide to show the pin control; the parent owns pin state. */
@@ -72,9 +77,11 @@ export function ShareTile({
       {/* Name chip, bottom-left: full opacity at rest so the sharer
           is always identifiable; on tile-hover it drops hard so it
           never sits over what you're reading. Hovering the chip
-          itself keeps it readable (the ! beats group-hover). */}
-      <span className="absolute bottom-2 left-2 max-w-[60%] truncate rounded-md bg-black/60 px-2.5 py-1 text-sm font-medium text-white transition-opacity group-hover:opacity-15 hover:opacity-100!">
-        {name}
+          itself keeps it readable (the ! beats group-hover). The
+          visitor tag rides the chip when the sharer is anonymous. */}
+      <span className="absolute bottom-2 left-2 flex max-w-[60%] items-baseline gap-1 truncate rounded-md bg-black/60 px-2.5 py-1 text-sm font-medium text-white transition-opacity group-hover:opacity-15 hover:opacity-100!">
+        <span className="truncate">{name}</span>
+        {isVisitor && <VisitorTag className="text-white/70" />}
       </span>
 
       {/* Controls, bottom-right: invisible (and click-through) until

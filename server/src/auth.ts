@@ -1,7 +1,7 @@
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { admin, bearer, username } from "better-auth/plugins";
-import { count } from "drizzle-orm";
+import { and, count, eq, notExists, sql } from "drizzle-orm";
 import { syntheticEmail } from "@amphi/shared/names";
 import type { Db } from "./db/connection.js";
 import {
@@ -101,6 +101,11 @@ export function createAuth(
 
         // Closed registration (3b/3c): the only self-serve account
         // is the very first one, which bootstraps the administrator.
+        // Best-effort gate: two sign-ups in flight together can both
+        // pass it (audit L4 — the count happens before either insert),
+        // so a racer can mint ONE stray plain account, never an admin
+        // (the atomic claim in the create hook). The operator removes
+        // strays; that residual is accepted and documented.
         if ((await countUsers(db)) > 0) {
           throw new APIError("FORBIDDEN", {
             message: "registration is closed",
@@ -115,14 +120,35 @@ export function createAuth(
     databaseHooks: {
       user: {
         create: {
-          before: async (newUser) => {
-            // First-user-is-admin (3c). Server-side only: the role can
-            // never arrive from a request body.
-            if ((await countUsers(db)) === 0) {
-              return { data: { ...newUser, role: "admin" } };
-            }
-
-            return { data: newUser };
+          // First-user-is-admin (3c) — an atomic CLAIM, not the
+          // count-then-stamp this replaces (audit L4). Counting could
+          // in principle mint two admins; on this stack it never
+          // actually could (the stamp→insert chain runs on one
+          // synchronous connection and only interleaves at macrotask
+          // boundaries, where the count is already current) — but
+          // that safety was incidental, an accident of event-loop
+          // scheduling and the sync driver. The claim makes the
+          // invariant structural: one statement, "me, and only if no
+          // admin exists" — correct under any await chain, any
+          // driver. Runs after the row exists; admin-created users
+          // can never claim (an admin already exists — that's who's
+          // creating them); sessions read role fresh from this table,
+          // so nothing downstream observes a stale value.
+          after: async (created) => {
+            await db
+              .update(userTable)
+              .set({ role: "admin" })
+              .where(
+                and(
+                  eq(userTable.id, created.id),
+                  notExists(
+                    db
+                      .select({ one: sql`1` })
+                      .from(userTable)
+                      .where(eq(userTable.role, "admin")),
+                  ),
+                ),
+              );
           },
         },
       },

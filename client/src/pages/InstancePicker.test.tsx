@@ -238,6 +238,100 @@ describe("InstancePicker", () => {
     expect(listInstances()).toEqual([]);
   });
 
+  it("asks before committing a non-loopback http instance (L2)", async () => {
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    renderPicker();
+
+    fireEvent.change(screen.getByLabelText("Add an instance"), {
+      target: { value: "http://lan.example:8080" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    // The confirm arrives before any probe leaves the building,
+    // naming the exact origin it would talk to.
+    expect(
+      screen.getByText(/travel across the network unencrypted/),
+    ).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(currentInstanceOrigin()).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("commits the http instance after the confirm", async () => {
+    const restore = stubReload();
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    renderPicker();
+
+    fireEvent.change(screen.getByLabelText("Add an instance"), {
+      target: { value: "http://lan.example:8080" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect anyway" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        (window.location as unknown as { reload: ReturnType<typeof vi.fn> })
+          .reload,
+      ).toHaveBeenCalled(),
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://lan.example:8080/api/health",
+      expect.anything(),
+    );
+    expect(currentInstanceOrigin()).toBe("http://lan.example:8080");
+    restore();
+  });
+
+  it("loopback http needs no confirm — nothing leaves the machine", async () => {
+    const restore = stubReload();
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    renderPicker();
+
+    fireEvent.change(screen.getByLabelText("Add an instance"), {
+      target: { value: "http://localhost:4318" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() =>
+      expect(
+        (window.location as unknown as { reload: ReturnType<typeof vi.fn> })
+          .reload,
+      ).toHaveBeenCalled(),
+    );
+
+    expect(screen.queryByRole("button", { name: "Connect anyway" })).toBeNull();
+    restore();
+  });
+
+  it("saved http rows connect without nagging — the add gate was the choice", async () => {
+    const restore = stubReload();
+    rememberInstance("http://lan.example:8080");
+    const fetchMock = healthy();
+    vi.stubGlobal("fetch", fetchMock);
+    renderPicker();
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() =>
+      expect(
+        (window.location as unknown as { reload: ReturnType<typeof vi.fn> })
+          .reload,
+      ).toHaveBeenCalled(),
+    );
+
+    expect(screen.queryByRole("button", { name: "Connect anyway" })).toBeNull();
+    restore();
+  });
+
   it("banner + continue-anyway appear only in the offline variant", () => {
     renderPicker();
 

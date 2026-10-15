@@ -277,7 +277,9 @@ describe("media signaling (4a)", () => {
 
     expect(kinds).toEqual(["audio", "video"]);
     expect(
-      viewer.welcome.producers.every((p) => p.peerId === sharer.welcome.you),
+      viewer.welcome.producers.every(
+        (p) => p.peerId === sharer.welcome.you.id,
+      ),
     ).toBe(true);
 
     const recv = await prepareViewer(viewer.socket, viewer.next);
@@ -310,7 +312,7 @@ describe("media signaling (4a)", () => {
 
     const announced = await viewer.next("new-producer");
 
-    expect(announced.peerId).toBe(sharer.welcome.you);
+    expect(announced.peerId).toBe(sharer.welcome.you.id);
     expect(["audio", "video"]).toContain(announced.kind);
   });
 
@@ -367,7 +369,7 @@ describe("media signaling (4a)", () => {
 
     await viewer.next("producer-closed");
     await viewer.next("consumer-closed");
-    expect((await viewer.next("peer-left")).peerId).toBe(sharer.welcome.you);
+    expect((await viewer.next("peer-left")).peerId).toBe(sharer.welcome.you.id);
   });
 
   it("rejects a second send transport with already-shared", async () => {

@@ -41,6 +41,15 @@ export interface DesktopBridge {
   readonly platform: string;
   /** The shell package version. */
   readonly appVersion: string;
+  /** Instance bearer tokens (audit L1): kept in the shell's
+   *  safeStorage vault — encrypted at rest under userData, never
+   *  localStorage (plaintext in the profile dir). Empty = none
+   *  stored for that origin. */
+  getAuthToken(origin: string): Promise<string>;
+  /** Store ("" clears). Resolves once the vault is updated. */
+  storeAuthToken(origin: string, token: string): Promise<void>;
+  /** Forget the origin's token. */
+  clearAuthToken(origin: string): Promise<void>;
   /** The shell's THIRD_PARTY_NOTICES.txt (generated at build; empty
    *  string when absent — the About card explains). */
   getDesktopNotices(): Promise<string>;

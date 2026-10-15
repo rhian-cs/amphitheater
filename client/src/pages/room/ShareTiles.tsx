@@ -27,7 +27,7 @@ export function ShareTiles({
   selfStream = null,
 }: {
   shares: readonly WatchedShare[];
-  nameOf: (peerId: PeerId) => string;
+  nameOf: (peerId: PeerId) => { name: string; isVisitor: boolean };
   /** This peer's own live share, if sharing — rendered as a SelfTile. */
   selfStream?: MediaStream | null;
 }) {
@@ -58,7 +58,7 @@ export function ShareTiles({
           <div className="min-h-0 min-w-0 flex-1">
             <ShareTile
               share={pinned}
-              name={nameOf(pinned.peerId)}
+              {...nameOf(pinned.peerId)}
               pinned
               onTogglePin={() => togglePin(pinned.peerId)}
             />
@@ -72,7 +72,7 @@ export function ShareTiles({
                 >
                   <ShareTile
                     share={share}
-                    name={nameOf(share.peerId)}
+                    {...nameOf(share.peerId)}
                     onTogglePin={() => togglePin(share.peerId)}
                   />
                 </div>
@@ -102,7 +102,7 @@ export function ShareTiles({
         <ShareTile
           key={share.peerId}
           share={share}
-          name={nameOf(share.peerId)}
+          {...nameOf(share.peerId)}
           onTogglePin={() => togglePin(share.peerId)}
         />
       ))}

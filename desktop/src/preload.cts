@@ -34,6 +34,16 @@ contextBridge.exposeInMainWorld("amphiDesktop", {
 
   getDesktopNotices: () => ipcRenderer.invoke("amphi:get-notices"),
 
+  // Instance bearer tokens (L1): the vault lives in the main
+  // process (safeStorage-sealed at rest) — the renderer only ever
+  // sees plaintext in memory, never on disk.
+  getAuthToken: (origin: string) =>
+    ipcRenderer.invoke("amphi:get-auth-token", origin),
+  storeAuthToken: (origin: string, token: string) =>
+    ipcRenderer.invoke("amphi:store-auth-token", origin, token),
+  clearAuthToken: (origin: string) =>
+    ipcRenderer.invoke("amphi:clear-auth-token", origin),
+
   getAudioApps: () => ipcRenderer.invoke("amphi:get-audio-apps"),
   refreshAudioApps: () => ipcRenderer.invoke("amphi:refresh-audio-apps"),
   onAudioApps: (cb: (apps: DesktopAudioApp[]) => void) => {
