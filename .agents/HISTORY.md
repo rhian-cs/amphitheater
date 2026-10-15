@@ -3610,3 +3610,21 @@ noted in the audit tracker as the optional follow-up.
 
 No code paths touched; suites unaffected (server 144, client 279,
 desktop 70 from the last full run stand).
+
+### 2026-10-15 · 0.1.3: security release (audit M1–M3, L1–L5)
+
+security-fixes merged to main (f7fbac0, --no-ff; only HISTORY.md
+and CONTEXT.md conflicted — both append/claim lines, resolved by
+union + measured numbers; all code auto-merged). Gates on the
+merged tree: server 144/144, client 284/284, desktop 70/70,
+typecheck PASS, lint PASS, browser e2e 8/8, desktop e2e 3/3 —
+browser e2e initially failed 5/8 because invoking playwright
+directly skips the root test:e2e build step (client/dist was the
+pre-merge build, protocol v3 vs v4 server); the proper
+`pnpm test:e2e` rebuild passes 8/8. All seven package.jsons bumped
+0.1.2 → 0.1.3; curated notes at .github/release-notes/v0.1.3.md
+lead with the security story (keyring vault, honest room names,
+http confirm, atomic admin claim, consumer dedupe, hand-off
+scoping, CI pinning) and fold in the maintainer UX commits.
+Annotated tag v0.1.3 pushed → release pipeline (checks → Docker
+Hub :0.1.3 + :latest → AppImage + sha256 on the GitHub release).
