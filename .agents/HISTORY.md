@@ -3516,3 +3516,35 @@ signup wins: 200/403 split is scheduling noise; one-admin is the
 invariant). Gates: server 143 → 144, typecheck, lint (9
 pre-existing). No client/desktop/protocol change. CONTEXT server row
 + gate counts updated. Audit follow-ups remaining: L5.
+
+### 2026-10-14 — SEC8: CI actions pinned to commit SHAs (audit L5)
+
+Eighth and final actioned slice from the security audit,
+`security-fixes` branch.
+
+**Finding**: every `uses:` in both workflows (release.yml, docs.yml)
+rode mutable major tags — checkout@v4, setup-node@v4,
+pnpm/action-setup@v4, docker/login-action@v3, docker/build-push-action@v6,
+upload-pages-artifact@v3, deploy-pages@v4. A tag is a pointer anyone
+with write access to the upstream repo can repoint; CI runs with the
+repo's secrets (Docker Hub token, release write), so a repointed tag
+is a supply-chain takeover that shows up as no diff at all.
+
+**Fix**: all 14 uses pinned to full commit SHAs, each with the
+readable version in a trailing comment. SHAs resolved authoritatively
+via `git ls-remote` against each upstream (not from memory or a
+blog post): checkout v4.4.0, pnpm/action-setup v4.3.0 (annotated tag —
+pinned to the dereferenced commit b906affc, not the tag object),
+setup-node v4.4.0, upload-pages-artifact v3.0.1, deploy-pages v4.0.5,
+login-action v3.7.0, build-push-action v6.19.2. Both files gained a
+short header comment stating the policy: bump SHA and version comment
+together. Both YAMLs parse (3 + 2 jobs); zero `@vN` uses remain.
+
+**Deliberate non-addition**: no Dependabot config for the
+github-actions ecosystem — it targets main and opens update PRs on a
+private repo where the maintainer may not want the noise. Cheap to
+add later (`.github/dependabot.yml`, ecosystem: github-actions);
+noted in the audit tracker as the optional follow-up.
+
+No code paths touched; suites unaffected (server 144, client 279,
+desktop 70 from the last full run stand).
