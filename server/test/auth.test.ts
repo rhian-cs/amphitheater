@@ -28,6 +28,62 @@ function cookieFrom(response: { headers: Record<string, unknown> }): string {
   return (first ?? "").split(";")[0] ?? "";
 }
 
+describe("auth: first-admin bootstrap race (audit L4)", () => {
+  // A fresh app per run: the race only exists on a virgin database.
+  // Both sign-ups are fired before either response settles, so both
+  // pass the closed-registration count — that stray-account race is
+  // the reachable half of L4. This test pins the crown-jewel half:
+  // whatever the interleaving, exactly one admin. (On this stack the
+  // old count-then-stamp survived this race too — microtask-atomic
+  // stamp→insert on the sync driver — but that safety was incidental;
+  // the atomic claim makes it structural, and this keeps it pinned.)
+  it("two concurrent first sign-ups yield exactly one admin", async () => {
+    const race = await buildTestApp();
+
+    try {
+      const [a, b] = await Promise.all([
+        race.app.inject({
+          method: "POST",
+          url: "/api/auth/sign-up/email",
+          payload: {
+            username: "racera",
+            password: PASSWORD,
+            name: "Racer A",
+          },
+        }),
+        race.app.inject({
+          method: "POST",
+          url: "/api/auth/sign-up/email",
+          payload: {
+            username: "racerb",
+            password: PASSWORD,
+            name: "Racer B",
+          },
+        }),
+      ]);
+
+      // Both sign-ups complete without a server error. Either may
+      // be the 403 — which one's gate ran before the other's insert
+      // is scheduling noise; sometimes BOTH succeed (the stray
+      // plain account, the accepted residual). The invariant that
+      // matters is below.
+      expect(a.statusCode).toBeLessThan(500);
+      expect(b.statusCode).toBeLessThan(500);
+
+      const admins = await race.db
+        .select()
+        .from(userTable)
+        .where(eq(userTable.role, "admin"));
+
+      expect(admins).toHaveLength(1);
+      expect(["racera", "racerb"]).toContain(admins[0]?.username);
+    } finally {
+      await race.app.close();
+      race.sqlite.close();
+    }
+  });
+});
+
 describe("auth: setup, closed registration, sessions (3b/3c)", () => {
   it("setup state flips once the first account exists", async () => {
     const before = await app.inject({ method: "GET", url: "/api/setup" });

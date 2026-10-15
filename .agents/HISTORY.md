@@ -3477,3 +3477,42 @@ Review refactors folded into this slice (same commit):
   client/src/roomState.test.ts. Gates after refactors: server 143
   (+7), client 279 (+12), desktop 70, typecheck, lint, browser e2e
   8/8, desktop e2e 3/3.
+
+### 2026-10-14 — SEC7: first-admin bootstrap race (audit L4)
+
+Seventh slice from the security audit, `security-fixes` branch.
+
+**Finding, corrected by investigation**: L4 claimed two concurrent
+sign-ups on a fresh install could both pass `countUsers() > 0` and
+both mint admins. Half true. The registration-gate race IS reachable
+(both in-flight sign-ups count 0 before either insert — a racer can
+mint one stray plain account during setup minutes). The double-admin
+half is NOT reachable on this stack, and provably so: the
+count→stamp→insert chain runs on one synchronous `node:sqlite`
+connection and only interleaves at macrotask boundaries (hash
+completions), where the count is already current. A regression test
+fired two concurrent bootstraps at the OLD count-then-stamp — one
+admin, three runs running.
+
+**Fix anyway — structural over incidental**: the stamp became an
+atomic claim (`user.create.after`): one statement —
+`UPDATE user SET role='admin' WHERE id = me AND NOT EXISTS (SELECT 1
+FROM user WHERE role='admin')`. The invariant stops depending on
+event-loop scheduling and better-auth's internal await chain; it holds
+under any driver, any refactor. Admin-created users can never claim
+(an admin exists — that's who's creating them); sessions read role
+fresh from the table, so nothing downstream sees a stale value.
+
+**Residual, accepted + documented**: the stray plain account from the
+gate race. Low privilege (rooms only), cleanup-able by the operator
+via the admin API, and only mintable in the setup-minutes window by
+someone who already knows the fresh instance's URL. Closing it fully
+would mean owning better-auth's insert (a transaction around a
+library we don't control) — not worth the coupling for this harm.
+
+**Tests**: auth.test.ts +1 — fresh app, two concurrent first
+sign-ups, exactly one admin (assertions deliberately loose on WHICH
+signup wins: 200/403 split is scheduling noise; one-admin is the
+invariant). Gates: server 143 → 144, typecheck, lint (9
+pre-existing). No client/desktop/protocol change. CONTEXT server row
++ gate counts updated. Audit follow-ups remaining: L5.
