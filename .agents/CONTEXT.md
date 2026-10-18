@@ -38,7 +38,7 @@ packages at 0.1.1. v0.1.2 released same day, maintainer-directed
 hotfix: the CI-built 0.1.0/0.1.1 AppImages shipped audio-dead
 (vendored runtime's `dist/` never in git — negation + guard test
 fix; server side untouched, the 0.1.2 image is version alignment
-only); v0.1.3 (2026-10-15) shipped the security audit — M1-M3 + L1-L5 merged from the security-fixes branch plus maintainer UX polish; all packages at 0.1.3.**
+only); v0.1.3 (2026-10-15) shipped the security audit — M1-M3 + L1-L5 merged from the security-fixes branch plus maintainer UX polish; v0.1.4 (2026-10-17) fixed the tab-refocus room reset — visitor connections key to identity, not session-fetch state, and the auth focus refetch is off; all packages at 0.1.4.**
 Gate counts at last full run: server 144, client 288, desktop 70,
 (post-merge of security-fixes: measured on the merged tree)
 browser e2e 8/8, desktop e2e 3/3, typecheck + lint green

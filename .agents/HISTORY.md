@@ -3705,3 +3705,20 @@ manager reading options.sessionOptions at construction. Gates:
 client 286 → 288, typecheck PASS, lint PASS (9 pre-existing),
 browser e2e 8/8 (admin pane signs in through a real browser — the
 cookie/mutation paths, unaffected); server/desktop untouched.
+
+### 2026-10-17 · 0.1.4: tab-refocus connection reset fixed
+
+Two-slice release on main (d6171ca SESSION1 + ddb43d0 SESSION2,
+reviewed and committed together): the visitor tab-refocus room
+reset (see the SESSION1/SESSION2 entries above for the full root
+cause). All seven package.jsons bumped 0.1.3 → 0.1.4 together
+(root, server, client, desktop, shared, docs, e2e — vendored
+relay-audio keeps its own); curated notes at
+.github/release-notes/v0.1.4.md lead with the fix, note the
+session-refetch tradeoff, and flag server as no-update (client-only
+release, protocol unchanged). Gates on the release tree: server
+144/144, client 288/288, desktop 70/70, typecheck PASS, lint PASS
+(9 pre-existing), browser e2e 8/8, desktop e2e 3/3. Annotated tag
+v0.1.4 pushed → release pipeline (checks → Docker Hub
+rhianmoraes/amphitheater:0.1.4 + :latest → AppImage + sha256 on
+the GitHub release).
