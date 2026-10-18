@@ -351,6 +351,46 @@ describe("media signaling (4a)", () => {
     );
   });
 
+  it("a fully stopped share frees the send transport for the next one", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const share = await startSharing(sharer.socket, sharer.next);
+
+    send(sharer.socket, {
+      type: "stop-produce",
+      producerId: share.audio.producerId,
+    });
+    send(sharer.socket, {
+      type: "stop-produce",
+      producerId: share.video.producerId,
+    });
+    await sharer.next("producer-closed");
+    await sharer.next("producer-closed");
+
+    // The repro: share → stop → share again used to die right here
+    // with already-shared.
+    const reshare = await startSharing(sharer.socket, sharer.next);
+
+    expect(reshare.transportId).not.toBe(share.transportId);
+  });
+
+  it("a partial stop keeps the transport while the share is live", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const share = await startSharing(sharer.socket, sharer.next);
+
+    send(sharer.socket, {
+      type: "stop-produce",
+      producerId: share.audio.producerId,
+    });
+    await sharer.next("producer-closed");
+
+    send(sharer.socket, { type: "create-transport", direction: "send" });
+    const error = await sharer.next("error");
+
+    expect(error.code).toBe("already-shared");
+  });
+
   it("a sharer leaving tears down producers and consumers", async () => {
     const roomId = await createRoom();
     const sharer = await joinRoom(roomId, "bold-otter");

@@ -4090,3 +4090,42 @@ never does, a stopped share forgets its seat). Browser e2e 8 → 10
 pre-existing), server 189, desktop 70, desktop e2e 3/3, docs build
 PASS. CONTEXT status + plan doc updated. Privacy scrub: 0. Target
 release: 0.2.0.
+
+## 2026-10-18 · BUGFIX: a stopped share frees the server's send transport
+
+User report: share → stop → share again answered "Already sharing —
+stop the current share first." forever; only a page reload cleared
+it (a reload is a new peer id, i.e. fresh media state — the tell
+that the stuck state was server-side).
+
+Root cause: `stopProduce` removed the peer's producers but left the
+send WebRtcTransport registered in `peer.transports` — and nothing
+else frees it while the peer stays connected (the protocol has no
+close-transport frame; only `removePeer`/`closeRoom` close
+transports). The next share's `create-transport {direction:"send"}`
+tripped the `duplicate-direction` guard → `error already-shared`,
+and "Try again" looped on the same stale bookkeeping. The client
+was innocent: its `stop()` sends `stop-produce` per producer and
+closes its local transport.
+
+Fix (`server/src/media/produce.ts`): when the last producer stops,
+close and drop the peer's send-direction transport. Only producers
+ride a send transport, so producers-empty means the share is over;
+recv transports never carry producers, so the viewer path is
+untouched. The `duplicate-direction` guard stays meaningful for
+genuine live double-shares and partial stops (one kind stopped, the
+other still live).
+
+Tests (+2 in `mediaSignaling.test.ts`, real worker): a fully
+stopped share can start again (fresh transport id — the exact
+repro; verified it times out on the pre-fix code), and a partial
+stop still answers `already-shared`. Resume/republish unaffected by
+construction: resume keeps producers (never producers-empty) and
+republish runs under a fresh peer id.
+
+Gates: server 189 → 191, typecheck PASS, lint PASS (pre-existing
+warnings only). Known follow-up (NOT fixed here, maintainer's
+call): a mid-pipeline produce failure (e.g. ortc rejects track two
+after track one produced) never sends stop-produce for the
+producers that did land — same stuck symptom via a rarer path; the
+client's failure teardown would need to retire them.
