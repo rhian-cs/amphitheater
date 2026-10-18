@@ -62,6 +62,9 @@ export type SendTransportLike = {
     track: MediaStreamTrack;
     /** Send-side cap (video only) — see ShareProfile.maxBitrate. */
     encodings?: { maxBitrate: number }[];
+    /** Always false from here: producer close must not end the
+     * capture (see publishTracks). */
+    stopTracks?: boolean;
   }): Promise<{ id: string; close(): void }>;
   close(): void;
 };
@@ -89,6 +92,14 @@ export type ScreenShare = {
   stop: () => void;
   /** Fires once when the share ends — stop() or the browser's stop bar. */
   onEnded: (listener: () => void) => void;
+  /** ROOM6: re-publish the SAME (still-live) capture under a fresh
+   * server identity. A restart is a fresh join — new peer id, new
+   * transports — and the streamer's capture track outlives the
+   * process that died. The old producers tear down best-effort
+   * (their stop-produce frames may land on the new server, where
+   * unknown ids are an idempotent no-op); failure stops the share
+   * and rejects with a ShareError for the caller to land. */
+  republish: (transport: ShareTransport) => Promise<void>;
 };
 
 export function toShareError(err: unknown): ShareError {
@@ -189,89 +200,14 @@ export async function startScreenShare(
     stream.addTrack(audio.track);
   }
 
-  let transportLike: SendTransportLike | undefined;
-
   try {
-    const capsReply = await transport.request({
-      type: "get-router-capabilities",
+    return finishShare(transport, stream, await publishTracks(transport, stream, profile, createDevice), {
+      profile,
+      createDevice,
+      disposeAudio: audioDispose,
     });
-    if (capsReply.type !== "router-capabilities")
-      throw new Error("unexpected reply");
-
-    const device = createDevice();
-    await device.load({ routerRtpCapabilities: capsReply.rtpCapabilities });
-
-    const created = await transport.request({
-      type: "create-transport",
-      direction: "send",
-    });
-    if (created.type !== "transport-created")
-      throw new Error("unexpected reply");
-
-    transportLike = device.createSendTransport({
-      id: created.transportId,
-      iceParameters: created.iceParameters,
-      iceCandidates: created.iceCandidates,
-      dtlsParameters: created.dtlsParameters,
-    });
-
-    // mediasoup-client fires these during transport.produce(); the
-    // awaits inside keep the one-outstanding-request contract intact.
-    transportLike.on("connect", ({ dtlsParameters }, callback, errback) => {
-      transport
-        .request({
-          type: "connect-transport",
-          transportId: created.transportId,
-          dtlsParameters,
-        })
-        .then(() => callback())
-        .catch((err: unknown) => errback(toShareError(err)));
-    });
-
-    transportLike.on(
-      "produce",
-      ({ kind, rtpParameters }, callback, errback) => {
-        transport
-          .request({
-            type: "produce",
-            transportId: created.transportId,
-            kind: kind as MediaKind,
-            rtpParameters,
-          })
-          .then((reply) => {
-            if (reply.type !== "produced") throw new Error("unexpected reply");
-
-            callback({ id: reply.producerId });
-          })
-          .catch((err: unknown) => errback(toShareError(err)));
-      },
-    );
-
-    const producers: { id: string; close(): void }[] = [];
-
-    for (const track of stream.getTracks()) {
-      // The bitrate cap is a video concern — audio (Opus) rides at
-      // its codec's natural rate.
-      producers.push(
-        await transportLike.produce({
-          track,
-          ...(track.kind === "video"
-            ? { encodings: [{ maxBitrate: profile.maxBitrate }] }
-            : {}),
-        }),
-      );
-    }
-
-    return finishShare(
-      transport,
-      stream,
-      transportLike,
-      producers,
-      audioDispose,
-    );
   } catch (err) {
     audioDispose?.();
-    transportLike?.close();
     for (const track of stream.getTracks()) {
       track.stop();
     }
@@ -280,22 +216,146 @@ export async function startScreenShare(
   }
 }
 
+/** The mediasoup plumbing a live share currently holds — swapped
+ * whole by republish (one server identity at a time). */
+type LivePublish = {
+  sendTransport: SendTransportLike;
+  producers: { id: string; close(): void }[];
+};
+
+/** The whole publish pipeline minus the capture: caps → device →
+ * send transport → one producer per track. Shared by the initial
+ * publish and ROOM6's post-restart republish (same stream, new
+ * server identity). Transport/producers that fail mid-flight close
+ * before the error escapes, exactly like the original inline flow. */
+async function publishTracks(
+  transport: ShareTransport,
+  stream: MediaStream,
+  profile: ShareProfile,
+  createDevice: () => DeviceLike,
+): Promise<LivePublish> {
+  const capsReply = await transport.request({
+    type: "get-router-capabilities",
+  });
+  if (capsReply.type !== "router-capabilities")
+    throw new Error("unexpected reply");
+
+  const device = createDevice();
+  await device.load({ routerRtpCapabilities: capsReply.rtpCapabilities });
+
+  const created = await transport.request({
+    type: "create-transport",
+    direction: "send",
+  });
+  if (created.type !== "transport-created")
+    throw new Error("unexpected reply");
+
+  const sendTransport = device.createSendTransport({
+    id: created.transportId,
+    iceParameters: created.iceParameters,
+    iceCandidates: created.iceCandidates,
+    dtlsParameters: created.dtlsParameters,
+  });
+
+  // A failure past this point owns the transport it built — close
+  // it before the error escapes (the caller stops the tracks).
+  try {
+    return await produceOver(sendTransport, transport, stream, profile, created.transportId);
+  } catch (err) {
+    sendTransport.close();
+
+    throw err;
+  }
+}
+
+/** Everything downstream of the send transport: the mediasoup-client
+ * event bridges and one producer per track. */
+async function produceOver(
+  sendTransport: SendTransportLike,
+  transport: ShareTransport,
+  stream: MediaStream,
+  profile: ShareProfile,
+  transportId: string,
+): Promise<LivePublish> {
+  // mediasoup-client fires these during transport.produce(); the
+  // awaits inside keep the one-outstanding-request contract intact.
+  sendTransport.on("connect", ({ dtlsParameters }, callback, errback) => {
+    transport
+      .request({
+        type: "connect-transport",
+        transportId,
+        dtlsParameters,
+      })
+      .then(() => callback())
+      .catch((err: unknown) => errback(toShareError(err)));
+  });
+
+  sendTransport.on("produce", ({ kind, rtpParameters }, callback, errback) => {
+    transport
+      .request({
+        type: "produce",
+        transportId,
+        kind: kind as MediaKind,
+        rtpParameters,
+      })
+      .then((reply) => {
+        if (reply.type !== "produced") throw new Error("unexpected reply");
+
+        callback({ id: reply.producerId });
+      })
+      .catch((err: unknown) => errback(toShareError(err)));
+  });
+
+  const producers: { id: string; close(): void }[] = [];
+
+  for (const track of stream.getTracks()) {
+    // The bitrate cap is a video concern — audio (Opus) rides at
+    // its codec's natural rate.
+    producers.push(
+      await sendTransport.produce({
+        track,
+        // The share owns its tracks, not the producers: closing a
+        // producer (republish retirement, teardown) must never end
+        // the capture itself — mediasoup-client stops tracks on
+        // producer close unless told not to (found when ROOM6's
+        // republish retired the old producers and then failed with
+        // InvalidStateError: track ended).
+        stopTracks: false,
+        ...(track.kind === "video"
+          ? { encodings: [{ maxBitrate: profile.maxBitrate }] }
+          : {}),
+      }),
+    );
+  }
+
+  return { sendTransport, producers };
+}
+
+
 function finishShare(
   transport: ShareTransport,
   stream: MediaStream,
-  sendTransport: SendTransportLike,
-  producers: { id: string; close(): void }[],
-  disposeAudio?: () => void,
+  initial: LivePublish,
+  opts: {
+    profile: ShareProfile;
+    createDevice: () => DeviceLike;
+    disposeAudio?: () => void;
+  },
 ): ScreenShare {
   let stopped = false;
   const endedListeners: Array<() => void> = [];
 
-  const stop = (): void => {
+  // The server identity this share is currently published under —
+  // swapped whole by republish; stop() always tears down the
+  // CURRENT one.
+  let live: LivePublish = initial;
+
+  function stop(): void {
     if (stopped) return;
     stopped = true;
 
     // The feeder goes first: stop tapping before the world notices.
-    disposeAudio?.();
+    opts.disposeAudio?.();
 
     for (const track of stream.getTracks()) {
       track.removeEventListener("ended", onTrackEnded);
@@ -303,15 +363,15 @@ function finishShare(
     }
 
     // The server tears the consumers down room-wide on stop-produce.
-    for (const producer of producers) {
+    for (const producer of live.producers) {
       transport.send({ type: "stop-produce", producerId: producer.id });
       producer.close();
     }
 
-    sendTransport.close();
+    live.sendTransport.close();
 
     for (const listener of endedListeners) listener();
-  };
+  }
 
   // The browser's own "Stop sharing" bar ends tracks without asking
   // us — any track ending ends the whole share (it is one capture).
@@ -328,6 +388,38 @@ function finishShare(
     stop,
     onEnded: (listener) => {
       endedListeners.push(listener);
+    },
+    republish: async (nextTransport) => {
+      if (stopped) return; // a dead share cannot be re-published
+
+      // Tear the OLD identity down first (best-effort: its
+      // stop-produce frames may reach the new server, where the
+      // unknown ids are an idempotent no-op).
+      for (const producer of live.producers) {
+        nextTransport.send({
+          type: "stop-produce",
+          producerId: producer.id,
+        });
+        producer.close();
+      }
+
+      live.sendTransport.close();
+
+      try {
+        live = await publishTracks(
+          nextTransport,
+          stream,
+          opts.profile,
+          opts.createDevice,
+        );
+      } catch (err) {
+        // Half-published is not published: stop the capture so no
+        // ghost preview outlives the failure, then rethrow — the
+        // caller lands the failed state.
+        stop();
+
+        throw toShareError(err);
+      }
     },
   };
 }

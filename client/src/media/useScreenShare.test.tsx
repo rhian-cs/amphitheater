@@ -26,6 +26,7 @@ function fakeShare(): ScreenShare {
     onEnded: (listener) => {
       listeners.push(listener);
     },
+    republish: () => Promise.resolve(),
   };
 }
 
@@ -87,6 +88,57 @@ describe("useScreenShare", () => {
       phase: "failed",
       code: "already-shared",
     });
+  });
+
+  it("republish() rides the live share; failure stops it and lands failed (ROOM6)", async () => {
+    const listeners: Array<() => void> = [];
+    const republish = vi.fn();
+
+    const share: ScreenShare = {
+      stream: { getTracks: () => [] } as unknown as MediaStream,
+      stop: () => {
+        for (const listener of listeners) listener();
+      },
+      onEnded: (listener) => {
+        listeners.push(listener);
+      },
+      republish,
+    };
+    const { result } = renderShareHook(vi.fn().mockResolvedValue(share));
+
+    await act(async () => {
+      result.current.start(SHARE_PROFILES["1080p30"]);
+    });
+
+    expect(result.current.share.phase).toBe("sharing");
+
+    // The post-restart moment: same capture, new server identity.
+    await act(async () => {
+      await result.current.republish();
+    });
+
+    expect(republish).toHaveBeenCalledTimes(1);
+    expect(result.current.share.phase).toBe("sharing"); // unbroken
+
+    // A republish that fails must not leave a ghost preview: the
+    // capture stops (onEnded fires) and the state lands in failed.
+    republish.mockRejectedValueOnce(new ShareError("media-failed"));
+
+    await act(async () => {
+      await result.current.republish();
+    });
+
+    expect(result.current.share).toEqual({
+      phase: "failed",
+      code: "media-failed",
+    });
+
+    // No share left to republish — a quiet no-op.
+    await act(async () => {
+      await result.current.republish();
+    });
+
+    expect(republish).toHaveBeenCalledTimes(2);
   });
 
   it("an ended share settles back to idle (stop or track death)", async () => {

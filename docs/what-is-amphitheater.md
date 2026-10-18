@@ -52,8 +52,9 @@ takes the mechanism apart properly.
 - **Screen audio only** — the sound of what's shared, never a
   microphone. This isn't a config option; mic capture doesn't exist in
   the app.
-- **Rooms are links** — being an audience is one paste away, and
-  ephemeral by design.
+- **Rooms are links** — being an audience is one paste away. Rooms are
+  still ephemeral by design (empty ones get cleaned up), but the links
+  are sturdy: a restart or redeploy doesn't kill one.
 - **Yours** — your server, your accounts (admin-created, registration
   closed), your logs: everything the server does is visible in its log
   stream.

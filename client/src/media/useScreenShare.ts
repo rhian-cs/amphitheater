@@ -44,6 +44,14 @@ export type ScreenShareSession = {
    * late-arriving capture is stopped rather than adopted.
    */
   cancel: () => void;
+  /**
+   * ROOM6: re-publish the live capture under a fresh server identity
+   * (a restart is a fresh join). No-op unless sharing. Serialized:
+   * back-to-back calls (a double restart, say) queue, one pipeline
+   * at a time. A failure stops the capture and lands `failed` — the
+   * honest "Try again" state, never a ghost preview.
+   */
+  republish: () => Promise<void>;
 };
 
 /**
@@ -63,6 +71,10 @@ export function useScreenShare(
   const [share, setShare] = useState<ScreenShareState>({ phase: "idle" });
   const activeRef = useRef<ScreenShare | null>(null);
   const busyRef = useRef(false);
+
+  // ROOM6: republish calls chain onto this tail — one publish
+  // pipeline over the live stream at a time, restarts queue.
+  const republishTailRef = useRef<Promise<void>>(Promise.resolve());
 
   // The in-flight start attempt (null when none). cancel() and the
   // watchdog both flip `stale` so a late settle is stopped, never
@@ -151,11 +163,46 @@ export function useScreenShare(
             return;
           }
 
-          setShare({ phase: "failed", code: error.code });
+          setShare({
+          phase: "failed",
+          // Republish never sees a cancelled picker — no capture ran.
+          code: error.code as Exclude<ShareErrorCode, "capture-cancelled">,
+        });
         });
     },
     [transport, starter],
   );
+
+  const republish = useCallback((): Promise<void> => {
+    const active = activeRef.current;
+
+    if (!active) return Promise.resolve();
+
+    const run = republishTailRef.current
+      .then(() => active.republish(transport))
+      .catch((err: unknown) => {
+        // The capture is already stopped by the failed republish
+        // (shareClient's contract: half-published is not published) —
+        // drop the dead share so nothing rides it again, surface the
+        // code, and let Try again start fresh.
+        activeRef.current = null;
+
+        const error = toShareError(err);
+
+        setShare({
+          phase: "failed",
+          // Republish never sees a cancelled picker — no capture ran.
+          code: error.code as Exclude<ShareErrorCode, "capture-cancelled">,
+        });
+      });
+
+    republishTailRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return run;
+  }, [transport]);
 
   // Leaving the page stops the capture — never a lingering producer.
   useEffect(() => {
@@ -165,5 +212,5 @@ export function useScreenShare(
     };
   }, []);
 
-  return { share, start, stop, cancel };
+  return { share, start, stop, cancel, republish };
 }

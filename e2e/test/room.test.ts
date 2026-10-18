@@ -93,6 +93,66 @@ test("an account creates, a guest joins, they see each other", async ({
   );
 });
 
+/**
+ * ROOM6: an offline blip is an outage, not a leave. Playwright's
+ * setOffline is the honest rig here (DevTools' toggle often spares
+ * same-host sockets): the guest's link dies, both sides show it —
+ * the guest under the reconnect banner, the admin's roster with the
+ * connection-lost marker — and when the link returns the SAME seat
+ * is resumed. No rejoin, no duplicate row: grace held it (ROOM3).
+ */
+test("an offline blip shows on both sides and resumes the same seat", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  const guestCtx = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
+  const guest = await guestCtx.newPage();
+
+  await guest.goto(page.url());
+
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "2",
+  );
+
+  const roster = await openRoster(page);
+
+  // The blip.
+  await guestCtx.setOffline(true);
+
+  await expect(
+    guest.getByRole("status").filter({ hasText: "Lost the connection" }),
+  ).toBeVisible({ timeout: 15_000 });
+
+  // The admin's side learns of it via the server's heartbeat (≤8 s
+  // of silence marks the seat) — the row stays, marked.
+  await expect(
+    roster.getByRole("img", { name: "Connection lost" }),
+  ).toBeVisible({ timeout: 15_000 });
+
+  // The link returns. The guest resumes the held seat: banner gone,
+  // marker gone, still exactly two people.
+  await guestCtx.setOffline(false);
+
+  await expect(
+    guest.getByRole("status").filter({ hasText: "Lost the connection" }),
+  ).toBeHidden({ timeout: 20_000 },
+  );
+  await expect(
+    roster.getByRole("img", { name: "Connection lost" }),
+  ).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "2",
+  );
+
+  await guestCtx.close();
+});
+
 test("a malformed room link gets the friendly bad-id page", async ({
   page,
 }) => {

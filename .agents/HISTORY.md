@@ -4009,3 +4009,84 @@ at once, and miss silently — wrong token, unknown room, no body). Gates: typec
 parting assertion restored to count → 1 — close-code honesty proven
 against a real browser), desktop e2e 3/3. CONTEXT status + Data/
 realtime note; plan doc updated.
+
+### ROOM6 — the deploy story proven end to end, and the last two survival gaps closed (task 11)
+
+The e2e-and-docs slice grew teeth: writing an honest restart e2e
+found two real bugs the unit suites couldn't see, both in the
+fresh-join path only a true restart exercises (a blip never hits
+either — resume keeps the peer id, grace keeps the plumbing).
+
+- `shareClient.ts`: `startScreenShare`'s post-capture pipeline
+  extracted into `publishTracks` and reused by a new `republish` on
+  `ScreenShare` — a restart is a fresh join (new peer id, new
+  transports server-side; tokens are memory-only by design), and the
+  streamer's still-live capture track outlives the process that
+  died. Old producers retire best-effort first (their stop-produce
+  frames may land on the new server, where unknown ids are an
+  idempotent no-op). TWO mediasoup-client facts found the hard way:
+  (1) `Producer.close()` STOPS its track by default — the first
+  republish retired the old producers and then failed with
+  InvalidStateError: track ended; every produce now passes
+  `stopTracks: false` (the share owns its tracks, not the
+  producers). (2) The failure path closes the partially-built
+  transport before rethrowing, like the original inline flow.
+- `useScreenShare.ts`: `republish()` exposed (serialized via a tail
+  promise — a double restart queues; a failure stops the capture and
+  lands `failed`, never a ghost preview). `RoomLive.tsx`: an effect
+  compares the seat id the share was published under with the
+  current `you` — a change while sharing fires the republish; a blip
+  never lands here (resume keeps the id).
+- `useWatchedShares.ts`: the watcher's recv plumbing (device +
+  transport) is server-identity-bound, but the you-change branch
+  only unwound watch entries — consuming on the stale transport id
+  answered unknown-transport and the returning tile never appeared.
+  An identity change now resets the watcher (`close()` clears the
+  caches; the watch loop re-arms from the producers snapshot). This
+  was the design intent all along (RoomLive's comment said so); the
+  restart e2e is what proved the implementation never matched it.
+- `e2e/test/roomRestart.test.ts`: the suite's webServer can't be
+  killed from inside a test, so this file owns its instance — port
+  4320, its own mktemp DB shared by BOTH boots, SIGTERM like a
+  docker stop, fresh process, same database. Asserts the whole
+  motivation line: both sides show the banner during downtime, both
+  people are back in the SAME room link after (ROOM1's persistence
+  adopted by a live rejoin), and the stream returns on its own —
+  re-published under the new identity, re-watched after the plumbing
+  reset. Rig lessons recorded: init scripts ride page LOADS and the
+  post-login flow is SPA routing (inject the synthetic capture before
+  any goto); a leaked server on the port answers health for a dead
+  child (fail fast on exitCode, always stopServer in finally — one
+  leak poisoned three debug runs); the admin.json storageState
+  applies to manual newContext() calls on any port (empty it
+  explicitly for the instance's own admin).
+- `e2e/test/room.test.ts`: offline-blip e2e via Playwright's
+  `setOffline` (the honest rig; DevTools' toggle spares same-host
+  sockets) — the guest banners, the admin's roster marks the seat
+  (heartbeat: ≤8 s silence), and the SAME seat resumes when the link
+  returns. The roster marker is an img alt, not text —
+  `getByRole("img", { name: "Connection lost" })`.
+- Docs de-"ephemeral"ed where the old claims turned false:
+  overview's "restart gives you a clean slate" (rooms table now),
+  docker's "rooms are in-memory by design; viewers just rejoin"
+  (links survive redeploys, shares pick back up), usage's
+  "connection lost, reload to rejoin" (the app reconnects on its
+  own; leaving is instant and clean), index/what-is cards touched
+  where they said restarts kill rooms — while keeping the honest
+  ephemeral truth: empty rooms still get reaped, nothing is stored,
+  nothing plays back.
+
+Review round: the two share/connection effects left in RoomLive
+moved into a dedicated `useShareSurvival` hook (the useRoomRenameSync
+pattern — RoomLive stays a composition root), which also made the
+logic unit-testable for the first time.
+Tests: client 321 → 329 (republish mechanics: same stream re-published
+under a new wire, old identity retired, stop tears down the live one,
+failure stops the capture and rejects; useScreenShare republish
+rides/fails/no-ops; watcher identity reset; useShareSurvival —
+terminal end stops, blip keeps, fresh identity re-publishes, resume
+never does, a stopped share forgets its seat). Browser e2e 8 → 10
+(restart, offline blip). Gates: typecheck PASS, lint PASS (9
+pre-existing), server 189, desktop 70, desktop e2e 3/3, docs build
+PASS. CONTEXT status + plan doc updated. Privacy scrub: 0. Target
+release: 0.2.0.

@@ -43,6 +43,8 @@ features:
   - icon: 🧹
     title: Rooms are ephemeral
     details: >
-      A room exists while someone is in it. The last viewer out turns
-      the lights off — nothing to clean up, nothing left running.
+      A room exists while people are in it; a while after the last one
+      leaves, it's cleaned up entirely. Nothing is stored, nothing
+      plays back later — and even a server restart can't kill the
+      link: everyone reconnects on their own.
 ---

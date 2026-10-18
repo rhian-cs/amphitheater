@@ -61,11 +61,13 @@ audio and a cleaner screen picker — through a deliberately narrow
 bridge. Nothing is browser-only; the desktop extras arrive on top, and
 their page is on the way.
 
-**Almost nothing persists.** The database holds users and sessions —
-that's all. Rooms live in memory and are reaped shortly after the last
-peer leaves; a restart gives you a clean slate with your accounts
-intact. There's no Redis, no message broker, no TURN server, no
-third-party service to keep alive.
+**Almost nothing persists.** The database holds users, sessions, and
+one small rooms table: room identity and lifetime only, so a deploy
+can't kill a room link (since 0.2.0). Everything else about a room
+rebuilds on its own — rosters from rejoins, media from the still-live
+captures — and empty rooms are still reaped when their time is up.
+There's no Redis, no message broker, no TURN server, no third-party
+service to keep alive.
 
 ## Where to go next
 

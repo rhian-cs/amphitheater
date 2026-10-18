@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import type { PeerId, ProducerView } from "@amphi/shared/protocol";
 import {
   createWatcher,
@@ -36,13 +42,27 @@ export function useWatchedShares(
   const getShares = useCallback(() => watcher.shares, [watcher]);
   const shares = useSyncExternalStore(subscribe, getShares, getShares);
 
+  // ROOM6: the watcher's recv plumbing (device + transport) is
+  // server-identity-bound. A FRESH join after a restart means a new
+  // peer id and a dead transport id — consuming on the stale one
+  // answers unknown-transport, so an identity change resets the
+  // watcher to fresh (close() unwinds consumers AND clears the
+  // caches). A resume keeps the id and the plumbing: grace held both.
+  const identityRef = useRef<PeerId | undefined>(undefined);
+
   useEffect(() => {
     if (!you) {
       // Not in the room: nothing to watch, and any consumers from the
       // previous session must not outlive it.
+      identityRef.current = undefined;
       watcher.close();
 
       return;
+    }
+
+    if (identityRef.current !== you) {
+      identityRef.current = you;
+      watcher.close(); // reset plumbing; the loop below re-arms
     }
 
     // Own producers are skipped: the sharer previews locally, and

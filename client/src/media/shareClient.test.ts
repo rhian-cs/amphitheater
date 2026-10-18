@@ -378,6 +378,87 @@ describe("startScreenShare", () => {
   });
 });
 
+describe("republish (ROOM6: a restart is a fresh join)", () => {
+  it("re-publishes the same tracks under a new wire, retires the old one", async () => {
+    const { stream, tracks } = fakeStream("video", "audio");
+    const firstTransport = new FakeSendTransport();
+    const { wire, sent } = fakeWire();
+    const devices = [fakeDevice(firstTransport), fakeDevice(new FakeSendTransport())];
+    let deviceIndex = 0;
+
+    const share = await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => devices[deviceIndex++]!,
+    });
+
+    expect(types(sent)).toEqual([
+      "get-router-capabilities",
+      "create-transport",
+      "connect-transport",
+      "produce",
+      "produce",
+    ]);
+
+    // A second wire — the post-restart session. Same stream, same
+    // tracks, brand-new server identity.
+    const secondWire = fakeWire();
+    await share.republish(secondWire.wire);
+
+    expect(types(secondWire.sent)).toEqual([
+      // The old producers' farewell rides the NEW wire (the old
+      // server is gone): fire-and-forget, idempotent server-side.
+      "stop-produce",
+      "stop-produce",
+      "get-router-capabilities",
+      "create-transport",
+      "connect-transport",
+      "produce",
+      "produce",
+    ]);
+
+    // The capture never died — that is the whole point.
+    expect(tracks.map((track) => track.stopped)).toEqual([false, false]);
+    expect(firstTransport.closed).toBe(true);
+
+    // A stop afterwards tears down the CURRENT identity's producers
+    // (the second publish — stop() knows which is live). Its frames
+    // ride the birth wire, which in the app IS the stable
+    // session.media both publishes shared.
+    share.stop();
+
+    const stopProduces = (log: unknown[]): number =>
+      log.filter((message) => (message as { type: string }).type === "stop-produce")
+        .length;
+
+    expect(stopProduces(sent)).toBe(2); // the live (second) producers
+    expect(tracks.every((track) => track.stopped)).toBe(true);
+  });
+
+  it("a failed republish stops the capture and rejects with the code", async () => {
+    const { stream, tracks } = fakeStream("video");
+    const { wire } = fakeWire();
+    const share = await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(new FakeSendTransport()),
+    });
+
+    const brokenWire: ShareTransport = {
+      request: () => Promise.reject(new Error("socket died again")),
+      send: () => {},
+    };
+
+    await expect(share.republish(brokenWire)).rejects.toMatchObject({
+      code: "media-failed",
+    });
+
+    // No ghost preview: the capture is dead, and a further
+    // republish is a no-op on a stopped share.
+    expect(tracks[0]!.stopped).toBe(true);
+
+    await expect(share.republish(wire)).resolves.toBeUndefined();
+  });
+});
+
 describe("defaultCapture (the shell/browser split)", () => {
   type Bridge = { isDesktop: true; platform: "linux"; appVersion: "0" };
 

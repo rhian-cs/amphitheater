@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import type { RoomView } from "@amphi/shared/rooms";
 import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
@@ -9,11 +8,13 @@ import { useRoomSocket } from "../../useRoomSocket";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
 import { useRoomRenameSync } from "./useRoomRenameSync";
+import { useShareSurvival } from "./useShareSurvival";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
-  const { share, start, stop, cancel } = useScreenShare(session.media);
+  const { share, start, stop, cancel, republish } =
+    useScreenShare(session.media);
 
   // The navbar pencil owns renaming; while this page is live, a
   // rename must also reach the server or the roster goes stale.
@@ -39,14 +40,10 @@ export function RoomLive({ room }: { room: RoomView }) {
     session.producers,
   );
 
-  // Only a TERMINAL end takes the share with it (ROOM4): give-up or
-  // a server verdict — the socket is gone for good, so the producers
-  // are too, and the capture must not outlive the session as a ghost
-  // local preview. A reconnecting blip keeps it: server-side the
-  // producers ride out grace (ROOM3) and a resume re-attaches them.
-  useEffect(() => {
-    if (session.connection.phase === "ended") stop();
-  }, [session.connection.phase, stop]);
+  // The share's survival across connection fates — terminal ends
+  // stop the capture, a fresh identity (restart) re-publishes it —
+  // lives in its own hook beside the other room-page wiring.
+  useShareSurvival(session.connection, share, { stop, republish });
 
   return (
     <main className="flex min-h-0 w-full flex-1 flex-col">

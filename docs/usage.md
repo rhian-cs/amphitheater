@@ -12,7 +12,8 @@ room needs no account. Accounts exist so *someone* can create rooms
 (and administer the server) — visitors join, share, and watch with
 nothing but the link. Rooms are ephemeral: when the last person
 leaves, the room is cleaned up a short while later. Nothing is stored,
-nothing plays back later.
+nothing plays back later — and a dropped connection, or even a server
+restart, doesn't end anything: the app gets you back in on its own.
 
 ## Getting into a room
 
@@ -99,11 +100,15 @@ live in the header's popovers.
 
 ## When things end
 
-The app doesn't pretend a dropped connection didn't happen: the room
-ends honestly, with a reason — *connection lost, reload to rejoin*;
-*this room is full*; *this room is gone* (it sat empty long enough to
-be cleaned up). Rejoining after a drop is one reload; the room and
-everyone in it are still there.
+A dropped connection is an outage the app works, not a page it
+surrenders: a banner with a countdown holds your seat for a minute
+while it tries to get you back — and it usually does, without you
+touching anything. Watching continues even across a server restart;
+so does sharing, right from the still-running capture. If the outage
+outlasts the minute, the room says so and offers to try again. Rooms
+still end honestly — *this room is full*; *this room is gone* (it sat
+empty long enough to be cleaned up) — and leaving is instant and
+clean: close the tab and you're out.
 
 ::: tip Desktop bonus
 The desktop app adds a per-application audio picker (share the game's

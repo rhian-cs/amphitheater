@@ -57,8 +57,10 @@ rooms) landed `2f4460e`; ROOM2 (protocol v5) landed `5d63d3e`; ROOM3
 (close-code honesty: 1000/1001 leave at once, no grace ghosts;
 recovery closes tagged 4002; heartbeat 5 s/8 s) implemented, pending
 review.** Plan in `.scratch/ROOM-PERSISTENCE.md`; next:
-ROOM6 (e2e + docs) then the 0.2.0 release slice. Gate counts
-post-ROOM4b: server 189, client 321, desktop 70, browser e2e 8/8,
+ROOM6 (restart e2e + offline-blip e2e + re-publish and watcher
+identity reset, docs de-"ephemeral"ed) implemented 2026-10-18,
+pending review; then the 0.2.0 release slice. Gate counts
+post-ROOM6: server 189, client 329, desktop 70, browser e2e 10/10,
 desktop e2e 3/3.
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:

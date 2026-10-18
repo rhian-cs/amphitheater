@@ -84,6 +84,33 @@ describe("useWatchedShares", () => {
     expect(watcher.unwatch).toHaveBeenCalledWith("p1");
   });
 
+  it("resets the watcher's plumbing on a fresh identity (ROOM6)", () => {
+    // A restart is a fresh join: new peer id, dead recv transport
+    // server-side. The watcher must drop its cached device/transport
+    // (close) and re-arm from the new producers snapshot.
+    const rendered = renderWatchHook({
+      you: "aaaa",
+      producers: [THEIRS],
+    });
+
+    expect(rendered.watcher.watch).toHaveBeenCalledTimes(1);
+
+    // The restart: you changes while producers keep flowing.
+    const FRESH = { peerId: "cccc", producerId: "p2", kind: "video" } as const;
+
+    rendered.rerender({ you: "dddd", producers: [FRESH] });
+
+    // close() reset the plumbing (and unwound the old watch)…
+    expect(rendered.watcher.close).toHaveBeenCalledTimes(2); // join + fresh
+    // …and the loop re-armed against the new snapshot.
+    expect(rendered.watcher.watch).toHaveBeenCalledWith(FRESH);
+
+    // A resume keeps the id — and the plumbing with it.
+    rendered.rerender({ you: "dddd", producers: [FRESH] });
+
+    expect(rendered.watcher.close).toHaveBeenCalledTimes(2);
+  });
+
   it("closes the watcher when the session is not joined", () => {
     const { rerender, watcher } = renderWatchHook({
       you: "aaaa",

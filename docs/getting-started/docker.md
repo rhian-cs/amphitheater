@@ -169,8 +169,11 @@ docker compose up -d
 ```
 
 Accounts and sessions survive — they live on the `amphitheater-data`
-volume. Rooms and running shares do not (rooms are in-memory by
-design); viewers just rejoin.
+volume. So do rooms (their identity and lifetime; since 0.2.0 the
+database carries them too): a redeploy keeps the links alive, everyone
+in a room reconnects automatically, and a running share picks back up
+when the server returns. Media itself never persists — it can't — but
+it rebuilds from the still-live captures.
 
 ## Where the data lives
 
