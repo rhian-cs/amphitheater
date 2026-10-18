@@ -194,15 +194,20 @@ function announceJoin(
   );
 }
 
-/** The wire shape of a room peer — one definition, three uses. */
+/** The wire shape of a room peer — one definition, three uses.
+ * `connected` is always true here (task 11): welcome snapshots and
+ * peer-joined fan-out describe ATTACHED sockets. The false state
+ * arrives live via peer-disconnected / peer-reconnected, never in
+ * these frames. */
 function peerView(peer: {
   id: string;
   displayName: string;
   isVisitor: boolean;
-}): { id: string; displayName: string; isVisitor: boolean } {
+}): { id: string; displayName: string; isVisitor: boolean; connected: boolean } {
   return {
     id: peer.id,
     displayName: peer.displayName,
     isVisitor: peer.isVisitor,
+    connected: true,
   };
 }

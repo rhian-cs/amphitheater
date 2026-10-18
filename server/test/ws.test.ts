@@ -160,7 +160,7 @@ describe("ws room core (2c-1)", () => {
     const second = await joinRoom(roomId, "bold-lynx");
 
     expect(second.welcome.peers).toEqual([
-      { id: first.welcome.you.id, displayName: "amber-otter", isVisitor: true },
+      { id: first.welcome.you.id, displayName: "amber-otter", isVisitor: true, connected: true },
     ]);
 
     const announced = await nextMessage<PeerJoinedMessage>(first.socket);
@@ -478,7 +478,7 @@ describe("identity: display names + rename (2d)", () => {
     const latecomer = await joinRoom(roomId);
 
     expect(latecomer.welcome.peers).toEqual([
-      { id: first.welcome.you.id, displayName: "swift-heron", isVisitor: true },
+      { id: first.welcome.you.id, displayName: "swift-heron", isVisitor: true, connected: true },
     ]);
   });
 
@@ -561,12 +561,13 @@ describe("identity: visitor badge + account joins (L3)", () => {
       id: account.welcome.you.id,
       displayName: "Root",
       isVisitor: false,
+      connected: true,
     });
 
     // The account sees the visitor badged — spoofing "Root" as a
     // visitor can never look like the account.
     expect(account.welcome.peers).toEqual([
-      { id: visitor.welcome.you.id, displayName: "amber-otter", isVisitor: true },
+      { id: visitor.welcome.you.id, displayName: "amber-otter", isVisitor: true, connected: true },
     ]);
   });
 

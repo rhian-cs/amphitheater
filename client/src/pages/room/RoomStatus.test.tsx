@@ -43,8 +43,8 @@ const JOINED: Extract<RoomConnection, { phase: "joined" }> = {
   yourName: "amber-otter",
   isSelfVisitor: true,
   peers: [
-    { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
-    { id: "cccc", displayName: "swift-heron", isVisitor: false },
+    { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
+    { id: "cccc", displayName: "swift-heron", isVisitor: false, connected: true },
   ],
 };
 

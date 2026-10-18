@@ -47,8 +47,8 @@ function join(socket: FakeWebSocket, serverName = "amber-otter"): void {
   socket.receive({
     type: "welcome",
     protocolVersion: PROTOCOL_VERSION,
-    you: { id: "aaaa", displayName: serverName, isVisitor: true },
-    peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
+    you: { id: "aaaa", displayName: serverName, isVisitor: true, connected: true },
+    peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
     producers: [],
   });
 }
@@ -72,13 +72,13 @@ describe("useRoomSocket", () => {
       you: "aaaa",
       yourName: "amber-otter",
       isSelfVisitor: true,
-      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
+      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
     });
 
     act(() =>
       socket.receive({
         type: "peer-joined",
-        peer: { id: "cccc", displayName: "swift-heron", isVisitor: true },
+        peer: { id: "cccc", displayName: "swift-heron", isVisitor: true, connected: true },
       }),
     );
 
@@ -147,7 +147,7 @@ describe("useRoomSocket", () => {
       socket.receive({
         type: "welcome",
         protocolVersion: PROTOCOL_VERSION,
-        you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
+        you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
         peers: [],
         producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
       });
@@ -235,7 +235,7 @@ describe("useRoomSocket", () => {
     act(() =>
       socket.receive({
         type: "peer-joined",
-        peer: { id: "zzzz", displayName: "x", isVisitor: true },
+        peer: { id: "zzzz", displayName: "x", isVisitor: true, connected: true },
       }),
     );
 

@@ -14,25 +14,35 @@ import { isValidDisplayName } from "./names.js";
  * L3): peers carry `isVisitor` (server-stamped — a name is either
  * server-guaranteed or honestly visitor-badged), join accepts an
  * optional bearer token, and welcome's `you` is a full PeerView so
- * the client learns its server-stamped name. Bump on any
- * breaking change.
+ * the client learns its server-stamped name. v5 (task 11): presence
+ * and survival — peers carry `connected`, join may carry a
+ * `resumeToken`, welcome answers with one, a dropped peer shows as
+ * `peer-disconnected` (not left) during the server's grace window,
+ * and both ends ping/pong. Bump on any breaking change.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Server-assigned, opaque per-room peer id. No PII, no cross-room meaning. */
 export type PeerId = string;
 
 /**
  * Public shape of a peer on the wire: an opaque id, its display name,
- * and whether it joined anonymously (audit L3). `isVisitor` is
- * STAMPED BY THE SERVER from a verified session token — a client
- * asserting it means nothing — so a badge-less name is provably that
- * account's name and a visitor can never pass as one.
+ * whether it joined anonymously (audit L3), and whether its socket is
+ * attached (task 11). `isVisitor` is STAMPED BY THE SERVER from a
+ * verified session token — a client asserting it means nothing — so a
+ * badge-less name is provably that account's name and a visitor can
+ * never pass as one. `connected: false` appears ONLY during the
+ * server's post-drop grace window: the peer's socket died, its roster
+ * entry and media live on for SERVER_GRACE_MS awaiting a resume
+ * (peer-disconnected said so; peer-reconnected flips it back). A
+ * `peer-joined` peer is never false — that frame fires for live
+ * sockets only.
  */
 export type PeerView = {
   id: PeerId;
   displayName: string;
   isVisitor: boolean;
+  connected: boolean;
 };
 
 /** A live share in a room: who, which track, opaque producer id. */
@@ -49,6 +59,26 @@ export type ProducerView = {
  */
 export const RATE_LIMIT_MAX_MESSAGES = 20;
 export const RATE_LIMIT_WINDOW_MS = 10_000;
+
+/**
+ * Task 11 timing contract — one shared truth both ends test against.
+ * The grace/give-up asymmetry is deliberate: SERVER_GRACE_MS (75 s)
+ * must OUTLIVE CLIENT_GIVE_UP_MS (60 s), so a client still inside its
+ * own retry window always reclaims its peer rather than finding it
+ * reaped — the server gives up last, on purpose.
+ */
+/** App-level heartbeat cadence: one `ping` per interval. */
+export const PING_INTERVAL_MS = 10_000;
+/** No `pong` (or any frame) for this long past a ping = the link is
+ * dead, TCP's opinion notwithstanding. > PING_INTERVAL_MS so a
+ * merely slow pong doesn't kill a live connection. */
+export const PONG_TIMEOUT_MS = 15_000;
+/** How long the server keeps a dropped peer's roster entry and media
+ * alive, awaiting a resume. */
+export const SERVER_GRACE_MS = 75_000;
+/** How long a disconnected client keeps retrying before showing the
+ * "try again later" dead end (with a countdown, plus manual retry). */
+export const CLIENT_GIVE_UP_MS = 60_000;
 
 /**
  * Hard cap on a single inbound ws frame. Signaling JSON is tiny and media
@@ -111,6 +141,11 @@ export interface JoinMessage {
   /** Optional bearer token (audit L3): present = "resolve my session
    * and join me as the account". Absent or unresolvable = visitor. */
   token?: string;
+  /** Optional opaque resume token from a previous welcome (task 11):
+   * present = "my socket behind that peer died — re-attach me to it".
+   * Absent, unknown, or past-grace = plain fresh join. Same rule as
+   * `token`: present-but-not-a-string is malformed. */
+  resumeToken?: string;
 }
 
 /** A peer adopting a new display name mid-room (task 2d). */
@@ -119,9 +154,20 @@ export interface RenameMessage {
   displayName: string;
 }
 
+/** Client heartbeat (task 11): browsers cannot send ws protocol-level
+ * pings, so liveness rides the app message stream. The server answers
+ * `pong`; silence past PONG_TIMEOUT_MS means the link is dead even if
+ * TCP hasn't noticed. Deliberately counts against the rate limiter
+ * like any other frame — one ping per PING_INTERVAL_MS spends a small
+ * fraction of the window's budget. */
+export interface PingMessage {
+  type: "ping";
+}
+
 export type ClientMessage =
   | JoinMessage
   | RenameMessage
+  | PingMessage
   | CreateTransportMessage
   | ConnectTransportMessage
   | ProduceMessage
@@ -222,6 +268,11 @@ export interface WelcomeMessage {
   peers: PeerView[];
   /** Live shares at join time — late-join catch-up (each also arrives live as `new-producer`). */
   producers: ProducerView[];
+  /** Opaque resume token (task 11): keep it; after a connection loss,
+  send it back as `join.resumeToken` to reclaim this peer. Every
+  v5-server join carries one — absent means resuming is unavailable
+  and the client should simply join fresh. */
+  resumeToken?: string;
 }
 
 export interface PeerJoinedMessage {
@@ -231,6 +282,22 @@ export interface PeerJoinedMessage {
 
 export interface PeerLeftMessage {
   type: "peer-left";
+  peerId: PeerId;
+}
+
+/** A peer's socket dropped but the peer is NOT gone (task 11): its
+ * roster entry and media survive SERVER_GRACE_MS, so the roster keeps
+ * it — flagged — instead of dropping it. Followed eventually by
+ * either `peer-reconnected` or `peer-left`. */
+export interface PeerDisconnectedMessage {
+  type: "peer-disconnected";
+  peerId: PeerId;
+}
+
+/** A peer resumed within the grace window: same peerId, same name,
+ * same media. Peers that kept its tiles can keep watching. */
+export interface PeerReconnectedMessage {
+  type: "peer-reconnected";
   peerId: PeerId;
 }
 
@@ -244,6 +311,13 @@ export interface PeerRenamedMessage {
 export interface ErrorMessage {
   type: "error";
   code: RoomErrorCode;
+}
+
+/** The server's heartbeat answer (task 11). Sent for every `ping`
+ * from a joined peer; the client's liveness verdict is "any frame
+ * counts", so this mostly matters on an otherwise idle link. */
+export interface PongMessage {
+  type: "pong";
 }
 
 /** The server's half of the transport handshake, ready for a mediasoup-client transport. */
@@ -308,8 +382,11 @@ export type ServerMessage =
   | WelcomeMessage
   | PeerJoinedMessage
   | PeerLeftMessage
+  | PeerDisconnectedMessage
+  | PeerReconnectedMessage
   | PeerRenamedMessage
   | ErrorMessage
+  | PongMessage
   | TransportCreatedMessage
   | TransportConnectedMessage
   | ProducedMessage
@@ -357,6 +434,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         isValidDisplayName(candidate.displayName)
         ? { type: "rename", displayName: candidate.displayName }
         : null;
+    case "ping":
+      return { type: "ping" };
     case "create-transport":
       return candidate.direction === "send" || candidate.direction === "recv"
         ? { type: "create-transport", direction: candidate.direction }
@@ -408,7 +487,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
-  const { protocolVersion, displayName, token } = candidate;
+  const { protocolVersion, displayName, token, resumeToken } = candidate;
 
   if (
     typeof protocolVersion !== "number" ||
@@ -423,13 +502,18 @@ function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
 
   // A token is optional, but present-but-not-a-string is malformed
   // (undefined slips through JSON.parse as absent — the honest cases).
+  // Same rule for the resume token (task 11).
   if (token !== undefined && typeof token !== "string") return null;
+  if (resumeToken !== undefined && typeof resumeToken !== "string") {
+    return null;
+  }
 
   return {
     type: "join",
     protocolVersion,
     displayName,
     ...(token !== undefined ? { token } : {}),
+    ...(resumeToken !== undefined ? { resumeToken } : {}),
   };
 }
 
@@ -452,16 +536,18 @@ const ROOM_ERROR_CODE_SET = new Set<string>(ROOM_ERROR_CODES);
 function isPeerView(value: unknown): value is PeerView {
   if (typeof value !== "object" || value === null) return false;
 
-  const { id, displayName, isVisitor } = value as {
+  const { id, displayName, isVisitor, connected } = value as {
     id?: unknown;
     displayName?: unknown;
     isVisitor?: unknown;
+    connected?: unknown;
   };
 
   return (
     typeof id === "string" &&
     typeof displayName === "string" &&
     typeof isVisitor === "boolean" &&
+    typeof connected === "boolean" &&
     isValidDisplayName(displayName)
   );
 }
@@ -511,6 +597,14 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       return typeof candidate.peerId === "string"
         ? { type: "peer-left", peerId: candidate.peerId }
         : null;
+    case "peer-disconnected":
+      return typeof candidate.peerId === "string"
+        ? { type: "peer-disconnected", peerId: candidate.peerId }
+        : null;
+    case "peer-reconnected":
+      return typeof candidate.peerId === "string"
+        ? { type: "peer-reconnected", peerId: candidate.peerId }
+        : null;
     case "peer-renamed":
       return typeof candidate.peerId === "string" &&
         typeof candidate.displayName === "string" &&
@@ -526,6 +620,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
         ROOM_ERROR_CODE_SET.has(candidate.code)
         ? { type: "error", code: candidate.code as RoomErrorCode }
         : null;
+    case "pong":
+      return { type: "pong" };
     case "transport-created":
       return (candidate.direction === "send" ||
         candidate.direction === "recv") &&
@@ -603,7 +699,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
 function parseWelcome(
   candidate: Record<string, unknown>,
 ): WelcomeMessage | null {
-  const { protocolVersion, you, peers, producers } = candidate;
+  const { protocolVersion, you, peers, producers, resumeToken } = candidate;
 
   if (
     typeof protocolVersion !== "number" ||
@@ -620,5 +716,18 @@ function parseWelcome(
     return null;
   }
 
-  return { type: "welcome", protocolVersion, you, peers, producers };
+  // Optional on the wire (task 11): absent = resuming unavailable,
+  // present-but-not-a-string = malformed frame.
+  if (resumeToken !== undefined && typeof resumeToken !== "string") {
+    return null;
+  }
+
+  return {
+    type: "welcome",
+    protocolVersion,
+    you,
+    peers,
+    producers,
+    ...(resumeToken !== undefined ? { resumeToken } : {}),
+  };
 }

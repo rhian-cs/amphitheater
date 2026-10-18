@@ -50,9 +50,12 @@ port defaults + plural renames + the pre-commit privacy scrub).**
 maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
 **2026-10-18: Task 11 (room persistence + reconnect, ROOM series)
 started — ROOM1 (room identity/TTL persisted; deploys stop killing
-rooms) implemented, pending review.** Plan in `.scratch/ROOM-PERSISTENCE.md`;
-next: ROOM2 (protocol v5). Gate counts post-ROOM1: server 161,
-client 288, desktop 70, browser e2e 8/8.
+rooms) landed `2f4460e`; ROOM2 (protocol v5: PeerView.connected,
+resume/ping/pong/peer-disconnected/peer-reconnected frames, timing
+constants) implemented, pending review.** Plan in
+`.scratch/ROOM-PERSISTENCE.md`; next: ROOM3 (server grace + resume +
+heartbeat). Gate counts post-ROOM2: server 166, client 289, desktop
+70, browser e2e 8/8.
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
@@ -155,9 +158,10 @@ docs logo 512 + favicon 256, README logo = the original) are
 generated from them with ImageMagick and never hand-edited.
 
 Data & realtime: Better Auth (username plugin, closed registration) on
-Drizzle + `node:sqlite` (users, sessions — the only persistence);
-mediasoup v3 SFU with plain `ws` JSON signaling (protocol version in
-`welcome` — skew gets a clean "upgrade your client" error).
+Drizzle + `node:sqlite` (users, sessions, room rows — identity +
+TTL, ROOM1); mediasoup v3 SFU with plain `ws` JSON signaling
+(protocol v5 in `welcome` — skew gets a clean "upgrade your client"
+error).
 `GET /api/health` carries instance identity (name + version) for the
 desktop's instance/version handshake.
 

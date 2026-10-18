@@ -22,9 +22,9 @@ import {
 
 const WELCOME: WelcomeMessage = {
   type: "welcome",
-  protocolVersion: 4,
-  you: { id: "aaaa", displayName: "amber-otter", isVisitor: true },
-  peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: false }],
+  protocolVersion: 5,
+  you: { id: "aaaa", displayName: "amber-otter", isVisitor: true, connected: true },
+  peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: false, connected: true }],
   producers: [],
 };
 
@@ -42,7 +42,7 @@ function asJoined(
   return connection;
 }
 
-const PEER: PeerView = { id: "cccc", displayName: "swift-heron", isVisitor: true };
+const PEER: PeerView = { id: "cccc", displayName: "swift-heron", isVisitor: true, connected: true };
 
 describe("connectionFromWelcome", () => {
   it("takes self identity from the server's view — name and verdict both", () => {
@@ -102,7 +102,7 @@ describe("applyPeerRenamed", () => {
 
     expect(state.yourName).toBe("amber-otter");
     expect(state.peers).toEqual([
-      { id: "bbbb", displayName: "swift-heron", isVisitor: false },
+      { id: "bbbb", displayName: "swift-heron", isVisitor: false, connected: true },
     ]);
   });
 

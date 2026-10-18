@@ -103,13 +103,13 @@ describe("connectToRoom", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
       peers: [],
       producers: [],
     });
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
+      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
     });
     socket.receive({
       type: "peer-renamed",
@@ -237,7 +237,7 @@ describe("media requests over the room socket", () => {
 
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true },
+      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
     });
     socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
 
@@ -377,16 +377,16 @@ describe("parseServerMessage", () => {
         JSON.stringify({
           type: "welcome",
           protocolVersion: 2,
-          you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
-          peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
+          you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+          peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
           producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
         }),
       ),
     ).toEqual({
       type: "welcome",
       protocolVersion: 2,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true },
-      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true }],
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
       producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
     });
 
@@ -394,12 +394,12 @@ describe("parseServerMessage", () => {
       parseServerMessage(
         JSON.stringify({
           type: "peer-joined",
-          peer: { id: "x", displayName: "y", isVisitor: true },
+          peer: { id: "x", displayName: "y", isVisitor: true, connected: true },
         }),
       ),
     ).toEqual({
       type: "peer-joined",
-      peer: { id: "x", displayName: "y", isVisitor: true },
+      peer: { id: "x", displayName: "y", isVisitor: true, connected: true },
     });
 
     expect(
@@ -412,11 +412,62 @@ describe("parseServerMessage", () => {
       ),
     ).toEqual({ type: "peer-renamed", peerId: "x", displayName: "y" });
 
+    // v5: grace-window presence flips — a roster entry that is NOT gone.
+    expect(
+      parseServerMessage(
+        JSON.stringify({ type: "peer-disconnected", peerId: "x" }),
+      ),
+    ).toEqual({ type: "peer-disconnected", peerId: "x" });
+
+    expect(
+      parseServerMessage(
+        JSON.stringify({ type: "peer-reconnected", peerId: "x" }),
+      ),
+    ).toEqual({ type: "peer-reconnected", peerId: "x" });
+
+    // v5: the server's heartbeat answer.
+    expect(parseServerMessage(JSON.stringify({ type: "pong" }))).toEqual({
+      type: "pong",
+    });
+
     expect(
       parseServerMessage(
         JSON.stringify({ type: "error", code: "rate-limited" }),
       ),
     ).toEqual({ type: "error", code: "rate-limited" });
+  });
+
+  it("parses a v5 welcome carrying a resume token", () => {
+    const raw = JSON.stringify({
+      type: "welcome",
+      protocolVersion: 5,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+      resumeToken: "opaque-1",
+    });
+
+    expect(parseServerMessage(raw)).toEqual({
+      type: "welcome",
+      protocolVersion: 5,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+      resumeToken: "opaque-1",
+    });
+
+    // Absent token is still a good welcome: it means resuming is
+    // unavailable, not that the frame is garbage.
+    const bare = JSON.stringify({
+      type: "welcome",
+      protocolVersion: 5,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+    });
+
+    expect(parseServerMessage(bare)).not.toBeNull();
+    expect(parseServerMessage(bare)).not.toHaveProperty("resumeToken");
   });
 
   it("rejects malformed variants of every type", () => {
@@ -432,6 +483,14 @@ describe("parseServerMessage", () => {
       '{"type":"peer-left","peerId":7}',
       '{"type":"peer-renamed","peerId":7,"displayName":"x"}',
       '{"type":"peer-renamed","peerId":"x","displayName":" padded "}',
+      // v5 strictness: a v4 PeerView (no `connected`) no longer parses —
+      // that is exactly what the version bump buys.
+      '{"type":"peer-joined","peer":{"id":"x","displayName":"y","isVisitor":true}}',
+      '{"type":"peer-joined","peer":{"id":"x","displayName":"y","isVisitor":true,"connected":"yes"}}',
+      '{"type":"peer-disconnected","peerId":7}',
+      '{"type":"peer-reconnected"}',
+      // resumeToken present but not a string = malformed welcome.
+      '{"type":"welcome","protocolVersion":5,"you":{"id":"a","displayName":"y","isVisitor":true,"connected":true},"peers":[],"producers":[],"resumeToken":7}',
       '{"type":"error","code":"made-up"}',
       '{"type":"error"}',
       '{"type":"totally-new"}',

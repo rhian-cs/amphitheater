@@ -3780,3 +3780,41 @@ expression). Behavior identical; restore now reads one boot instant
 instead of a now() per row. Gates re-run: 161/161, typecheck, lint,
 e2e 8/8. **Maintainer direction: the persistence release is 0.2.0**
 (protocol v5 lands with it — ROOM2+); recorded here and in the plan.
+
+## 2026-10-18 · ROOM2: protocol v5 — the wire learns about survival
+
+Task 11's second slice: `PROTOCOL_VERSION` 4 → 5. Types, parsers,
+constants — nothing behavioral yet (no endpoint sends a ping, no
+client reconnects; ROOM3/ROOM4 switch those on). The bump IS the
+slice: v4 clients meeting a v5 server get the clean upgrade error,
+and the v4 PeerView (no `connected`) intentionally no longer parses.
+
+- `shared/src/protocol.ts`: PeerView gains `connected: boolean`
+  (false only during the server's grace window — never in
+  peer-joined/welcome, which describe attached sockets; wsJoin's
+  peerView stamps true, the one production construction site). New
+  client frames `join.resumeToken?` (same presence rule as `token`:
+  absent fine, present-but-not-string malformed) and `ping`; new
+  server frames `welcome.resumeToken?` (absent = resuming
+  unavailable, deliberately tolerant on the wire), `peer-disconnected`
+  / `peer-reconnected` (grace-window presence flips), `pong`. Timing
+  constants — one truth, both ends test against:
+  PING_INTERVAL_MS 10 s, PONG_TIMEOUT_MS 15 s, SERVER_GRACE_MS 75 s,
+  CLIENT_GIVE_UP_MS 60 s, with the deliberate asymmetry documented at
+  the source: grace outlives give-up so a client still inside its own
+  retry window always reclaims its peer.
+- Ripple: every PeerView literal in tests gained `connected: true`
+  (13 deep-equal fixtures across ws/roomSocket/roomState/
+  useRoomSocket/RoomStatus); roomState's join fixture now pins v5.
+
+Tests: server 161 → 166 (`test/protocolFrames.test.ts` pins the
+client-frame parser edge cases — bare ping, unknown-field tolerance,
+resumeToken round-trip/omission/non-string rejection); client 288 →
+289 (roomSocket's parseServerMessage describe covers the v5 frames,
+the welcome-with-token round-trip, and v5 strictness: a v4 PeerView
+parses to null). Gates: typecheck PASS, lint PASS (9 pre-existing),
+desktop 70/70, browser e2e 8/8 — after rebuilding shared+server+
+client dists (the e2e webServer boots the BUILT server; a stale
+client dist sent a v4 join and ate a protocol-mismatch, which is the
+skew guard working exactly as designed). CONTEXT status line +
+server section updated.
