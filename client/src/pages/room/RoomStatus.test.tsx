@@ -18,11 +18,14 @@ function renderStatus(
   share: ScreenShareState = { phase: "idle" },
   watched: readonly WatchedShare[] = [],
   audio?: ShareAudioPickerProps,
+  extra: { reconnect?: { secondsLeft: number } | null; onRetry?: () => void } = {},
 ): HTMLElement {
   const { container } = render(
     <RoomStatus
       roomId={ROOM_ID}
       connection={connection}
+      reconnect={extra.reconnect ?? null}
+      onRetry={extra.onRetry ?? vi.fn()}
       share={share}
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
@@ -60,6 +63,65 @@ describe("RoomStatus", () => {
     );
   });
 
+  it("banners a reconnecting outage over the frozen room (ROOM4)", () => {
+    renderStatus(
+      { phase: "reconnecting", joined: { ...JOINED } },
+      { phase: "idle" },
+      [],
+      undefined,
+      { reconnect: { secondsLeft: 47 } },
+    );
+
+    const banner = screen.getByRole("status");
+
+    expect(banner.textContent).toContain("47");
+    expect(banner.textContent).toContain("Lost the connection");
+
+    // The frozen room stays honest beneath: roster (with its count)
+    // and header still render, dimmed and inert.
+    expect(screen.getByRole("button", { name: "In the room" })).toBeTruthy();
+  });
+
+  it("banners reconnecting over the pulse when dropped mid-handshake", () => {
+    const { textContent } = renderStatus(
+      { phase: "reconnecting", joined: null },
+      { phase: "idle" },
+      [],
+      undefined,
+      { reconnect: { secondsLeft: 60 } },
+    );
+
+    expect(textContent).toContain("Lost the connection");
+    expect(textContent).toContain("Connecting to the room");
+    expect(screen.queryByRole("button", { name: "In the room" })).toBeNull();
+  });
+
+  it("give-up copy carries a manual retry (ROOM4)", () => {
+    const onRetry = vi.fn();
+
+    renderStatus(
+      { phase: "ended", reason: "reconnect-timeout" },
+      { phase: "idle" },
+      [],
+      undefined,
+      { onRetry },
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Couldn't get back into the room",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("verdict ends stay final — no retry button for server verdicts", () => {
+    renderStatus({ phase: "ended", reason: "room-full" });
+
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("heads the room with the id and a copy-the-link button", () => {
     renderStatus(JOINED);
 
@@ -77,6 +139,22 @@ describe("RoomStatus", () => {
     expect(writeText).toHaveBeenCalledWith(
       `http://localhost:3000/r/${ROOM_ID}`,
     );
+  });
+
+  it("marks grace-window peers in the roster, never the self row (ROOM5)", () => {
+    renderStatus({
+      ...JOINED,
+      peers: JOINED.peers.map((peer) =>
+        peer.id === "bbbb" ? { ...peer, connected: false } : peer,
+      ),
+    });
+
+    openRoster();
+
+    expect(screen.getByLabelText("Connection lost")).toBeTruthy();
+    // Exactly one icon: bold-lynx wobbled; the self row never carries
+    // its own outage — that is the banner's story (ROOM4).
+    expect(screen.getAllByLabelText("Connection lost")).toHaveLength(1);
   });
 
   it("carries the roster behind its button: you first, then peers", () => {

@@ -169,7 +169,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerSetupRoute(app, opts.db);
   registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms, media, netHistory });
   registerHealthRoute(app);
-  registerRoomRoutes(app, { auth: opts.auth, rooms });
+  registerRoomRoutes(app, { auth: opts.auth, rooms, media });
   registerRoomWebSocket(app, rooms, media, {
     allowedOrigins: opts.allowedOrigins,
     // Audit L3: account joins resolve through the sessions session.ts

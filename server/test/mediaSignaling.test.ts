@@ -117,7 +117,8 @@ function closed(socket: WebSocket): Promise<void> {
     if (socket.readyState === WebSocket.CLOSED) return resolve();
 
     socket.once("close", () => resolve());
-    socket.close();
+    // ROOM4b: deliberate leave = 1000, like a browser's close().
+    socket.close(1000);
   });
 }
 
@@ -367,7 +368,7 @@ describe("media signaling (4a)", () => {
     });
     await viewer.next("consumed");
 
-    await closed(sharer.socket);
+    sharer.socket.terminate(); // ROOM4b: 1006 — a drop, not a leave
 
     await viewer.next("producer-closed");
     await viewer.next("consumer-closed");

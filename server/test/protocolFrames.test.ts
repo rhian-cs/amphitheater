@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { parseClientMessage, PROTOCOL_VERSION } from "@amphi/shared/protocol";
+import {
+  parseClientMessage,
+  parseLeaveReceipt,
+  PROTOCOL_VERSION,
+} from "@amphi/shared/protocol";
 
 /**
  * ROOM2 (task 11): unit pins for the v5 client-frame parser additions.
@@ -63,5 +67,27 @@ describe("parseClientMessage: v5 additions", () => {
     });
 
     expect(parseClientMessage(frame)).toBeNull();
+  });
+});
+
+describe("parseLeaveReceipt (ROOM4b)", () => {
+  it("parses the beacon's one-field body", () => {
+    expect(parseLeaveReceipt({ resumeToken: "opaque-1" })).toEqual({
+      resumeToken: "opaque-1",
+    });
+  });
+
+  it("misses on absence, wrong shape, and wrong type — never throws", () => {
+    expect(parseLeaveReceipt(undefined)).toBeNull();
+    expect(parseLeaveReceipt(null)).toBeNull();
+    expect(parseLeaveReceipt({})).toBeNull();
+    expect(parseLeaveReceipt({ resumeToken: 7 })).toBeNull();
+    expect(parseLeaveReceipt("opaque-1")).toBeNull();
+  });
+
+  it("ignores unknown fields like every other wire shape", () => {
+    expect(
+      parseLeaveReceipt({ resumeToken: "opaque-1", extra: true }),
+    ).toEqual({ resumeToken: "opaque-1" });
   });
 });

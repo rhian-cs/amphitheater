@@ -17,23 +17,33 @@ import type { ProducerEvent } from "./roomSocket";
  * imperative surface.
  */
 
-/** Why the connection ended: the server's code, or the network's silence. Media codes can't — they answer requests, they don't kill connections. */
+/** Why the connection ended: the server's code, the network's silence,
+ * or the reconnect loop running out of road (ROOM4). Media codes can't —
+ * they answer requests, they don't kill connections. */
 export type EndedReason =
-  Exclude<RoomErrorCode, MediaErrorCode> | "connection-lost";
+  | Exclude<RoomErrorCode, MediaErrorCode>
+  | "connection-lost"
+  | "reconnect-timeout";
+
+/** The joined view of the room, shared by `joined` and (frozen)
+ * `reconnecting` — so a drop freezes the UI beneath the banner instead
+ * of blanking it, and the watcher keeps its peer id through a blip
+ * (server-side consumers survive grace; ROOM3). */
+export type JoinedView = {
+  you: PeerId;
+  yourName: string;
+  /** The server's verdict on this join (audit L3): true = joined
+   * without a resolvable token, badge and all. From welcome.you —
+   * never the client's own idea. */
+  isSelfVisitor: boolean;
+  peers: PeerView[];
+};
 
 /** The room connection as the UI sees it — one phase at a time. */
 export type RoomConnection =
   | { phase: "connecting" }
-  | {
-      phase: "joined";
-      you: PeerId;
-      yourName: string;
-      /** The server's verdict on this join (audit L3): true = joined
-       * without a resolvable token, badge and all. From welcome.you —
-       * never the client's own idea. */
-      isSelfVisitor: boolean;
-      peers: PeerView[];
-    }
+  | { phase: "joined" } & JoinedView
+  | { phase: "reconnecting"; joined: JoinedView | null }
   | { phase: "ended"; reason: EndedReason };
 
 export function isJoined(
@@ -109,14 +119,83 @@ export function applyPeerRenamed(
 }
 
 /**
- * The socket closed. A close after a server error keeps the error
- * (the code is the story); any other close — mid-handshake or
- * mid-room — is a lost connection.
+ * A peer's socket dropped: the seat stays (server grace, ROOM3), the
+ * row just says so. Frames only arrive while joined — the frozen
+ * reconnecting roster is rebuilt by the next welcome, not patched.
+ */
+export function applyPeerDisconnected(
+  connection: RoomConnection,
+  peerId: PeerId,
+): RoomConnection {
+  return isJoined(connection)
+    ? {
+        ...connection,
+        peers: connection.peers.map((peer) =>
+          peer.id === peerId ? { ...peer, connected: false } : peer,
+        ),
+      }
+    : connection;
+}
+
+/** A grace-window peer came back on a new socket — icon off, row stays. */
+export function applyPeerReconnected(
+  connection: RoomConnection,
+  peerId: PeerId,
+): RoomConnection {
+  return isJoined(connection)
+    ? {
+        ...connection,
+        peers: connection.peers.map((peer) =>
+          peer.id === peerId ? { ...peer, connected: true } : peer,
+        ),
+      }
+    : connection;
+}
+
+/**
+ * The socket closed. ROOM4: a close is no longer an obituary — the
+ * joined view FREEZES under a reconnecting phase (the retry loop in
+ * roomSocket.ts owns the clock and the attempts); only user ends and
+ * server verdicts end, and the loop's give-up lands via applyGaveUp.
  */
 export function applyClosed(connection: RoomConnection): RoomConnection {
+  switch (connection.phase) {
+    case "joined":
+      return {
+        phase: "reconnecting",
+        joined: {
+          you: connection.you,
+          yourName: connection.yourName,
+          isSelfVisitor: connection.isSelfVisitor,
+          peers: connection.peers,
+        },
+      };
+    case "connecting":
+      return { phase: "reconnecting", joined: null };
+    default:
+      // Already reconnecting (a superseded attempt's late close) or
+      // ended (a close after a verdict keeps the verdict).
+      return connection;
+  }
+}
+
+/** The retry loop ran out of road: this is the one ended state the
+ * client itself manufactures (the banner's countdown hit zero). */
+export function applyGaveUp(connection: RoomConnection): RoomConnection {
   return connection.phase === "ended"
     ? connection
-    : { phase: "ended", reason: "connection-lost" };
+    : { phase: "ended", reason: "reconnect-timeout" };
+}
+
+/** This peer's id while it holds a seat — through a blip too, so the
+ * watcher (and its consumers) survive grace instead of blinking out
+ * at the first dropped socket. Undefined before the first join and
+ * after the session truly ends. */
+export function currentYou(connection: RoomConnection): PeerId | undefined {
+  if (connection.phase === "joined") return connection.you;
+  if (connection.phase === "reconnecting") return connection.joined?.you;
+
+  return undefined;
 }
 
 /* ---- producers transitions ------------------------------------------ */

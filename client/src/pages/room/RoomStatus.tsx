@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { RotateCw, WifiOff } from "lucide-react";
 import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../roomState";
 import type { ShareProfileId } from "../../media/shareProfile";
@@ -16,6 +17,7 @@ import { ShareTiles } from "./ShareTiles";
  * a connection — EndedReason excludes them, this table proves it. */
 const ENDED_COPY_KEYS = {
   "connection-lost": "room.live.ended.connectionLost",
+  "reconnect-timeout": "room.live.ended.reconnectTimeout",
   "protocol-mismatch": "room.live.ended.protocolMismatch",
   "room-full": "room.live.ended.roomFull",
   "room-not-found": "room.live.ended.roomNotFound",
@@ -29,6 +31,8 @@ const ENDED_COPY_KEYS = {
 export function RoomStatus({
   roomId,
   connection,
+  reconnect,
+  onRetry,
   share,
   shareProfileId,
   onShareProfileChange,
@@ -40,6 +44,10 @@ export function RoomStatus({
 }: {
   roomId: string;
   connection: RoomConnection;
+  /** The retry loop's countdown, while it owns the session (ROOM4). */
+  reconnect: { secondsLeft: number } | null;
+  /** Manual second chance after give-up (ROOM4). */
+  onRetry: () => void;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
@@ -77,13 +85,81 @@ export function RoomStatus({
           audio={audio}
         />
       );
+    case "reconnecting":
+      return (
+        <div className="flex min-h-0 flex-1 flex-col text-left">
+          <ReconnectBanner secondsLeft={reconnect?.secondsLeft ?? 0} />
+          {connection.joined ? (
+            // The frozen room beneath the banner (ROOM4): dimmed and
+            // inert — the roster, tiles and controls stay honest
+            // instead of blanking, and unfreeze on the next welcome.
+            <div
+              aria-busy="true"
+              className="pointer-events-none flex min-h-0 flex-1 flex-col opacity-60"
+            >
+              <JoinedRoom
+                roomId={roomId}
+                you={connection.joined.yourName}
+                isSelfVisitor={connection.joined.isSelfVisitor}
+                peers={connection.joined.peers}
+                share={share}
+                shareProfileId={shareProfileId}
+                onShareProfileChange={onShareProfileChange}
+                watched={watched}
+                onStartShare={onStartShare}
+                onStopShare={onStopShare}
+                onCancelShare={onCancelShare}
+                audio={audio}
+              />
+            </div>
+          ) : (
+            // Dropped before the first welcome: nothing to freeze —
+            // the connecting pulse under the banner says what's true.
+            <p className="mt-6 animate-pulse text-neutral-400">
+              {t("room.live.connecting")}
+            </p>
+          )}
+        </div>
+      );
     case "ended":
       return (
-        <p role="alert" className="mt-6 text-red-400">
-          {t(ENDED_COPY_KEYS[connection.reason])}
-        </p>
+        <div className="mt-6">
+          <p role="alert" className="text-red-400">
+            {t(ENDED_COPY_KEYS[connection.reason])}
+          </p>
+          {/* Give-up is the one end the client itself caused (ROOM4) —
+              and the one it can undo with a click, same identity. */}
+          {connection.reason === "reconnect-timeout" && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-neutral-700 px-3 py-1.5 text-sm text-neutral-300 transition hover:border-primary hover:text-primary-strong"
+            >
+              <RotateCw className="size-4" aria-hidden />
+              {t("room.live.reconnect.retry")}
+            </button>
+          )}
+        </div>
       );
   }
+}
+
+/** The retry loop's face (ROOM4): what happened, how long the seat
+ * is being held, zero affordances — the loop is driving. */
+function ReconnectBanner({ secondsLeft }: { secondsLeft: number }) {
+  const { t } = useTranslation();
+
+  return (
+    <div
+      role="status"
+      className="mt-4 flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-sm text-amber-300"
+    >
+      <WifiOff className="size-4 shrink-0" aria-hidden />
+      <span>
+        {t("room.live.reconnecting.banner", { seconds: secondsLeft })}
+      </span>
+    </div>
+  );
 }
 
 function JoinedRoom({
@@ -119,13 +195,17 @@ function JoinedRoom({
   // Tiles never show this peer's own share (local preview covers it),
   // so a missing peer can only be a race — a name is still owed, but
   // no badge: an unknown peer's standing is unknown, and a wrong tag
-  // is worse than none.
-  const nameOf = (peerId: PeerId): { name: string; isVisitor: boolean } => {
+  // is worse than none. `connected` defaults optimistic for the same
+  // reason; the roster knows better (it holds the full row).
+  const nameOf = (
+    peerId: PeerId,
+  ): { name: string; isVisitor: boolean; connected: boolean } => {
     const peer = peers.find((entry) => entry.id === peerId);
 
     return {
       name: peer?.displayName ?? t("room.live.watch.unknownSharer"),
       isVisitor: peer?.isVisitor ?? false,
+      connected: peer?.connected ?? true,
     };
   };
 

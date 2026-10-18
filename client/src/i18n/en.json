@@ -228,7 +228,8 @@
         "invalidMessage": "The room dropped this connection.",
         "invalidState": "The server closed this connection: signed-in members join under their account name and can't rename. Reload to rejoin.",
         "rateLimited": "Too many messages — the room dropped this connection.",
-        "serverRestarting": "The server restarted — reload to rejoin. The room lives on."
+        "serverRestarting": "The server restarted — reload to rejoin. The room lives on.",
+        "reconnectTimeout": "Couldn't get back into the room in time — the room lives on. Try again."
       },
       "share": {
         "action": "Share your screen",
@@ -276,11 +277,19 @@
         "unpin": "Unpin",
         "pip": "Picture in picture",
         "exitPip": "Exit picture in picture",
-        "unknownSharer": "Someone"
+        "unknownSharer": "Someone",
+        "disconnectedSharer": "Sharer's connection lost"
       },
       "idLabel": "Room ID",
       "copyLink": "Copy room link",
-      "copied": "Copied"
+      "copied": "Copied",
+      "reconnecting": {
+        "banner": "Lost the connection — getting you back… {{seconds}}s left to hold your seat."
+      },
+      "reconnect": {
+        "retry": "Try again"
+      },
+      "rosterDisconnected": "Connection lost"
     },
     "waiting": {
       "title": "Nobody is sharing yet",

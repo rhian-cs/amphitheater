@@ -107,8 +107,17 @@ function closed(socket: WebSocket): Promise<void> {
     if (socket.readyState === WebSocket.CLOSED) return resolve();
 
     socket.once("close", () => resolve());
-    socket.close();
+    // ROOM4b: bare close() sends NO code (1005 = ambiguous → grace);
+    // a deliberate leave in a test says 1000, like a browser does.
+    socket.close(1000);
   });
+}
+
+/** ROOM4b's honest drop simulation: terminate() destroys the transport
+ * with NO close frame, so the server sees 1006 — link trouble, grace —
+ * where a plain close() would read 1000 = deliberate leave. */
+function severed(socket: WebSocket): void {
+  socket.terminate();
 }
 
 async function joinRoom(
@@ -197,7 +206,7 @@ describe("ws room core (2c-1)", () => {
     const first = await joinRoom(roomId);
     const second = await joinRoom(roomId);
 
-    await closed(first.socket);
+    severed(first.socket);
 
     // Task 11: the drop itself only flags the seat — the peer's roster
     // entry lives on through the grace window.
@@ -351,7 +360,7 @@ describe("ws room core (2c-1)", () => {
 
     expect(before.json().peerCount).toBe(2);
 
-    await closed(first.socket);
+    severed(first.socket);
     // The grace window counts the detached peer as seated; expiry is
     // what frees the seat — peer-left says it happened.
     await nextMessage<PeerDisconnectedMessage>(second.socket);
@@ -686,6 +695,154 @@ describe("identity: visitor badge + account joins (L3)", () => {
   });
 });
 
+describe("close-code honesty (ROOM4b)", () => {
+  it("a clean close (1000) is a deliberate leave — no grace ghost", async () => {
+    const app = await startServer({ graceMs: 60_000 });
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    await closed(first.socket); // plain close = code 1000
+
+    // peer-left, immediately — never peer-disconnected, never a
+    // grace-window ghost row for a seat that chose to go.
+    const left = await nextMessage<PeerLeftMessage>(witness.socket);
+
+    expect(left).toEqual({ type: "peer-left", peerId: first.welcome.you.id });
+
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/rooms/${roomId}`,
+    });
+
+    expect(after.json().peerCount).toBe(1);
+  });
+
+  it("Going Away (1001 — tab close, navigation) leaves just the same", async () => {
+    const app = await startServer({ graceMs: 60_000 });
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    first.socket.close(1001, "going away");
+
+    const left = await nextMessage<PeerLeftMessage>(witness.socket);
+
+    expect(left).toEqual({ type: "peer-left", peerId: first.welcome.you.id });
+  });
+
+  it("the client's retry close (4002) opens grace like a broken link", async () => {
+    const app = await startServer({ graceMs: 60 });
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    first.socket.close(4002, "retrying");
+
+    // Link trouble, not a leave: the seat waits out grace, then goes.
+    const dropped = await nextMessage<PeerDisconnectedMessage>(witness.socket);
+
+    expect(dropped.peerId).toBe(first.welcome.you.id);
+
+    const left = await nextMessage<PeerLeftMessage>(witness.socket);
+
+    expect(left).toEqual({ type: "peer-left", peerId: first.welcome.you.id });
+  });
+
+  it("a leave receipt (keepalive beacon) tears the seat down at once", async () => {
+    const app = await startServer({ graceMs: 60_000 });
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    // What pagehide sends when a window dies: a tiny POST carrying
+    // the seat's current token — no ws close frame ever arrives.
+    const receipt = await app.inject({
+      method: "POST",
+      url: `/api/rooms/${roomId}/leave`,
+      payload: { resumeToken: first.welcome.resumeToken },
+    });
+
+    expect(receipt.statusCode).toBe(204);
+
+    const left = await nextMessage<PeerLeftMessage>(witness.socket);
+
+    expect(left).toEqual({ type: "peer-left", peerId: first.welcome.you.id });
+
+    const after = await app.inject({
+      method: "GET",
+      url: `/api/rooms/${roomId}`,
+    });
+
+    expect(after.json().peerCount).toBe(1);
+  });
+
+  it("leave receipts miss silently — wrong token, unknown room, no body", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    for (const miss of [
+      { url: `/api/rooms/${roomId}/leave`, payload: { resumeToken: "nope" } },
+      { url: "/api/rooms/0123456789abcdef/leave", payload: { resumeToken: "x" } },
+      { url: `/api/rooms/${roomId}/leave`, payload: {} },
+    ]) {
+      const reply = await app.inject({
+        method: "POST",
+        url: miss.url,
+        payload: miss.payload,
+      });
+
+      expect(reply.statusCode).toBe(204);
+    }
+
+    // Nothing tore down: no frame reached the witness, and the seat
+    // still stands in the public count.
+    let heard = false;
+    witness.socket.on("message", () => {
+      heard = true;
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(heard).toBe(false);
+
+    const room = await app.inject({
+      method: "GET",
+      url: `/api/rooms/${roomId}`,
+    });
+
+    expect(room.json().peerCount).toBe(2);
+  });
+
+  it("rejoin after a deliberate leave shows one row — no duplicate ghost", async () => {
+    const app = await startServer({ graceMs: 60_000 });
+    const roomId = await createRoom(app);
+    const witness = await joinRoom(roomId, "bold-lynx");
+    const first = await joinRoom(roomId, "amber-otter");
+
+    await closed(first.socket); // tab close…
+    await nextMessage<PeerLeftMessage>(witness.socket);
+
+    // …and back again: a reload mints a fresh identity (token is
+    // memory-per-mount by design), so the roster must show ONE
+    // amber-otter — the ghost must not outlive the round trip.
+    await joinRoom(roomId, "amber-otter");
+    const announced = await nextMessage<PeerJoinedMessage>(witness.socket);
+
+    expect(announced.peer.displayName).toBe("amber-otter");
+
+    const snapshot = await joinRoom(roomId, "third-lynx");
+
+    expect(
+      snapshot.welcome.peers.filter(
+        (peer) => peer.displayName === "amber-otter",
+      ),
+    ).toHaveLength(1);
+  });
+});
+
 describe("grace + resume + heartbeat (ROOM3)", () => {
   it("hands every joiner an opaque resume token", async () => {
     const app = await startServer();
@@ -701,7 +858,7 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     const first = await joinRoom(roomId, "amber-otter");
     const witness = await joinRoom(roomId, "bold-lynx");
 
-    await closed(first.socket);
+    severed(first.socket);
     const dropped = await nextMessage<PeerDisconnectedMessage>(witness.socket);
 
     expect(dropped.peerId).toBe(first.welcome.you.id);
@@ -745,7 +902,7 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     const first = await joinRoom(roomId, "amber-otter");
     const witness = await joinRoom(roomId, "bold-lynx");
 
-    await closed(first.socket);
+    severed(first.socket);
     await nextMessage<PeerDisconnectedMessage>(witness.socket);
 
     const late = await joinRoom(roomId);

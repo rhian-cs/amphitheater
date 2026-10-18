@@ -3888,3 +3888,124 @@ the heartbeat witness must itself ping (a silent witness is
 terminated by the same watchdog it's watching — healthy v5 clients
 ping), and `nextFrameOf` filters the witness's own pongs. CONTEXT
 status + Room concept updated.
+
+## 2026-10-18 · ROOM4+ROOM5+ROOM4b: the client fights for its seat
+
+Task 11's fourth slice (ROOM5's presence icons folded in, as the plan
+blessed): a dropped connection is now an outage the client works, not
+a page it surrenders. Server untouched except one parser list.
+
+- `roomState.ts`: the joined view became a shared `JoinedView`
+  snapshot, and `applyClosed` freezes it under a new `reconnecting`
+  phase (mid-handshake drops reconnect with `joined: null`) — a close
+  is no longer an obituary. `applyGaveUp` manufactures the one
+  client-made ended verdict (`reconnect-timeout`); `applyPeerDisconnected`
+  /`applyPeerReconnected` toggle `connected` on roster rows; `currentYou`
+  holds the seat id through a blip so the watcher (and its consumers,
+  alive server-side through grace) never blink out.
+- `roomSocket.ts`: `connectToRoom` gains opts — `resumeToken` rides
+  the join frame, injectable heartbeat (ping every PING_INTERVAL_MS
+  once welcomed — never before: pre-join pings are invalid-state;
+  ANY inbound frame stamps liveness; silence past PONG_TIMEOUT_MS
+  fires `onUnresponsive` and closes — the loop is told BEFORE the
+  close because a half-open socket's own close event can lag by
+  TCP-timeout minutes) — plus dispatch for peer-disconnected/
+  peer-reconnected/pong. `openRoomSession` is the retry loop: one
+  attempt at a time under a generation counter (a superseded
+  attempt's late close is inert), backoff 1 s → 2 s → 4 s → 8 s cap,
+  CLIENT_GIVE_UP_MS (60 s, inside the server's 75 s grace — a client
+  still trying always reclaims) from the FIRST drop, token from the
+  latest welcome (rotated server-side per resume, memory-only here —
+  a reload mints a fresh identity anyway). `server-restarting` is a
+  head start, not a verdict: instant onReconnecting, no onRejected.
+  Fatal verdicts stop the loop — reconnecting can't fix "room gone".
+- `useRoomSocket.ts`: the loop lives inside the identity-keyed
+  effect — the v0.1.4 session latch is untouched (deps gain a retry
+  epoch only). Surfaces `reconnect: { secondsLeft }` (1 s ticker off
+  the loop's deadline) and `retry()` (epoch bump → session remount,
+  the manual second chance after give-up).
+- `RoomLive.tsx`: `you` now reads `currentYou` — the share and the
+  watched tiles ride out blips (server-side producers/consumers never
+  died); only terminal ends stop the capture. The plan's shareClient
+  re-publish path proved moot once ROOM3 kept transports through
+  grace: there is nothing to re-publish.
+- `RoomStatus.tsx`: reconnecting branch — amber banner (role=status,
+  countdown, i18n) over the frozen room (dimmed, pointer-events-none)
+  or over the connecting pulse when nothing froze; give-up copy
+  carries a Try again button (verdict ends stay final). ROOM5 icons:
+  Roster rows and ShareTile chips get WifiOff for grace-window peers
+  (amber, aria-labelled; the self row never — own outages are the
+  banner's story).
+- Shared fix caught by the new tests: `ROOM_ERROR_CODES` (the error
+  parser's acceptance list) never gained `server-restarting` in
+  ROOM2 — clients silently DROPPED the sweep's goodbye frame; the
+  type carried the code but the runtime list didn't. The controller
+  test asserting "head start, not a verdict" is what exposed it.
+
+ROOM4b (close-code honesty) — folded in after a maintainer test
+session flagged the semantics: grace ghosts for deliberate leaves
+("left and rejoined, old user still shows") and offline signals
+that never fired. The close code is the one honest intent signal
+the wire carries: browsers emit 1000/1001 ONLY for page-chosen
+closes, so the server's close handler branches — 1000/1001 = a
+deliberate leave, full teardown NOW (stale-close guarded), no ghost
+row for a seat that chose to go; everything else (1006 transport
+death, 1005 bare node-ws closes = unknown intent conservatively
+waits, the watchdog's terminate, the sweep's 4001, the client's new
+CLIENT_RETRY_CLOSE_CODE 4002) = a broken or rotating link → grace.
+The client tags its recovery closes 4002 so its own watchdog
+rotations never read as leaves.
+
+Second round, same report: REAL window closes still ghosted —
+because Chrome destroys the renderer without flushing ANY ws close
+frame, so neither the browser's own 1001 nor our pagehide close(1000)
+reaches the wire (Playwright's context.close() is politer than a
+human clicking X, which is why e2e passed while manual tests
+ghosted). The robust channel is the one built for page death:
+`POST /api/rooms/:id/leave` — a keepalive fetch (the ONE send the
+browser guarantees to flush during teardown) carrying the seat's
+current resume token, fired from `pagehide` (!persisted — bfcache is
+not a leave) via the session's `leave()`. The token is the authority
+(128-bit per-join secret — no session, no cookie, no origin dance);
+uniform 204 for every miss so a wrong token learns nothing. The
+body parses via `parseLeaveReceipt` in shared/protocol.ts (review
+round: wire shapes don't live in route handlers) — the join frame's
+presence rule, absent-or-malformed is a miss, never a 500. The
+cascade (`removePeerAndAnnounce`, now exported) is shared by grace
+expiry, the deliberate-close branch, and the receipt route. App-side
+`close()` also became 1000-by-definition (a close from the app is
+always deliberate: unmount, leave, session teardown). Test-harness
+find along the way: useRoomSocket.test.tsx never registered RTL
+auto-cleanup (vitest without globals) — every test's hook leaked its
+pagehide listener into the next, and the beacon fired N times for
+one dispatch; `afterEach(cleanup)` is the fix. Heartbeat tuned to match the complaint that detection took
+too long: PING_INTERVAL_MS 10 s → 5 s, PONG_TIMEOUT_MS 15 s → 8 s
+(worst-case detection one interval + timeout ≈ 13 s; 2 frames/10 s
+still « the 20/10 s limiter budget). Two diagnostics recorded for
+future sessions: DevTools "Offline" (and same-host loopback)
+frequently does NOT cut established WebSockets — the machinery
+correctly reported nothing because nothing died (verify with a
+killed server process or a Playwright setOffline probe); and node
+ws's bare close() sends NO code (server sees 1005), where browsers
+always send 1000/1001 — test helpers now close(1000) explicitly
+and `severed()` (terminate) is the honest drop simulation.
+
+Tests: client 289 → 321 — roomState (freeze/give-up/currentYou/peer
+toggles, supersede idempotence), roomSocket (heartbeat: pings on
+interval/never pre-join, watchdog closes + tells first + CLOSES WITH
+4002, pongs reset; loop: token carry, backoff table, welcome resets
+outage, give-up fires once then stays dead, server-restarting vs
+fatal verdicts, close() cancels, stale closes inert, leave()
+beacons the rotation-latest token + closes 1000), useRoomSocket
+(freeze with countdown, mid-handshake null, wire toggles, give-up
+via fake timers, manual retry remounts, pagehide beacons + ends the
+session / bfcache keeps it), RoomStatus (banner over frozen room, banner over
+pulse, give-up retry button, verdicts stay final, roster icon),
+ShareTile (grace chip). Server 180 → 189 (close-code honesty: clean
+1000 leaves now, 1001 Going Away leaves now, 4002 opens grace,
+rejoin-after-leave shows one row; leave receipts tear the seat down
+at once, and miss silently — wrong token, unknown room, no body). Gates: typecheck PASS, lint PASS
+(9 pre-existing), desktop 70, browser e2e 8/8 (the room e2e's
+parting assertion restored to count → 1 — close-code honesty proven
+against a real browser), desktop e2e 3/3. CONTEXT status + Data/
+realtime note; plan doc updated.

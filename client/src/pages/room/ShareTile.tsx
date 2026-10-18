@@ -9,6 +9,7 @@ import {
   PinOff,
   Volume2,
   VolumeX,
+  WifiOff,
 } from "lucide-react";
 import type { WatchedShare } from "../../media/watchClient";
 import { useShareVideo } from "./useShareVideo";
@@ -34,6 +35,7 @@ export function ShareTile({
   share,
   name,
   isVisitor,
+  connected = true,
   pinned = false,
   onTogglePin,
 }: {
@@ -42,6 +44,9 @@ export function ShareTile({
   /** The sharer's standing (audit L3): tagged when anonymous — a
    * badge-less chip is a server-guaranteed account name. */
   isVisitor: boolean;
+  /** False while the sharer rides out the grace window (ROOM3): the
+   * stream keeps flowing server-side; the chip says the link wobbled. */
+  connected?: boolean;
   /** True while this tile holds the stage (pinned/spotlight). */
   pinned?: boolean;
   /** Provide to show the pin control; the parent owns pin state. */
@@ -82,6 +87,12 @@ export function ShareTile({
       <span className="absolute bottom-2 left-2 flex max-w-[60%] items-baseline gap-1 truncate rounded-md bg-black/60 px-2.5 py-1 text-sm font-medium text-white transition-opacity group-hover:opacity-15 hover:opacity-100!">
         <span className="truncate">{name}</span>
         {isVisitor && <VisitorTag className="text-white/70" />}
+        {!connected && (
+          <WifiOff
+            className="size-3.5 shrink-0 text-amber-300"
+            aria-label={t("room.live.watch.disconnectedSharer")}
+          />
+        )}
       </span>
 
       {/* Controls, bottom-right: invisible (and click-through) until

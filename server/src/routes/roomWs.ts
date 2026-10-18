@@ -246,11 +246,34 @@ function handleConnection(
     });
   });
 
-  socket.on("close", () => {
+  socket.on("close", (code: number) => {
     clearTimeout(joinTimer);
     clearInterval(watchdog);
 
     if (!session) return;
+
+    const { peerId } = session;
+
+    // ROOM4b — close-code honesty: the close code is the one honest
+    // intent signal the wire carries. Browsers emit 1000/1001 only
+    // for page-chosen closes (ws.close(), tab close, navigation) — a
+    // deliberate leave: run the full cascade NOW, no ghost row for
+    // the roster to mourn. Everything else — 1006 (transport died,
+    // no close frame), this server's own watchdog terminate, the
+    // restart sweep's 4001, the client's recovery 4002 — is a broken
+    // or rotating link: grace, and the seat waits for a resume.
+    if (code === 1000 || code === 1001) {
+      // Stale-close guard (same discipline as markDisconnected's): a
+      // resume already re-attached a NEW socket, or grace owns the
+      // seat — this close must not tear down either.
+      const peer = rooms.getPeer(roomId, peerId);
+
+      if (!peer || peer.socket !== socket) return;
+
+      removePeerAndAnnounce(rooms, media, roomId, peerId, gate.log);
+
+      return;
+    }
 
     // Task 11: a dropped socket no longer ends the peer — it enters
     // the grace window (roster entry flagged via peer-disconnected,
@@ -259,8 +282,6 @@ function handleConnection(
     // runs the full teardown. markDisconnected's socket argument is
     // the swap-race guard: a close arriving after a successful resume
     // must not null the NEW socket.
-    const { peerId } = session;
-
     if (!rooms.markDisconnected(roomId, peerId, socket)) return;
 
     broadcastFrame(rooms, roomId, {
@@ -289,7 +310,11 @@ function handleConnection(
   });
 }
 
-function removePeerAndAnnounce(
+/** The full leave cascade — registry, media, announcements — shared
+ * by the grace expiry, the deliberate-close branch, and the
+ * leave-receipt route (ROOM4b). Idempotent per peer (removePeer
+ * reports membership). */
+export function removePeerAndAnnounce(
   rooms: RoomRegistry,
   media: Media,
   roomId: string,

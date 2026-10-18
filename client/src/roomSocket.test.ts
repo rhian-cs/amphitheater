@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import type { WelcomeMessage } from "@amphi/shared/protocol";
 import { PROTOCOL_VERSION, parseServerMessage } from "@amphi/shared/protocol";
 import { describe, expect, it, vi } from "vitest";
 import {
   connectToRoom,
+  openRoomSession,
   type RoomSocket,
   type RoomSocketHandlers,
 } from "./roomSocket";
@@ -14,6 +16,8 @@ const NOOP_HANDLERS: RoomSocketHandlers = {
   onJoined: () => {},
   onPeerJoined: () => {},
   onPeerLeft: () => {},
+  onPeerDisconnected: () => {},
+  onPeerReconnected: () => {},
   onPeerRenamed: () => {},
   onProducerEvent: () => {},
   onRejected: () => {},
@@ -79,6 +83,10 @@ describe("connectToRoom", () => {
           calls.push(`joined:${welcome.you.id}:${welcome.you.displayName}`),
         onPeerJoined: (peer) => calls.push(`peer-joined:${peer.displayName}`),
         onPeerLeft: (peerId) => calls.push(`peer-left:${peerId}`),
+        onPeerDisconnected: (peerId) =>
+          calls.push(`peer-disconnected:${peerId}`),
+        onPeerReconnected: (peerId) =>
+          calls.push(`peer-reconnected:${peerId}`),
         onPeerRenamed: (peerId, name) =>
           calls.push(`renamed:${peerId}:${name}`),
         onProducerEvent: (event) => {
@@ -117,6 +125,9 @@ describe("connectToRoom", () => {
       displayName: "swift-heron",
     });
     socket.receive({ type: "peer-left", peerId: "bbbb" });
+    socket.receive({ type: "peer-disconnected", peerId: "bbbb" });
+    socket.receive({ type: "peer-reconnected", peerId: "bbbb" });
+    socket.receive({ type: "pong" });
     socket.receive({
       type: "new-producer",
       peerId: "cccc",
@@ -134,6 +145,8 @@ describe("connectToRoom", () => {
       "peer-joined:bold-lynx",
       "renamed:bbbb:swift-heron",
       "peer-left:bbbb",
+      "peer-disconnected:bbbb",
+      "peer-reconnected:bbbb",
       "new-producer:cccc:video",
       "producer-closed:p1",
       "consumer-closed:c1",
@@ -499,5 +512,360 @@ describe("parseServerMessage", () => {
     for (const frame of badFrames) {
       expect(parseServerMessage(frame)).toBeNull();
     }
+  });
+});
+
+describe("heartbeat (ROOM4)", () => {
+  /** A controllable clock: the heartbeat's math reads this, the test
+   * moves it. Real timers run the (tiny) intervals. */
+  function welcome(ping: { intervalMs: number; timeoutMs: number; now: () => number }): {
+    socket: FakeWebSocket;
+    roomSocket: RoomSocket;
+  } {
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      null,
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+      { ping },
+    );
+    const socket = lastSocket();
+    socket.open();
+    socket.receive({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+    });
+
+    return { socket, roomSocket };
+  }
+
+  it("pings once joined, on the interval", async () => {
+    const { socket } = welcome({ intervalMs: 5, timeoutMs: 1_000, now: () => 0 });
+
+    await vi.waitFor(() =>
+      expect(socket.sent.filter((f) => f.includes('"ping"')).length)
+        .toBeGreaterThanOrEqual(2),
+    );
+  });
+
+  it("never pings before the welcome (pre-join frames are policy errors)", async () => {
+    connectToRoom(ROOM_ID, "quiet-falcon", null, NOOP_HANDLERS, FAKE_WEBSOCKET, {
+      ping: { intervalMs: 5, timeoutMs: 1_000, now: () => 0 },
+    });
+    const socket = lastSocket();
+    socket.open();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(socket.sent.some((f) => f.includes('"ping"'))).toBe(false);
+  });
+
+  it("closes a silent peer and tells the loop before waiting for TCP", async () => {
+    const clock = { t: 1_000 };
+    const unresponsive = vi.fn();
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      null,
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+      {
+        ping: { intervalMs: 5, timeoutMs: 50, now: () => clock.t },
+        onUnresponsive: unresponsive,
+      },
+    );
+    const socket = lastSocket();
+    socket.open();
+    socket.receive({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+    });
+
+    clock.t = 2_000; // silence past the 50 ms timeout
+
+    await vi.waitFor(() => expect(unresponsive).toHaveBeenCalled());
+    expect(socket.isClosed).toBe(true);
+    // The rotation close is tagged (ROOM4b): the server must read
+    // link trouble, never a deliberate leave.
+    expect(socket.closeCode).toBe(4002);
+    roomSocket.close();
+  });
+
+  it("any inbound frame is life — pongs reset the clock", async () => {
+    let clock = 1_000;
+    let closed = false;
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      null,
+      { ...NOOP_HANDLERS, onClosed: () => (closed = true) },
+      FAKE_WEBSOCKET,
+      { ping: { intervalMs: 5, timeoutMs: 60, now: () => clock } },
+    );
+    const socket = lastSocket();
+    socket.open();
+    socket.receive({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+    });
+
+    clock = 1_040; // 40 ms of silence…
+    socket.receive({ type: "pong" }); // …broken by the pong
+    clock = 1_070; // 30 ms since the pong: alive
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closed).toBe(false);
+    roomSocket.close();
+  });
+});
+
+describe("openRoomSession — the retry loop (ROOM4)", () => {
+  /** Scheduled retries the test fires by hand — no real waiting. */
+  type FakeDelay = { ms: number; run: () => void; cancelled: boolean };
+
+  function loop(handlers: {
+    onReconnecting: (deadline: number) => void;
+    onJoined?: (welcome: WelcomeMessage) => void;
+    onRejected?: (code: string) => void;
+    onClosed?: () => void;
+  }): {
+    delays: FakeDelay[];
+    clock: { t: number };
+    session: RoomSocket;
+  } {
+    const delays: FakeDelay[] = [];
+    const clock = { t: 10_000 };
+
+    const session = openRoomSession(
+      ROOM_ID,
+      "quiet-falcon",
+      null,
+      {
+        ...NOOP_HANDLERS,
+        onJoined: handlers.onJoined ?? (() => {}),
+        onRejected:
+          handlers.onRejected ??
+          ((code) => {
+            void code;
+          }),
+        onClosed: handlers.onClosed ?? (() => {}),
+        onReconnecting: handlers.onReconnecting,
+      },
+      FAKE_WEBSOCKET,
+      {
+        backoffMs: [1_000, 2_000, 4_000, 8_000],
+        giveUpMs: 60_000,
+        now: () => clock.t,
+        delay: (ms, run) => {
+          const entry: FakeDelay = {
+            ms,
+            run: () => {
+              entry.cancelled = true;
+              run();
+            },
+            cancelled: false,
+          };
+          delays.push(entry);
+
+          return () => {
+            entry.cancelled = true;
+          };
+        },
+      },
+    );
+
+    return { delays, clock, session };
+  }
+
+  /** Fires the oldest uncancelled scheduled retry. */
+  function runNextDelay(delays: FakeDelay[]): void {
+    const next = delays.find((d) => !d.cancelled);
+    if (!next) throw new Error("no retry scheduled");
+    next.run();
+  }
+
+  function welcomeSocket(socket: FakeWebSocket, token: string | null): void {
+    socket.open();
+    socket.receive({
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      peers: [],
+      producers: [],
+      ...(token !== null ? { resumeToken: token } : {}),
+    });
+  }
+
+  it("carries the resume token from the last welcome onto the next join", () => {
+    const { delays } = loop({ onReconnecting: () => {} });
+    welcomeSocket(lastSocket(), "tok-9");
+
+    lastSocket().close(); // drop
+    expect(delays.map((d) => d.ms)).toEqual([1_000]);
+
+    runNextDelay(delays); // 1 s backoff elapses
+    const retry = lastSocket();
+    retry.open();
+
+    expect(JSON.parse(retry.sent[0]!)).toMatchObject({
+      type: "join",
+      resumeToken: "tok-9",
+    });
+  });
+
+  it("backs off 1s → 2s → 4s → 8s cap across failed attempts", () => {
+    const { delays } = loop({ onReconnecting: () => {} });
+
+    for (let i = 0; i < 5; i++) {
+      lastSocket().close(); // every attempt dies unwelcomed
+      runNextDelay(delays);
+    }
+
+    expect(delays.map((d) => d.ms)).toEqual([
+      1_000, 2_000, 4_000, 8_000, 8_000,
+    ]);
+  });
+
+  it("a welcome resets the outage: fresh backoff, fresh deadline", () => {
+    const deadlines: number[] = [];
+    const { delays, clock } = loop({
+      onReconnecting: (deadline) => deadlines.push(deadline),
+    });
+
+    welcomeSocket(lastSocket(), null);
+    lastSocket().close();
+    runNextDelay(delays);
+    welcomeSocket(lastSocket(), null); // attempt 2 lands
+    lastSocket().close(); // a NEW outage
+
+    expect(delays.map((d) => d.ms)).toEqual([1_000, 1_000]);
+    expect(deadlines[1]).toBe(clock.t + 60_000);
+  });
+
+  it("gives up (one room-level close) once the deadline passes", () => {
+    const closed = vi.fn();
+    const { delays, clock } = loop({
+      onReconnecting: () => {},
+      onClosed: closed,
+    });
+
+    welcomeSocket(lastSocket(), null);
+    lastSocket().close(); // outage starts at t=10_000; deadline 70_000
+    runNextDelay(delays); // attempt 2 spawns — and is NOT welcomed
+
+    clock.t = 10_000 + 60_500; // past the give-up deadline
+    lastSocket().close(); // attempt 2 dies unwelcomed → out of road
+
+    expect(closed).toHaveBeenCalledTimes(1);
+
+    // And it stays dead: the finished loop ignores even direct pokes.
+    const total = delays.length;
+    lastSocket().close();
+    expect(delays).toHaveLength(total);
+  });
+
+  it("server-restarting is a head start, not a verdict", () => {
+    const rejected = vi.fn();
+    const reconnecting = vi.fn();
+    const { delays } = loop({
+      onReconnecting: reconnecting,
+      onRejected: rejected,
+    });
+
+    const socket = lastSocket();
+    welcomeSocket(socket, null);
+    socket.receive({ type: "error", code: "server-restarting" });
+
+    expect(rejected).not.toHaveBeenCalled();
+    expect(reconnecting).toHaveBeenCalledTimes(1);
+
+    socket.close(); // the sweep's promised close
+    expect(delays.map((d) => d.ms)).toEqual([1_000]);
+  });
+
+  it("fatal verdicts stop the loop — reconnect can't fix them", () => {
+    const rejected = vi.fn();
+    const { delays } = loop({
+      onReconnecting: () => {},
+      onRejected: rejected,
+    });
+
+    const socket = lastSocket();
+    welcomeSocket(socket, null);
+    socket.receive({ type: "error", code: "room-not-found" });
+    socket.close();
+
+    expect(rejected).toHaveBeenCalledWith("room-not-found");
+    expect(delays).toHaveLength(0);
+  });
+
+  it("close() ends the session and cancels the pending retry", () => {
+    const { delays, session } = loop({ onReconnecting: () => {} });
+    welcomeSocket(lastSocket(), null);
+    lastSocket().close();
+
+    const before = FakeWebSocket.instances.length;
+    session.close();
+    expect(delays.every((d) => d.cancelled)).toBe(true);
+
+    // A cancelled delay spawns nothing even if its moment "arrives".
+    const scheduled = delays.filter((d) => !d.cancelled).length;
+    expect(scheduled).toBe(0);
+    expect(FakeWebSocket.instances).toHaveLength(before);
+  });
+
+  it("leave() receipts the seat via keepalive beacon, then closes 1000", () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const { session } = loop({ onReconnecting: () => {} });
+      welcomeSocket(lastSocket(), "tok-latest");
+
+      session.leave();
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0]!;
+
+      expect(url).toBe(`/api/rooms/${ROOM_ID}/leave`);
+      expect(init.keepalive).toBe(true);
+      expect(JSON.parse(init.body)).toEqual({ resumeToken: "tok-latest" });
+
+      // Belt and braces: the 1000 close rides too — if the frame
+      // survives page death (Electron often flushes it), the ws
+      // path tears the seat down just the same.
+      expect(lastSocket().closeCode).toBe(1000);
+      expect(lastSocket().isClosed).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a superseded attempt's late close cannot derail the loop", () => {
+    const { delays } = loop({ onReconnecting: () => {} });
+
+    const first = lastSocket();
+    welcomeSocket(first, null);
+    first.close(); // outage; retry scheduled
+    runNextDelay(delays);
+
+    const second = lastSocket();
+    welcomeSocket(second, null);
+
+    first.close(); // the dead socket's onclose finally arrives — stale
+
+    // The live attempt is `second`; dropping IT schedules the next retry.
+    second.close();
+    expect(delays.map((d) => d.ms)).toEqual([1_000, 1_000]);
   });
 });

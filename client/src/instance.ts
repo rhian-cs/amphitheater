@@ -359,6 +359,15 @@ export async function apiFetch(
   return res;
 }
 
+/** The room HTTP URL for an api path, same-origin or instance-relative
+ * (the leave receipt's ride, ROOM4b — apiFetch is async/token-bound,
+ * an unload beacon must issue synchronously). */
+export function httpUrlFor(path: string): string {
+  const instance = currentInstanceOrigin();
+
+  return instance !== "" ? `${instance}${path}` : path;
+}
+
 /** The room ws URL for an api path, same-origin or instance-relative. */
 export function wsUrlFor(path: string): string {
   const instance = currentInstanceOrigin();

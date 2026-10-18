@@ -4,6 +4,7 @@ import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
 import { useScreenShare } from "../../media/useScreenShare";
 import { useWatchedShares } from "../../media/useWatchedShares";
+import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
@@ -26,18 +27,23 @@ export function RoomLive({ room }: { room: RoomView }) {
   // Share-time selection — all owned by the hook, not this page.
   const audio = useAppAudioChoice();
 
-  const you =
-    session.connection.phase === "joined" ? session.connection.you : undefined;
+  // The peer id while it holds a seat — THROUGH a blip (ROOM4): a
+  // reconnecting session keeps its frozen seat, the server-side
+  // consumers keep flowing, and the tiles don't blink out at the
+  // first dropped socket. Give-up or a fresh identity (seat lost,
+  // rejoined fresh) unwinds the watcher via `you` changing.
+  const you = currentYou(session.connection);
   const { shares: watched } = useWatchedShares(
     session.media,
     you,
     session.producers,
   );
 
-  // A dead room takes its share with it: the socket is gone, so the
-  // producers are too — stop the capture instead of letting the local
-  // preview outlive the session. (The watcher closes itself on the
-  // same transition — see useWatchedShares.)
+  // Only a TERMINAL end takes the share with it (ROOM4): give-up or
+  // a server verdict — the socket is gone for good, so the producers
+  // are too, and the capture must not outlive the session as a ghost
+  // local preview. A reconnecting blip keeps it: server-side the
+  // producers ride out grace (ROOM3) and a resume re-attaches them.
   useEffect(() => {
     if (session.connection.phase === "ended") stop();
   }, [session.connection.phase, stop]);
@@ -47,6 +53,8 @@ export function RoomLive({ room }: { room: RoomView }) {
       <RoomStatus
         roomId={room.id}
         connection={session.connection}
+        reconnect={session.reconnect}
+        onRetry={session.retry}
         share={share}
         watched={watched}
         onStartShare={() =>

@@ -7,15 +7,18 @@ import { useSessionUser } from "./auth";
 import { currentInstanceOrigin, readAuthToken } from "./instance";
 import { accountDisplayName, ensureDisplayName } from "./displayName";
 import {
-  connectToRoom,
+  openRoomSession,
   type MediaClientMessage,
   type MediaRequestMessage,
   type RoomSocket,
 } from "./roomSocket";
 import {
   applyClosed,
+  applyGaveUp,
+  applyPeerDisconnected,
   applyPeerJoined,
   applyPeerLeft,
+  applyPeerReconnected,
   applyPeerRenamed,
   applyProducerEvent,
   connectionFromWelcome,
@@ -29,9 +32,13 @@ import {
  * identity otherwise — translate frames into connection state (the pure
  * transitions in roomState.ts), hang up on unmount. The session gate
  * latches once per mount: connection lifetime keys to IDENTITY, never
- * to the session fetch's pending state. No auto-reconnect in v1 — a
- * lost connection shows an explicit reload prompt; the room page is
- * short-lived enough for that to be honest.
+ * to the session fetch's pending state.
+ *
+ * ROOM4: a lost connection survives — the openRoomSession retry loop
+ * (same identity, resume token, backoff to CLIENT_GIVE_UP_MS) surfaces
+ * a reconnecting phase with a countdown, and only give-up or a server
+ * verdict ends. `retry()` remounts the session for a manual second
+ * chance after give-up.
  */
 export type RoomSession = {
   connection: RoomConnection;
@@ -44,6 +51,12 @@ export type RoomSession = {
   };
   /** Live shares in the room (welcome snapshot + new/closed events), own producers included. */
   producers: ProducerView[];
+  /** Present while the retry loop owns the session: whole seconds
+   * until it gives up (the banner counts this down). */
+  reconnect: { secondsLeft: number } | null;
+  /** After give-up: a manual second chance — remounts the session
+   * (fresh deadline, same identity). No-op-grade any other time. */
+  retry: () => void;
 };
 
 export function useRoomSocket(
@@ -82,6 +95,36 @@ export function useRoomSocket(
   const [producers, setProducers] = useState<ProducerView[]>([]);
   const socketRef = useRef<RoomSocket | null>(null);
 
+  // The retry loop's clock, surfaced (ROOM4): the deadline arrives
+  // with onReconnecting and a 1 s ticker turns it into a countdown;
+  // a welcome (or a verdict, or give-up) clears it.
+  const [reconnectDeadline, setReconnectDeadline] = useState<number | null>(
+    null,
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (reconnectDeadline === null) return;
+
+    const tick = setInterval(() => setNowMs(Date.now()), 1_000);
+
+    return () => clearInterval(tick);
+  }, [reconnectDeadline]);
+
+  const reconnect = useMemo(() => {
+    if (reconnectDeadline === null) return null;
+
+    return {
+      secondsLeft: Math.max(0, Math.ceil((reconnectDeadline - nowMs) / 1_000)),
+    };
+  }, [reconnectDeadline, nowMs]);
+
+  // Manual retry (ROOM4): bumping the epoch tears down and rebuilds
+  // the session effect — a fresh loop with a fresh deadline under the
+  // same identity. Identity changes reconnect; intent can too.
+  const [retryEpoch, setRetryEpoch] = useState(0);
+  const retry = useCallback(() => setRetryEpoch((epoch) => epoch + 1), []);
+
   useEffect(() => {
     // Unresolved session = no name to join under yet (an account's
     // name arrives with the session). Stay on "connecting" until it
@@ -94,6 +137,10 @@ export function useRoomSocket(
     setConnection({ phase: "connecting" });
     // oxlint-disable-next-line react(set-state-in-effect)
     setProducers([]);
+    // A fresh session has no outage to count down (roomId change or
+    // manual retry — the loop reports a new deadline if one starts).
+    // oxlint-disable-next-line react(set-state-in-effect)
+    setReconnectDeadline(null);
 
     let isLive = true;
 
@@ -116,7 +163,7 @@ export function useRoomSocket(
           if (isLive) apply(...args);
         };
 
-      socketRef.current = connectToRoom(
+      socketRef.current = openRoomSession(
         roomId,
         joinName,
         token,
@@ -124,14 +171,25 @@ export function useRoomSocket(
           onJoined: live((welcome) => {
             setConnection(connectionFromWelcome(welcome));
             // Late-join catch-up: shares that started before this peer
-            // arrived, already shape-validated by the parser.
+            // arrived, already shape-validated by the parser. On RESUME
+            // (ROOM4) this snapshot is also the truth that rebuilds the
+            // watcher — own producers included, idempotent by design.
             setProducers(welcome.producers);
+            setReconnectDeadline(null);
           }),
           onPeerJoined: live((peer) =>
             setConnection((current) => applyPeerJoined(current, peer)),
           ),
           onPeerLeft: live((peerId) =>
             setConnection((current) => applyPeerLeft(current, peerId)),
+          ),
+          onPeerDisconnected: live((peerId) =>
+            setConnection((current) =>
+              applyPeerDisconnected(current, peerId),
+            ),
+          ),
+          onPeerReconnected: live((peerId) =>
+            setConnection((current) => applyPeerReconnected(current, peerId)),
           ),
           onPeerRenamed: live((peerId, displayName) =>
             setConnection((current) =>
@@ -143,23 +201,49 @@ export function useRoomSocket(
           ),
           // Fatal error frames only — the media codes answer requests
           // and never reach this handler (roomSocket sorts them).
-          onRejected: live((code) =>
-            setConnection({ phase: "ended", reason: code }),
-          ),
-          onClosed: live(() =>
-            setConnection((current) => applyClosed(current)),
-          ),
+          onRejected: live((code) => {
+            setConnection({ phase: "ended", reason: code });
+            setReconnectDeadline(null);
+          }),
+          // The loop's first drop of an outage: freeze the joined view
+          // under the reconnecting phase and start the countdown.
+          onReconnecting: live((deadline) => {
+            setConnection((current) => applyClosed(current));
+            setReconnectDeadline(deadline);
+          }),
+          // The loop gave up (its deadline passed): the one client-made
+          // ended state. Manual retry is the way back.
+          onClosed: live(() => {
+            setConnection((current) => applyGaveUp(current));
+            setReconnectDeadline(null);
+          }),
         },
         SocketCtor,
       );
     })();
 
+    // ROOM4b: the page going away for good (window/tab close —
+    // browser OR desktop shell) is a deliberate leave: receipt the
+    // seat (keepalive beacon) so no grace ghost outlives the window.
+    // A bfcache put is NOT a leave — the page may yet return.
+    const onPageHide = (event: PageTransitionEvent): void => {
+      if (event.persisted) return;
+
+      // leave(), not close(): browsers do not guarantee ws close
+      // frames survive page death, so the deliberate-leave signal
+      // rides a keepalive beacon instead.
+      socketRef.current?.leave();
+    };
+
+    window.addEventListener("pagehide", onPageHide);
+
     return () => {
+      window.removeEventListener("pagehide", onPageHide);
       isLive = false;
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [roomId, SocketCtor, joinName, user, hasResolvedSession]);
+  }, [roomId, SocketCtor, joinName, user, hasResolvedSession, retryEpoch]);
 
   const rename = useCallback((newName: string) => {
     socketRef.current?.rename(newName);
@@ -182,5 +266,5 @@ export function useRoomSocket(
     [mediaRequest, mediaSend],
   );
 
-  return { connection, rename, media, producers };
+  return { connection, rename, media, producers, reconnect, retry };
 }

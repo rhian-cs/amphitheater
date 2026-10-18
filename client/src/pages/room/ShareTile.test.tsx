@@ -53,6 +53,16 @@ describe("ShareTile", () => {
     );
   });
 
+  it("flags a grace-window sharer on the chip (ROOM5)", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(
+      <ShareTile share={share} name="bold-lynx" isVisitor={false} connected={false} />,
+    );
+
+    expect(screen.getByLabelText("Sharer's connection lost")).toBeTruthy();
+  });
+
   it("starts unmuted at full volume — audio on by default", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 

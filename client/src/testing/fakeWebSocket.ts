@@ -23,6 +23,9 @@ export class FakeWebSocket {
   readonly sent: string[] = [];
   readyState: number = READY_STATE.CONNECTING;
   isClosed = false;
+  /** The code the app passed to close(), if any (ROOM4b: the retry
+   * code is load-bearing — the server reads intent from it). */
+  closeCode: number | null = null;
 
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -37,10 +40,11 @@ export class FakeWebSocket {
     this.sent.push(data);
   }
 
-  close(): void {
+  close(code?: number): void {
     if (this.isClosed) return;
 
     this.isClosed = true;
+    this.closeCode = code ?? null;
     this.readyState = READY_STATE.CLOSED;
     this.onclose?.();
   }

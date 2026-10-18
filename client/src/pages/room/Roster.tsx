@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Users } from "lucide-react";
+import { Users, WifiOff } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import { Popover } from "./Popover";
 import { VisitorTag } from "./VisitorTag";
@@ -48,6 +48,15 @@ export function Roster({
                 {" "}
                 <VisitorTag />
               </>
+            )}
+            {/* In the grace window (ROOM3): seat held, link gone — say
+                so beside the name. (Self never gets the icon: own drops
+                are the banner's story, ROOM4.) */}
+            {!peer.connected && (
+              <WifiOff
+                className="ml-1 inline size-3.5 align-[-2px] text-amber-400"
+                aria-label={t("room.live.rosterDisconnected")}
+              />
             )}
           </li>
         ))}

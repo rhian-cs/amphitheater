@@ -50,14 +50,16 @@ port defaults + plural renames + the pre-commit privacy scrub).**
 maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
 **2026-10-18: Task 11 (room persistence + reconnect, ROOM series)
 started — ROOM1 (room identity/TTL persisted; deploys stop killing
-rooms) landed `2f4460e`; ROOM2 (protocol v5: PeerView.connected,
-resume/ping/pong/peer-disconnected/peer-reconnected frames, timing
-constants) landed `5d63d3e`; ROOM3 (server grace + resume + heartbeat:
-dropped sockets hold seats 75 s, tokens re-attach them, half-open
-watchdog, server-restarting shutdown) implemented, pending review.**
-Plan in `.scratch/ROOM-PERSISTENCE.md`; next: ROOM4 (client
-reconnect + survival). Gate counts post-ROOM3: server 180, client
-289, desktop 70, browser e2e 8/8, desktop e2e 3/3.
+rooms) landed `2f4460e`; ROOM2 (protocol v5) landed `5d63d3e`; ROOM3
+(server grace + resume + heartbeat) landed `3867779`; ROOM4+5
+(client reconnect + survival: retry loop with resume tokens and
+60 s countdown, frozen-room banner, presence icons) + ROOM4b
+(close-code honesty: 1000/1001 leave at once, no grace ghosts;
+recovery closes tagged 4002; heartbeat 5 s/8 s) implemented, pending
+review.** Plan in `.scratch/ROOM-PERSISTENCE.md`; next:
+ROOM6 (e2e + docs) then the 0.2.0 release slice. Gate counts
+post-ROOM4b: server 189, client 321, desktop 70, browser e2e 8/8,
+desktop e2e 3/3.
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
@@ -121,7 +123,12 @@ portal capture and per-app audio on Linux).
   rooms — peers/rosters rebuild as clients rejoin. A dropped socket is
   not a leave: the peer's seat lives through SERVER_GRACE_MS (75 s),
   flagged `connected: false`, hoping a resume token re-attaches it
-  (same id/name/media); expiry runs the old teardown cascade.
+  (same id/name/media); expiry runs the old teardown cascade. A
+  DELIBERATE leave skips grace — the seat goes at once, no ghost
+  row: a ws close of 1000/1001, or the leave receipt (`POST
+  /api/rooms/:id/leave`, a keepalive beacon from pagehide carrying
+  the seat's resume token — browsers don't guarantee ws close
+  frames survive page death).
 - **Room id** — prefix-less 16-hex (64 random bits), minted server-side
   via `POST /api/rooms`. Future modes (e.g. p2p) get their own prefix
   without ever breaking these ids.
@@ -166,7 +173,9 @@ Data & realtime: Better Auth (username plugin, closed registration) on
 Drizzle + `node:sqlite` (users, sessions, room rows — identity +
 TTL, ROOM1); mediasoup v3 SFU with plain `ws` JSON signaling
 (protocol v5 in `welcome` — skew gets a clean "upgrade your client"
-error).
+error). The room socket survives drops both ways: server holds
+seats 75 s for token resumes, client retries 60 s under the same
+identity, ping/pong catches half-open links.
 `GET /api/health` carries instance identity (name + version) for the
 desktop's instance/version handshake.
 

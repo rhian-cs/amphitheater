@@ -27,7 +27,12 @@ export function ShareTiles({
   selfStream = null,
 }: {
   shares: readonly WatchedShare[];
-  nameOf: (peerId: PeerId) => { name: string; isVisitor: boolean };
+  nameOf: (peerId: PeerId) => {
+    name: string;
+    isVisitor: boolean;
+    /** False while the sharer rides out the grace window (ROOM5). */
+    connected?: boolean;
+  };
   /** This peer's own live share, if sharing — rendered as a SelfTile. */
   selfStream?: MediaStream | null;
 }) {

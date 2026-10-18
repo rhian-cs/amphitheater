@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
-import { act, renderHook, type RenderHookResult } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  renderHook,
+  type RenderHookResult,
+} from "@testing-library/react";
 import { PROTOCOL_VERSION } from "@amphi/shared/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetDisplayName } from "./displayName";
@@ -22,7 +27,12 @@ beforeEach(() => {
   localStorage.setItem("amphi.displayName", "amber-otter");
 });
 
+// vitest runs without globals, so RTL's auto-cleanup never registers —
+// without this, every test's hook (and its pagehide listener) leaks
+// into the next (found when ROOM4b's leave beacon fired N times for
+// one dispatch).
 afterEach(() => {
+  cleanup();
   FakeWebSocket.instances.length = 0;
   forgetDisplayName();
   sessionState.isPending = false;
@@ -50,6 +60,9 @@ function join(socket: FakeWebSocket, serverName = "amber-otter"): void {
     you: { id: "aaaa", displayName: serverName, isVisitor: true, connected: true },
     peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
     producers: [],
+    // The real server always hands one over (ROOM3) — the leave
+    // beacon's authority rides on it (ROOM4b).
+    resumeToken: "seat-token-1",
   });
 }
 
@@ -209,19 +222,122 @@ describe("useRoomSocket", () => {
     });
   });
 
-  it("ends with connection-lost when the socket closes without a server error", () => {
+  it("a dropped socket freezes into reconnecting with a countdown (ROOM4)", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.close(); // network drop mid-room
+    });
+
+    expect(result.current.connection).toEqual({
+      phase: "reconnecting",
+      joined: {
+        you: "aaaa",
+        yourName: "amber-otter",
+        isSelfVisitor: true,
+        peers: [
+          { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
+        ],
+      },
+    });
+    // The deadline lands a rendering-millisecond shy of 60 whole
+    // seconds — either shelf-edge is honest.
+    expect(result.current.reconnect?.secondsLeft).toBeGreaterThanOrEqual(60);
+    expect(result.current.reconnect?.secondsLeft).toBeLessThanOrEqual(61);
+  });
+
+  it("reconnects with nothing frozen when dropped mid-handshake", () => {
     const { result } = renderRoomHook();
     const socket = lastSocket();
 
     act(() => {
       socket.open();
-      socket.close(); // e.g. network drop mid-handshake
+      socket.close(); // network drop before the first welcome
     });
 
     expect(result.current.connection).toEqual({
-      phase: "ended",
-      reason: "connection-lost",
+      phase: "reconnecting",
+      joined: null,
     });
+    expect(result.current.reconnect?.secondsLeft).toBeGreaterThanOrEqual(60);
+    expect(result.current.reconnect?.secondsLeft).toBeLessThanOrEqual(61);
+  });
+
+  it("marks peers disconnected/reconnected from the wire (ROOM3)", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.receive({ type: "peer-disconnected", peerId: "bbbb" });
+    });
+
+    expect(result.current.connection).toMatchObject({
+      peers: [
+        { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: false },
+      ],
+    });
+
+    act(() => socket.receive({ type: "peer-reconnected", peerId: "bbbb" }));
+
+    expect(result.current.connection).toMatchObject({
+      peers: [{ id: "bbbb", connected: true }],
+    });
+  });
+
+  it("gives up to reconnect-timeout once the budget burns down", () => {
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderRoomHook();
+      const socket = lastSocket();
+
+      act(() => {
+        join(socket);
+        socket.close();
+      });
+      expect(result.current.connection.phase).toBe("reconnecting");
+
+      // Burn the 60 s budget: each spawned retry dies unwelcomed, the
+      // loop backs off, and the clock (mocked with the timers) runs.
+      for (let i = 0; i < 12; i++) {
+        act(() => {
+          vi.advanceTimersByTime(10_000);
+        });
+
+        const attempt = FakeWebSocket.instances.at(-1)!;
+
+        if (!attempt.isClosed) act(() => attempt.close());
+      }
+
+      expect(result.current.connection).toEqual({
+        phase: "ended",
+        reason: "reconnect-timeout",
+      });
+      expect(result.current.reconnect).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retry() remounts the session for a manual second chance", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.close();
+    });
+    expect(result.current.connection.phase).toBe("reconnecting");
+
+    const before = FakeWebSocket.instances.length;
+    act(() => result.current.retry());
+
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+    expect(result.current.connection).toEqual({ phase: "connecting" });
+    expect(result.current.reconnect).toBeNull();
   });
 
   it("hangs up on unmount and ignores late frames afterwards", () => {
@@ -346,5 +462,55 @@ describe("useRoomSocket", () => {
     expect(rendered.result.current.connection).toMatchObject({
       yourName: "Admin",
     });
+  });
+});
+
+describe("pagehide (ROOM4b)", () => {
+  it("leaves on a final page hide — beacon receipt, no grace ghost", () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    const rendered = renderRoomHook();
+    const socket = lastSocket();
+    act(() => join(socket));
+
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+
+    // The unload-safe goodbye: a keepalive beacon carrying the seat's
+    // token (browsers don't guarantee ws close frames survive page
+    // death), plus the best-effort 1000 close. (The session machinery
+    // also fetches — only the /leave beacon counts.)
+    const leaveCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/leave"),
+    );
+
+    expect(leaveCalls).toHaveLength(1);
+    expect(leaveCalls[0]![1].keepalive).toBe(true);
+    expect(JSON.parse(leaveCalls[0]![1].body)).toEqual({
+      resumeToken: "seat-token-1",
+    });
+    expect(socket.isClosed).toBe(true);
+
+    // Deliberate, not dead: no reconnecting transition, and the loop
+    // schedules no retry — the page is going away and knows it.
+    expect(rendered.result.current.connection.phase).toBe("joined");
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the session alive through a bfcache put", () => {
+    renderRoomHook();
+    const socket = lastSocket();
+    act(() => join(socket));
+
+    act(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: true }),
+      );
+    });
+
+    expect(socket.isClosed).toBe(false);
   });
 });

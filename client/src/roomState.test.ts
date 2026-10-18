@@ -4,11 +4,15 @@ import type { PeerView, ProducerView } from "@amphi/shared/protocol";
 import type { WelcomeMessage } from "@amphi/shared/protocol";
 import {
   applyClosed,
+  applyGaveUp,
+  applyPeerDisconnected,
   applyPeerJoined,
   applyPeerLeft,
+  applyPeerReconnected,
   applyPeerRenamed,
   applyProducerEvent,
   connectionFromWelcome,
+  currentYou,
   isJoined,
   type RoomConnection,
 } from "./roomState";
@@ -120,15 +124,88 @@ describe("applyClosed", () => {
     expect(applyClosed(ended)).toBe(ended);
   });
 
-  it("reads as connection-lost from any other phase", () => {
-    expect(applyClosed({ phase: "connecting" })).toEqual({
-      phase: "ended",
-      reason: "connection-lost",
-    });
+  it("freezes the joined view under reconnecting (ROOM4)", () => {
     expect(applyClosed(joined())).toEqual({
-      phase: "ended",
-      reason: "connection-lost",
+      phase: "reconnecting",
+      joined: {
+        you: "aaaa",
+        yourName: "amber-otter",
+        isSelfVisitor: true,
+        peers: [
+          { id: "bbbb", displayName: "bold-lynx", isVisitor: false, connected: true },
+        ],
+      },
     });
+  });
+
+  it("reconnects with nothing frozen when dropped mid-handshake", () => {
+    expect(applyClosed({ phase: "connecting" })).toEqual({
+      phase: "reconnecting",
+      joined: null,
+    });
+  });
+
+  it("is idempotent while already reconnecting (superseded attempts)", () => {
+    const reconnecting = applyClosed(joined());
+
+    expect(applyClosed(reconnecting)).toBe(reconnecting);
+  });
+});
+
+describe("applyGaveUp + currentYou (ROOM4)", () => {
+  it("gave-up is the client's own ended verdict, and only once", () => {
+    expect(applyGaveUp(applyClosed(joined()))).toEqual({
+      phase: "ended",
+      reason: "reconnect-timeout",
+    });
+    expect(applyGaveUp(applyClosed({ phase: "connecting" }))).toEqual({
+      phase: "ended",
+      reason: "reconnect-timeout",
+    });
+
+    const ended: RoomConnection = { phase: "ended", reason: "room-full" };
+
+    expect(applyGaveUp(ended)).toBe(ended);
+  });
+
+  it("currentYou holds the seat through a blip, then lets go", () => {
+    expect(currentYou(joined())).toBe("aaaa");
+    expect(currentYou(applyClosed(joined()))).toBe("aaaa");
+    expect(currentYou({ phase: "connecting" })).toBeUndefined();
+    expect(currentYou(applyClosed({ phase: "connecting" }))).toBeUndefined();
+    expect(
+      currentYou({ phase: "ended", reason: "reconnect-timeout" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("peer link transitions (ROOM3 wire, ROOM5 icons)", () => {
+  it("disconnected marks just that peer; unknown ids change nothing", () => {
+    const dropped = applyPeerDisconnected(joined(), "bbbb");
+
+    expect(dropped).toMatchObject({
+      peers: [
+        { id: "bbbb", displayName: "bold-lynx", isVisitor: false, connected: false },
+      ],
+    });
+
+    const untouched = applyPeerDisconnected(joined(), "zzzz");
+
+    expect(isJoined(untouched) && untouched.peers[0]?.connected).toBe(true);
+  });
+
+  it("reconnected flips the flag back", () => {
+    const dropped = applyPeerDisconnected(joined(), "bbbb");
+    const back = applyPeerReconnected(dropped, "bbbb");
+
+    expect(back).toEqual(joined());
+  });
+
+  it("is inert outside the joined phase — a frozen roster is rebuilt, not patched", () => {
+    const reconnecting = applyClosed(joined());
+
+    expect(applyPeerDisconnected(reconnecting, "bbbb")).toBe(reconnecting);
+    expect(applyPeerReconnected(reconnecting, "bbbb")).toBe(reconnecting);
   });
 });
 

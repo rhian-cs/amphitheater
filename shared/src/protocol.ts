@@ -67,12 +67,15 @@ export const RATE_LIMIT_WINDOW_MS = 10_000;
  * own retry window always reclaims its peer rather than finding it
  * reaped — the server gives up last, on purpose.
  */
-/** App-level heartbeat cadence: one `ping` per interval. */
-export const PING_INTERVAL_MS = 10_000;
+/** App-level heartbeat cadence: one `ping` per interval. Tuned
+ * (ROOM4b) so a dead link is noticed in seconds, not half a minute —
+ * worst-case detection is one interval plus the timeout below. Two
+ * tiny frames per 10 s « the limiter's 20/10 s budget. */
+export const PING_INTERVAL_MS = 5_000;
 /** No `pong` (or any frame) for this long past a ping = the link is
  * dead, TCP's opinion notwithstanding. > PING_INTERVAL_MS so a
  * merely slow pong doesn't kill a live connection. */
-export const PONG_TIMEOUT_MS = 15_000;
+export const PONG_TIMEOUT_MS = 8_000;
 /** How long the server keeps a dropped peer's roster entry and media
  * alive, awaiting a resume. */
 export const SERVER_GRACE_MS = 75_000;
@@ -86,6 +89,42 @@ export const CLIENT_GIVE_UP_MS = 60_000;
  * abuse — `ws` closes the socket (1009) before the app ever sees it.
  */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
+
+/** ROOM4b — close-code honesty. The close code is the one honest
+ * intent signal the wire carries, so this contract rides with the
+ * timing constants both ends test against:
+ *
+ * - 1000/1001 (browsers emit these ONLY for page-chosen closes —
+ *   ws.close(), tab close, navigation) = a deliberate leave: the
+ *   server tears the seat down at once, no grace ghost row.
+ * - everything else — 1006 (transport died, no close frame), 1005
+ *   (bare close: node ws clients; browsers always code their closes —
+ *   unknown intent conservatively waits), the server watchdog's
+ *   terminate, the restart sweep's 4001, and CLIENT_RETRY_CLOSE_CODE
+ *   below — = a broken or rotating link: grace, the seat waits for
+ *   a resume.
+ *
+ * CLIENT_RETRY_CLOSE_CODE is the client's own recovery close (its
+ * watchdog detected a half-open link and is rotating the socket to
+ * retry): a close the server must read as "link trouble", never as
+ * a leave. App-code range 4000–4999 — codes browsers never emit. */
+export const CLIENT_RETRY_CLOSE_CODE = 4002;
+
+/** The leave receipt's whole cargo (ROOM4b): the beacon body a
+ * pagehide keepalive-fetch posts — the seat's current resume token,
+ * the only authority a leave needs (128-bit per-join secret). */
+export type LeaveReceipt = { resumeToken: string };
+
+/** Parses the leave-receipt body with the join frame's presence
+ * rule: absent or malformed is null — a receipt that doesn't parse
+ * is a miss (the caller answers 204 and moves on), never a 500. */
+export function parseLeaveReceipt(value: unknown): LeaveReceipt | null {
+  if (typeof value !== "object" || value === null) return null;
+
+  const { resumeToken } = value as Record<string, unknown>;
+
+  return typeof resumeToken === "string" ? { resumeToken } : null;
+}
 
 /** Why a ws connection was rejected or a request failed. Clients map codes to copy, never prose. */
 export type RoomErrorCode =
@@ -529,6 +568,9 @@ const ROOM_ERROR_CODES = [
   "invalid-message",
   "invalid-state",
   "rate-limited",
+  // ROOM3's shutdown sweep code — reconnect-class for the client
+  // (ROOM4): a head start, not a verdict.
+  "server-restarting",
   "unknown-transport",
   "unknown-producer",
   "already-shared",
