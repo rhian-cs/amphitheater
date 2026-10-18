@@ -15,6 +15,15 @@ import { apiFetch, clearAuthToken, currentInstanceOrigin } from "./instance";
  */
 const instanceOrigin = currentInstanceOrigin();
 
+/** Better-auth refetches the session on every tab refocus by default —
+ * pure chatter here: the room socket keys to identity, not fetch state
+ * (it latches its session gate), and freshness is already covered by
+ * the mount-time fetch plus the cross-tab broadcast better-auth posts
+ * on sign-in/sign-out. The one trade: a navbar could show a stale
+ * signed-in state until the next navigation if the session expires
+ * while the tab sits in the background — acceptable for 7-day tokens. */
+const SESSION_OPTIONS = { refetchOnWindowFocus: false };
+
 export const authClient = createAuthClient(
   instanceOrigin === ""
     ? {
@@ -28,11 +37,13 @@ export const authClient = createAuthClient(
         // their origin already is http(s).
         ...(isDesktopClient() ? { baseURL: "http://127.0.0.1" } : {}),
         plugins: [usernameClient(), adminClient()],
+        sessionOptions: SESSION_OPTIONS,
       }
     : {
         baseURL: instanceOrigin,
         plugins: [usernameClient(), adminClient()],
         fetchOptions: { customFetchImpl: apiFetch },
+        sessionOptions: SESSION_OPTIONS,
       },
 );
 

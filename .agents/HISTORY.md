@@ -3676,3 +3676,32 @@ untouched. Follow-up (SESSION2, same session): disable better-auth's
 focus refetch entirely — it is pure network chatter now that the
 socket no longer cares.
 
+## 2026-10-17 · SESSION2: better-auth's session focus refetch disabled
+
+Follow-up to SESSION1 (same maintainer session, separate slice — one
+topic per change). With the room socket latched to identity, better-
+auth's default-on focus refetch (`refetchOnWindowFocus` — a
+visibilitychange listener that GETs /get-session every time the tab
+refocuses, 5 s rate limit) no longer breaks anything; it remains pure
+network chatter for every visitor refocus app-wide, and the original
+bug report traced through it. auth.ts now hands createAuthClient
+`sessionOptions: { refetchOnWindowFocus: false }` (a shared
+SESSION_OPTIONS constant — both construction branches, browser
+picker-state and desktop-instance). Freshness is already covered: the
+mount-time fetch on every navigation, better-auth's own refetch on
+auth mutations ($sessionSignal), and the cross-tab BroadcastChannel
+it posts on sign-in/sign-out (that path is unaffected — broadcast is
+a separate trigger from focus). Accepted trade, documented at the
+constant: a navbar could show a stale signed-in state until the next
+navigation if a session expires while its tab sits in the background
+— rare with 7-day tokens, and nothing room-facing depends on it.
+
+Tests: new auth.test.ts (2) pins the wiring per branch via a fresh
+module evaluation with a capturing createAuthClient fake (the
+channel-capturing pattern from tokenStore/navigationGuard) — the flag
+is library-read config, so the honest unit surface is what we hand
+better-auth; behavioral proof is better-auth's own session-refresh
+manager reading options.sessionOptions at construction. Gates:
+client 286 → 288, typecheck PASS, lint PASS (9 pre-existing),
+browser e2e 8/8 (admin pane signs in through a real browser — the
+cookie/mutation paths, unaffected); server/desktop untouched.
