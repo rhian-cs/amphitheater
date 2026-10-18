@@ -3818,3 +3818,73 @@ client dists (the e2e webServer boots the BUILT server; a stale
 client dist sent a v4 join and ate a protocol-mismatch, which is the
 skew guard working exactly as designed). CONTEXT status line +
 server section updated.
+
+## 2026-10-18 · ROOM3: the server learns to wait — grace, resume, heartbeat
+
+Task 11's third slice: a dropped socket no longer ends a peer, and a
+shutting-down server says so. Client behavior is unchanged (ROOM4);
+the machinery is server-side and wire-observable.
+
+- `rooms.ts`: `RoomPeer.socket` is nullable; `resumeToken` (16 random
+  bytes hex) minted at join and ROTATED on every re-attach — one
+  re-attach per token; `disconnectedAt` stamps the grace anchor.
+  New registry ops: `markDisconnected` (only detaches if the peer's
+  CURRENT socket is the one that closed — the swap-race guard: a
+  resume that re-attached a new socket must not be nulled by the old
+  socket's late close event), `findResumable` (token match on a
+  DETACHED peer of THAT room; an attached peer's token never resumes
+  — duplicates/leaks get fresh joins), `reattach`, `getPeer`. A
+  detached peer still counts as occupancy: the reaper never takes
+  the room, and the seat freezes the TTL re-arm until grace expiry's
+  removePeer runs it — pinned by unit test.
+- `roomWs.ts`: close → `markDisconnected` + `peer-disconnected`
+  fan-out + a grace timer whose expiry RE-CHECKS state (resumed →
+  no-op; gone with the room → no-op; still detached → the old full
+  teardown: media.removePeer + announceTeardown + peer-left).
+  Heartbeat watchdog: any inbound frame stamps liveness; a joined
+  peer silent past PONG_TIMEOUT_MS is terminated — half-open links
+  get the same grace path as clean closes. Pre-join sockets stay the
+  join timer's problem. `closeAllRoomSockets` (shutdown sweep:
+  error `server-restarting`, close 4001) is registered as a
+  `preClose` hook BEFORE the websocket plugin's own preClose, which
+  would otherwise drain sockets with a generic 1000 — hook order is
+  registration order. `index.ts` catches SIGTERM/SIGINT → app.close()
+  so the sweep actually runs under docker stop (default SIGTERM
+  handling kills instantly, frames never sent); a second signal
+  hard-exits.
+- `wsJoin.ts`: the resume road — a join with a token matching a
+  detached seat re-attaches it: same peerId/name/badge, NEW token in
+  the welcome, `peer-reconnected` fan-out (never peer-joined).
+  Credentials/display name on the frame are ignored: a resume is a
+  re-attach, not a new identity negotiation. Unknown/stale/attached
+  tokens fall through to the fresh join. `welcome` now carries
+  `resumeToken` on BOTH roads; the peers snapshot states
+  `connected` per current roster truth (grace seats render false).
+- `wsFrames.ts`: `ping` is a valid post-join frame (rate-counted like
+  every frame) answered with `pong`.
+- `wire.ts`: `sendFrame` tolerates null sockets (grace seats are in
+  the roster with nothing to deliver to); `RESTART_CLOSE_CODE 4001`.
+- Shared: `RoomErrorCode` gains `server-restarting`; client maps +
+  en.json follow (ended-banner copy: "The server restarted — reload
+  to rejoin. The room lives on." — honest copy until ROOM4 replaces
+  the ended state with auto-reconnect).
+- Semantics ripples in tests: ws.test's close tests assert the
+  two-phase arc (peer-disconnected now, peer-left at expiry;
+  peerCount holds the seat through grace); mediaSignaling shrinks
+  grace so the sharer-left teardown still lands in-test; e2e's
+  roster-shrink assertion inverted to seat-held (the browser-side
+  survival flow is ROOM4's story).
+
+Tests: server 166 → 180 — five registry units (detach/swap-race,
+resumable lookup, rotation-once, occupancy-vs-reaper) + nine ws
+integration tests (token handed out, resume into own seat incl.
+name-ignoring + rotation + newcomer sees connected:true, in-grace
+snapshot false, unknown-token fresh join, attached-token refusal,
+ping→pong, silent-peer termination, pinging-peer survival across
+watchdog sweeps, shutdown 4001 + server-restarting). Gates: typecheck
+PASS, lint PASS (9 pre-existing), client 289, desktop 70, browser
+e2e 8/8, desktop e2e 3/3. Two test-authoring lessons worth keeping:
+the heartbeat witness must itself ping (a silent witness is
+terminated by the same watchdog it's watching — healthy v5 clients
+ping), and `nextFrameOf` filters the witness's own pongs. CONTEXT
+status + Room concept updated.

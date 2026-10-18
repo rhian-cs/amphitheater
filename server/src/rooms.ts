@@ -13,17 +13,27 @@ import type { RoomStore, StoredRoom } from "./db/roomStore.js";
 /** Peer id entropy: same 16-hex shape as room ids, scoped to one room. */
 const PEER_ID_BYTES = 8;
 
+/** Resume token entropy (task 11): opaque and unguessable is the whole
+ * point — it is the re-attach capability for one peer's seat. */
+const RESUME_TOKEN_BYTES = 16;
+
 /** Reaper sweep cadence — coarse by design; rooms live for an hour. */
 const REAP_INTERVAL_MS = 30_000;
 
-/** A peer is its socket: membership and fan-out share one source of truth.
+/** A peer outlives its socket (task 11): `socket` null + `disconnectedAt`
+ * stamped = the grace window — the roster entry and media live on for
+ * SERVER_GRACE_MS hoping a resume re-attaches. `resumeToken` is the
+ * opaque re-attach secret, minted at join and ROTATED on every
+ * re-attach so an old token never works twice.
  * `isVisitor` (audit L3) is stamped at join from a verified session
  * token and never changes — the roster's badge draws from it. */
 export type RoomPeer = {
   id: PeerId;
   displayName: string;
   isVisitor: boolean;
-  socket: WebSocket;
+  socket: WebSocket | null;
+  resumeToken: string;
+  disconnectedAt: number | null;
 };
 
 /** Server-side room state. */
@@ -231,7 +241,14 @@ export function createRegistry(opts: RegistryOptions = {}) {
       }
 
       const id = mintHexId(PEER_ID_BYTES, (id) => room.peers.has(id));
-      const peer: RoomPeer = { id, displayName, isVisitor, socket };
+      const peer: RoomPeer = {
+        id,
+        displayName,
+        isVisitor,
+        socket,
+        resumeToken: randomBytes(RESUME_TOKEN_BYTES).toString("hex"),
+        disconnectedAt: null,
+      };
       room.peers.set(id, peer);
 
       // First peer flips the persisted occupancy — restore's only
@@ -281,6 +298,64 @@ export function createRegistry(opts: RegistryOptions = {}) {
       }
 
       return wasInRoom;
+    },
+
+    /** Direct peer lookup (task 11): the grace-expiry path must
+     * re-check what became of a peer before tearing it down. */
+    getPeer(roomId: string, peerId: PeerId): RoomPeer | undefined {
+      return rooms.get(roomId)?.peers.get(peerId);
+    },
+
+    /** Detaches a socket (task 11): the peer enters its grace window —
+     * roster entry and media live on; fan-out and the grace timer are
+     * roomWs's business, this only moves state. The `socket` argument
+     * is the swap-race guard: only detaches if it is STILL this
+     * socket's peer — a resume that already re-attached a new socket
+     * must not be nulled by the old socket's late close event. */
+    markDisconnected(roomId: string, peerId: PeerId, socket: WebSocket): boolean {
+      const peer = rooms.get(roomId)?.peers.get(peerId);
+
+      if (!peer || peer.socket !== socket) return false;
+
+      peer.socket = null;
+      peer.disconnectedAt = now();
+
+      return true;
+    },
+
+    /** The resume lookup (task 11): a token re-attaches iff it matches
+     * a peer OF THIS ROOM whose socket is currently detached. A token
+     * from an attached peer is a duplicate client (or a leak) — treat
+     * as unknown, which sends the joiner down the fresh-join path. */
+    findResumable(roomId: string, resumeToken: string): RoomPeer | undefined {
+      const room = rooms.get(roomId);
+
+      if (!room) return undefined;
+
+      for (const peer of room.peers.values()) {
+        if (peer.socket === null && peer.resumeToken === resumeToken) {
+          return peer;
+        }
+      }
+
+      return undefined;
+    },
+
+    /** Re-attaches a detached peer (task 11): same id, name, badge, and
+     * media — the joiner gets back its seat. The resume token ROTATES
+     * (one re-attach per token: an intercepted old token is worthless)
+     * and returns the updated peer so the caller can hand out the new
+     * one. */
+    reattach(roomId: string, peerId: PeerId, socket: WebSocket): RoomPeer | undefined {
+      const peer = rooms.get(roomId)?.peers.get(peerId);
+
+      if (!peer || peer.socket !== null) return undefined;
+
+      peer.socket = socket;
+      peer.disconnectedAt = null;
+      peer.resumeToken = randomBytes(RESUME_TOKEN_BYTES).toString("hex");
+
+      return peer;
     },
 
     /** All peers of a room; empty for unknown rooms. */

@@ -96,3 +96,28 @@ try {
   metricsSqlite.close();
   process.exit(1);
 }
+
+// Task 11: graceful shutdown. Without this, SIGTERM (docker stop,
+// systemd, a deploy) kills the process instantly — room sockets die
+// mid-frame and clients can't tell a restart from a dead link. With
+// it, app.close() runs the preClose sweep (every room socket gets
+// server-restarting + close 4001) before the websocket plugin drains,
+// all inside Docker's 10 s stop window. A second signal — someone
+// really wants it down — takes the default hard-exit path.
+let shuttingDown = false;
+
+const shutdown = (signal: NodeJS.Signals): void => {
+  if (shuttingDown) return;
+
+  shuttingDown = true;
+  app.log.info({ signal }, "server shutting down");
+
+  void app.close().then(() => {
+    sqlite.close();
+    metricsSqlite.close();
+    process.exit(0);
+  });
+};
+
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

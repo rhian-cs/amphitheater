@@ -4,10 +4,11 @@ import {
   parseClientMessage,
   PROTOCOL_VERSION,
   type JoinMessage,
+  type PeerView,
 } from "@amphi/shared/protocol";
 import { WebSocket } from "ws";
 import type { Media } from "../media/index.js";
-import type { AddPeerResult, RoomRegistry } from "../rooms.js";
+import type { AddPeerResult, RoomPeer, RoomRegistry } from "../rooms.js";
 import { broadcastFrame, rejectConnection, sendFrame } from "../wire.js";
 
 /**
@@ -79,6 +80,15 @@ export async function completeJoinHandshake(
     return null;
   }
 
+  // The resume road first (task 11): a join carrying a token that
+  // matches a DETACHED peer of this room re-attaches it. Unknown or
+  // stale → fresh join below, exactly like no token at all.
+  if (message.resumeToken !== undefined) {
+    const resumed = tryResume(deps, message.resumeToken);
+
+    if (resumed !== null) return resumed;
+  }
+
   const name = await resolveJoinName(message, deps);
 
   // The socket may have closed while credentials resolved; a
@@ -101,6 +111,58 @@ export async function completeJoinHandshake(
   announceJoin(deps, joined);
 
   return { peerId: joined.peer.id, isVisitor: joined.peer.isVisitor };
+}
+
+/**
+ * The resume road (task 11): a join carrying a token that matches a
+ * DETACHED peer of this room re-attaches it — same peerId, name,
+ * badge, and media; the client rebuilds its watch state from the
+ * welcome snapshots. Credentials and display name on the frame are
+ * ignored on purpose: a resume is a re-attach of the seat the token
+ * owns, not a new identity negotiation. Unknown token (or the seat
+ * already re-attached) → null, and the caller joins fresh.
+ */
+function tryResume(
+  deps: Pick<JoinDeps, "socket" | "rooms" | "media" | "roomId" | "log">,
+  resumeToken: string,
+): Session | null {
+  const resumable = deps.rooms.findResumable(deps.roomId, resumeToken);
+
+  if (!resumable) return null;
+
+  if (deps.socket.readyState !== WebSocket.OPEN) return null;
+
+  const peer = deps.rooms.reattach(deps.roomId, resumable.id, deps.socket);
+
+  if (!peer) return null; // lost the seat to a race — join fresh
+
+  sendFrame(deps.socket, {
+    type: "welcome",
+    protocolVersion: PROTOCOL_VERSION,
+    you: peerView(peer, true),
+    peers: deps.rooms
+      .listPeers(deps.roomId)
+      .filter((other) => other.id !== peer.id)
+      .map((other) => peerView(other, other.socket !== null)),
+    // The returning client rebuilds its watches from scratch — the
+    // dead recv transport's consumers are gone client-side.
+    producers: deps.media.listProducers(deps.roomId),
+    resumeToken: peer.resumeToken,
+  });
+
+  broadcastFrame(
+    deps.rooms,
+    deps.roomId,
+    { type: "peer-reconnected", peerId: peer.id },
+    peer.id,
+  );
+
+  deps.log.info(
+    { roomId: deps.roomId, peerId: peer.id, displayName: peer.displayName },
+    "peer resumed",
+  );
+
+  return { peerId: peer.id, isVisitor: peer.isVisitor };
 }
 
 /**
@@ -166,19 +228,20 @@ function announceJoin(
   sendFrame(deps.socket, {
     type: "welcome",
     protocolVersion: PROTOCOL_VERSION,
-    you: peerView(joined.peer),
+    you: peerView(joined.peer, true),
     peers: deps.rooms
       .listPeers(deps.roomId)
       .filter((peer) => peer.id !== joined.peer.id)
-      .map(peerView),
+      .map((peer) => peerView(peer, peer.socket !== null)),
     // Late-join catch-up: the shares already live in the room.
     producers: deps.media.listProducers(deps.roomId),
+    resumeToken: joined.peer.resumeToken,
   });
 
   broadcastFrame(
     deps.rooms,
     deps.roomId,
-    { type: "peer-joined", peer: peerView(joined.peer) },
+    { type: "peer-joined", peer: peerView(joined.peer, true) },
     joined.peer.id,
   );
 
@@ -195,19 +258,18 @@ function announceJoin(
 }
 
 /** The wire shape of a room peer — one definition, three uses.
- * `connected` is always true here (task 11): welcome snapshots and
- * peer-joined fan-out describe ATTACHED sockets. The false state
- * arrives live via peer-disconnected / peer-reconnected, never in
- * these frames. */
-function peerView(peer: {
-  id: string;
-  displayName: string;
-  isVisitor: boolean;
-}): { id: string; displayName: string; isVisitor: boolean; connected: boolean } {
+ * `connected` is the caller's fact to state: welcome snapshots say
+ * what the roster currently holds (a detached grace-window peer is
+ * `connected: false`), while peer-joined fan-out — a live arrival —
+ * is always true. */
+function peerView(
+  peer: Pick<RoomPeer, "id" | "displayName" | "isVisitor">,
+  connected: boolean,
+): PeerView {
   return {
     id: peer.id,
     displayName: peer.displayName,
     isVisitor: peer.isVisitor,
-    connected: true,
+    connected,
   };
 }

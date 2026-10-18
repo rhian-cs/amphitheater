@@ -58,7 +58,9 @@ let sessionCookie = "";
 let app: FastifyInstance;
 
 beforeAll(async () => {
-  const built = await buildTestApp();
+  // ROOM3: grace shrunk so the sharer-left teardown lands inside the
+  // test — the frames still arrive, just after the grace window.
+  const built = await buildTestApp({ graceMs: 50 });
 
   app = built.app;
   sessionCookie = await bootstrapAdmin(app);

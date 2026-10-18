@@ -1,10 +1,21 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
+import {
+  PING_INTERVAL_MS,
+  PONG_TIMEOUT_MS,
+  SERVER_GRACE_MS,
+} from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
 import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "../origins.js";
 import type { Media } from "../media/index.js";
 import { announceTeardown } from "../mediaSignaling/index.js";
 import type { RoomRegistry } from "../rooms.js";
-import { broadcastFrame, POLICY_CLOSE_CODE, rejectConnection } from "../wire.js";
+import {
+  broadcastFrame,
+  POLICY_CLOSE_CODE,
+  RESTART_CLOSE_CODE,
+  rejectConnection,
+  sendFrame,
+} from "../wire.js";
 import {
   completeJoinHandshake,
   type ResolveJoinIdentity,
@@ -13,11 +24,15 @@ import {
 import { createSlidingWindowLimiter, handleFrame } from "./wsFrames.js";
 
 /**
- * The ws room core (tasks 2c/2d): one endpoint, an origin gate, and
- * the per-connection state machine — unauthenticated until the join
- * handshake completes, then frames. The two phases live next door:
- * wsJoin.ts (the handshake, audit L3's stamped identities) and
- * wsFrames.ts (post-join frames + the rate limiter).
+ * The ws room core (tasks 2c/2d + task 11's survival machinery): one
+ * endpoint, an origin gate, and the per-connection state machine —
+ * unauthenticated until the join handshake completes, then frames.
+ * The phases live next door: wsJoin.ts (the handshake, audit L3's
+ * stamped identities, the resume road) and wsFrames.ts (post-join
+ * frames + the rate limiter). Here: a dropped socket no longer ends
+ * a peer — it enters a grace window and may be resumed; a silent
+ * socket is found out by the heartbeat watchdog; shutdown closes
+ * every room socket with a code clients can act on.
  */
 
 /** How long a socket may sit connected without completing the join. */
@@ -31,6 +46,12 @@ export type WsOptions = {
   resolveJoinIdentity: ResolveJoinIdentity;
   /** Join-handshake timeout; tests shrink it. */
   joinTimeoutMs?: number;
+  /** Grace window for a dropped peer (task 11); tests shrink it. */
+  graceMs?: number;
+  /** Heartbeat sweep cadence (task 11); tests shrink it. */
+  heartbeatIntervalMs?: number;
+  /** Silence that means half-open (task 11); tests shrink it. */
+  pongTimeoutMs?: number;
   /** Injectable clock for rate-limit tests. */
   now?: () => number;
 };
@@ -43,6 +64,9 @@ type ConnectionGate = {
   extraOrigins: readonly string[];
   resolveJoinIdentity: ResolveJoinIdentity;
   joinTimeoutMs: number;
+  graceMs: number;
+  heartbeatIntervalMs: number;
+  pongTimeoutMs: number;
   now: () => number;
   log: FastifyBaseLogger;
 };
@@ -82,6 +106,9 @@ export function registerRoomWebSocket(
 ): void {
   const extraOrigins = [...DEV_ALLOWED_ORIGINS, ...(opts.allowedOrigins ?? [])];
   const joinTimeoutMs = opts.joinTimeoutMs ?? DEFAULT_JOIN_TIMEOUT_MS;
+  const graceMs = opts.graceMs ?? SERVER_GRACE_MS;
+  const heartbeatIntervalMs = opts.heartbeatIntervalMs ?? PING_INTERVAL_MS;
+  const pongTimeoutMs = opts.pongTimeoutMs ?? PONG_TIMEOUT_MS;
   const now = opts.now ?? Date.now;
   const resolveJoinIdentity = opts.resolveJoinIdentity;
 
@@ -99,6 +126,9 @@ export function registerRoomWebSocket(
         extraOrigins,
         resolveJoinIdentity,
         joinTimeoutMs,
+        graceMs,
+        heartbeatIntervalMs,
+        pongTimeoutMs,
         now,
         log: app.log,
       });
@@ -152,7 +182,31 @@ function handleConnection(
 
   joinTimer.unref(); // a pending timeout must not hold the process open
 
+  // Heartbeat watchdog (task 11): a joined peer proves liveness with
+  // ANY inbound frame — a healthy client pings every PING_INTERVAL_MS,
+  // so PONG_TIMEOUT_MS of total silence means the link is dead even
+  // if TCP hasn't noticed (half-open). terminate() forces the close
+  // event, and the close handler runs the same grace path a clean
+  // close gets. Pre-join sockets are the join timer's problem.
+  let lastFrameAt = gate.now();
+
+  const watchdog = setInterval(() => {
+    if (session === null) return;
+
+    if (gate.now() - lastFrameAt < gate.pongTimeoutMs) return;
+
+    gate.log.info(
+      { roomId, peerId: session.peerId },
+      "ws closed: heartbeat timeout (half-open)",
+    );
+    socket.terminate();
+  }, gate.heartbeatIntervalMs);
+
+  watchdog.unref();
+
   socket.on("message", (data: Buffer) => {
+    lastFrameAt = gate.now();
+
     if (session !== null) {
       handleFrame({
         socket,
@@ -194,10 +248,44 @@ function handleConnection(
 
   socket.on("close", () => {
     clearTimeout(joinTimer);
+    clearInterval(watchdog);
 
     if (!session) return;
 
-    removePeerAndAnnounce(rooms, media, roomId, session.peerId, gate.log);
+    // Task 11: a dropped socket no longer ends the peer — it enters
+    // the grace window (roster entry flagged via peer-disconnected,
+    // media untouched) hoping the client resumes with its token. Only
+    // the grace expiry, or a server that no longer wants the room,
+    // runs the full teardown. markDisconnected's socket argument is
+    // the swap-race guard: a close arriving after a successful resume
+    // must not null the NEW socket.
+    const { peerId } = session;
+
+    if (!rooms.markDisconnected(roomId, peerId, socket)) return;
+
+    broadcastFrame(rooms, roomId, {
+      type: "peer-disconnected",
+      peerId,
+    });
+
+    gate.log.info(
+      { roomId, peerId },
+      "peer disconnected — grace armed",
+    );
+
+    const graceTimer = setTimeout(() => {
+      // Re-check what became of the seat: a resume re-attached a new
+      // socket (leave it alone), an admin reap removed the room
+      // (nothing to do). Still detached after the window → the peer
+      // is gone for good, with today's full cascade.
+      const peer = rooms.getPeer(roomId, peerId);
+
+      if (!peer || peer.socket !== null) return;
+
+      removePeerAndAnnounce(rooms, media, roomId, peerId, gate.log);
+    }, gate.graceMs);
+
+    graceTimer.unref();
   });
 }
 
@@ -224,4 +312,21 @@ function removePeerAndAnnounce(
     { roomId, peerId, closedProducers: teardown.closedProducers.length },
     "peer left",
   );
+}
+
+/** Shutdown fan-out (task 11): close every live room socket with the
+ * restart code — the error frame first, so clients know to reconnect
+ * instead of treating this as a dead link. Grace-window peers have
+ * nothing to close; their clients are already gone and will find the
+ * new process when they retry. Runs from the app's onClose hook,
+ * inside Docker's 10 s stop window with room to spare. */
+export function closeAllRoomSockets(rooms: RoomRegistry): void {
+  for (const { id: roomId } of rooms.listRooms()) {
+    for (const peer of rooms.listPeers(roomId)) {
+      if (!peer.socket) continue;
+
+      sendFrame(peer.socket, { type: "error", code: "server-restarting" });
+      peer.socket.close(RESTART_CLOSE_CODE);
+    }
+  }
 }

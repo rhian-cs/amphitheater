@@ -9,7 +9,7 @@ import type { WebSocket } from "ws";
 import { handleMediaMessage, isMediaClientMessage } from "../mediaSignaling/index.js";
 import type { Media } from "../media/index.js";
 import type { RoomRegistry } from "../rooms.js";
-import { broadcastFrame, rejectConnection } from "../wire.js";
+import { broadcastFrame, rejectConnection, sendFrame } from "../wire.js";
 import type { Session } from "./wsJoin.js";
 
 /**
@@ -65,8 +65,14 @@ export function handleFrame(deps: FrameDeps): void {
 
   // Garbage self-terminates on the first frame (the limiter exists
   // for floods of *valid* messages), and a post-join "join" is
-  // protocol misuse: same treatment.
-  if (!message || (message.type !== "rename" && !isMediaClientMessage(message))) {
+  // protocol misuse: same treatment. `ping` (task 11) is the only
+  // other non-media frame a joined peer may send.
+  if (
+    !message ||
+    (message.type !== "rename" &&
+      message.type !== "ping" &&
+      !isMediaClientMessage(message))
+  ) {
     rejectConnection(deps.socket, "invalid-message");
 
     return;
@@ -78,6 +84,17 @@ export function handleFrame(deps: FrameDeps): void {
       "ws closed: rate limited",
     );
     rejectConnection(deps.socket, "rate-limited");
+
+    return;
+  }
+
+  // Heartbeat answer (task 11): the client pings because browsers
+  // cannot send ws protocol-level pings; the reply proves — on an
+  // otherwise idle link — that the server is still there. Counted by
+  // the limiter above like every frame: one ping per PING_INTERVAL_MS
+  // spends a tenth of the window's budget.
+  if (message.type === "ping") {
+    sendFrame(deps.socket, { type: "pong" });
 
     return;
   }

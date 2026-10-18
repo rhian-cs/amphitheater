@@ -52,10 +52,12 @@ maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
 started — ROOM1 (room identity/TTL persisted; deploys stop killing
 rooms) landed `2f4460e`; ROOM2 (protocol v5: PeerView.connected,
 resume/ping/pong/peer-disconnected/peer-reconnected frames, timing
-constants) implemented, pending review.** Plan in
-`.scratch/ROOM-PERSISTENCE.md`; next: ROOM3 (server grace + resume +
-heartbeat). Gate counts post-ROOM2: server 166, client 289, desktop
-70, browser e2e 8/8.
+constants) landed `5d63d3e`; ROOM3 (server grace + resume + heartbeat:
+dropped sockets hold seats 75 s, tokens re-attach them, half-open
+watchdog, server-restarting shutdown) implemented, pending review.**
+Plan in `.scratch/ROOM-PERSISTENCE.md`; next: ROOM4 (client
+reconnect + survival). Gate counts post-ROOM3: server 180, client
+289, desktop 70, browser e2e 8/8, desktop e2e 3/3.
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
@@ -116,7 +118,10 @@ portal capture and per-app audio on Linux).
   over from the prototype) after the last peer leaves. Identity + TTL
   bookkeeping persist in the app db (write-through; occupied-at-shutdown
   rooms restore with a fresh TTL window), so a deploy doesn't kill
-  rooms — peers/rosters rebuild as clients rejoin.
+  rooms — peers/rosters rebuild as clients rejoin. A dropped socket is
+  not a leave: the peer's seat lives through SERVER_GRACE_MS (75 s),
+  flagged `connected: false`, hoping a resume token re-attaches it
+  (same id/name/media); expiry runs the old teardown cascade.
 - **Room id** — prefix-less 16-hex (64 random bits), minted server-side
   via `POST /api/rooms`. Future modes (e.g. p2p) get their own prefix
   without ever breaking these ids.

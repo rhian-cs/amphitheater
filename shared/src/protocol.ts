@@ -96,6 +96,10 @@ export type RoomErrorCode =
   /** Well-formed message that this peer's state forbids (audit L3: an account join cannot rename). */
   | "invalid-state"
   | "rate-limited"
+  /** Task 11: the server is shutting down (deploy/restart). Not a
+   * client fault and not a dead link — reconnect immediately; the
+   * room outlives the process and the token still works. */
+  | "server-restarting"
   /** Media request aimed at a transport that is unknown, not yours, or of the wrong direction. */
   | "unknown-transport"
   /** Producer id unknown in your room — including stopped-while-requesting races and own producers (self-consume is not a thing: sharers preview locally). */

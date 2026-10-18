@@ -321,7 +321,9 @@ describe("registry renamePeer (unit, 2d)", () => {
         id: added.peer.id,
         displayName: "swift-heron",
         isVisitor: true,
-        socket: stubSocket(),
+        socket: added.peer.socket,
+        resumeToken: added.peer.resumeToken,
+        disconnectedAt: null,
       },
     ]);
   });
@@ -542,5 +544,136 @@ describe("registry restore (ROOM1)", () => {
     now = BOOT + ROOM_TTL_MS;
     const reaped = registry.reap();
     expect(reaped.map((room) => room.id)).toEqual(["aaaabbbbccccdddd"]);
+  });
+});
+
+describe("registry grace + resume (unit, ROOM3)", () => {
+  it("mints a resume token at join and detaches without forgetting", () => {
+    const reg = createRegistry();
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const socket = stubSocket();
+    const added = reg.addPeer(created.room.id, socket, "amber-otter", true);
+    if (!added.ok) throw new Error("addPeer failed");
+
+    expect(added.peer.resumeToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(added.peer.disconnectedAt).toBeNull();
+
+    // markDisconnected keeps the seat — socket null, timestamp stamped.
+    expect(reg.markDisconnected(created.room.id, added.peer.id, socket)).toBe(true);
+
+    const detached = reg.getPeer(created.room.id, added.peer.id);
+
+    expect(detached?.socket).toBeNull();
+    expect(typeof detached?.disconnectedAt).toBe("number");
+
+    // A second detach of the same (now stale) socket is a no-op — the
+    // close already happened, and the seat is not re-armed.
+    expect(reg.markDisconnected(created.room.id, added.peer.id, socket)).toBe(false);
+  });
+
+  it("refuses to detach a seat a resume already re-attached", () => {
+    const reg = createRegistry();
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const oldSocket = stubSocket();
+    const added = reg.addPeer(created.room.id, oldSocket, "amber-otter", true);
+    if (!added.ok) throw new Error("addPeer failed");
+
+    reg.markDisconnected(created.room.id, added.peer.id, oldSocket);
+
+    const nextSocket = stubSocket();
+
+    reg.reattach(created.room.id, added.peer.id, nextSocket);
+
+    // The OLD socket's close event arrives late: it must not null the
+    // NEW socket — that is the swap-race guard.
+    expect(reg.markDisconnected(created.room.id, added.peer.id, oldSocket)).toBe(false);
+    expect(reg.getPeer(created.room.id, added.peer.id)?.socket).toBe(nextSocket);
+  });
+
+  it("finds resumable seats by token — detached, this room, no other", () => {
+    const reg = createRegistry();
+    const roomA = reg.create();
+    const roomB = reg.create();
+    if (!roomA.ok || !roomB.ok) throw new Error("create failed");
+
+    const attached = reg.addPeer(roomA.room.id, stubSocket(), "attached", true);
+    const seat = reg.addPeer(roomA.room.id, stubSocket(), "detached", true);
+    const otherRoom = reg.addPeer(roomB.room.id, stubSocket(), "elsewhere", true);
+    if (!attached.ok || !seat.ok || !otherRoom.ok) throw new Error("addPeer failed");
+
+    reg.markDisconnected(roomA.room.id, seat.peer.id, seat.peer.socket!);
+
+    // The one true match.
+    expect(reg.findResumable(roomA.room.id, seat.peer.resumeToken)?.id).toBe(seat.peer.id);
+    // Attached peers' tokens never resume — a duplicate client gets a
+    // fresh join, not a hijack of a live seat.
+    expect(reg.findResumable(roomA.room.id, attached.peer.resumeToken)).toBeUndefined();
+    // Wrong room, wrong token.
+    expect(reg.findResumable(roomB.room.id, seat.peer.resumeToken)).toBeUndefined();
+    expect(reg.findResumable(roomA.room.id, "deadbeef")).toBeUndefined();
+  });
+
+  it("reattach restores the seat and rotates the token once per use", () => {
+    const reg = createRegistry();
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const added = reg.addPeer(created.room.id, stubSocket(), "amber-otter", true);
+    if (!added.ok) throw new Error("addPeer failed");
+
+    const firstToken = added.peer.resumeToken;
+
+    reg.markDisconnected(created.room.id, added.peer.id, added.peer.socket!);
+
+    const fresh = stubSocket();
+    const peer = reg.reattach(created.room.id, added.peer.id, fresh);
+
+    expect(peer?.socket).toBe(fresh);
+    expect(peer?.disconnectedAt).toBeNull();
+    expect(peer?.resumeToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(peer?.resumeToken).not.toBe(firstToken); // one re-attach per token
+
+    // The spent token no longer resumes; the new one does — after
+    // another detach, since resume requires a detached seat.
+    expect(reg.findResumable(created.room.id, firstToken)).toBeUndefined();
+    reg.markDisconnected(created.room.id, added.peer.id, fresh);
+    expect(reg.findResumable(created.room.id, peer!.resumeToken)?.id).toBe(added.peer.id);
+
+    // Re-attaching a seat that is already attached is refused.
+    reg.reattach(created.room.id, added.peer.id, stubSocket());
+    expect(reg.reattach(created.room.id, added.peer.id, stubSocket())).toBeUndefined();
+  });
+
+  it("counts a detached peer as occupancy the reaper respects", () => {
+    let now = 1_000;
+    const reg = createRegistry({ now: () => now, ttlMs: 100, reapIntervalMs: 1e9 });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    const added = reg.addPeer(created.room.id, stubSocket(), "amber-otter", true);
+    if (!added.ok) throw new Error("addPeer failed");
+
+    reg.markDisconnected(created.room.id, added.peer.id, added.peer.socket!);
+
+    // Past expiry with a grace-window peer still seated: occupied
+    // rooms are never taken — the resume window must outlive the
+    // stale expiry the seat froze in place.
+    now += 500;
+    expect(reg.reap()).toEqual([]);
+    expect(reg.get(created.room.id)).toBeDefined();
+
+    // The grace expiry's removePeer empties the room → the TTL clock
+    // re-arms from NOW, not from the frozen expiry.
+    reg.removePeer(created.room.id, added.peer.id);
+    expect(reg.reap()).toEqual([]);
+
+    now += 99;
+    expect(reg.reap()).toEqual([]);
+    now += 2;
+    expect(reg.reap().map((room) => room.id)).toEqual([created.room.id]);
   });
 });

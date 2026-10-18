@@ -1,9 +1,12 @@
 import {
   PROTOCOL_VERSION,
   type ErrorMessage,
+  type PeerDisconnectedMessage,
   type PeerJoinedMessage,
   type PeerLeftMessage,
+  type PeerReconnectedMessage,
   type PeerRenamedMessage,
+  type PongMessage,
   type ServerMessage,
   type WelcomeMessage,
 } from "@amphi/shared/protocol";
@@ -84,6 +87,21 @@ function nextClose(socket: WebSocket): Promise<number> {
   });
 }
 
+/** Type-filtered read for noisy links (ROOM3): skips frames of other
+ * types — on a heartbeat-kept link those are the witness's own pongs. */
+async function nextFrameOf<T extends ServerMessage["type"]>(
+  socket: WebSocket,
+  type: T,
+): Promise<Extract<ServerMessage, { type: T }>> {
+  for (;;) {
+    const frame = await nextMessage<ServerMessage>(socket);
+
+    if (frame.type === type) {
+      return frame as Extract<ServerMessage, { type: T }>;
+    }
+  }
+}
+
 function closed(socket: WebSocket): Promise<void> {
   return new Promise((resolve) => {
     if (socket.readyState === WebSocket.CLOSED) return resolve();
@@ -97,6 +115,7 @@ async function joinRoom(
   roomId: string,
   displayName = "quiet-falcon",
   token?: string,
+  resumeToken?: string,
 ): Promise<{ socket: WebSocket; welcome: WelcomeMessage }> {
   const socket = connect(roomId);
 
@@ -107,6 +126,7 @@ async function joinRoom(
       protocolVersion: PROTOCOL_VERSION,
       displayName,
       ...(token !== undefined ? { token } : {}),
+      ...(resumeToken !== undefined ? { resumeToken } : {}),
     }),
   );
 
@@ -171,18 +191,27 @@ describe("ws room core (2c-1)", () => {
     expect(announced.peer.isVisitor).toBe(true);
   });
 
-  it("announces a peer leaving when its socket closes", async () => {
-    const app = await startServer();
+  it("announces a drop as peer-disconnected, then peer-left at grace expiry", async () => {
+    const app = await startServer({ graceMs: 60 });
     const roomId = await createRoom(app);
     const first = await joinRoom(roomId);
     const second = await joinRoom(roomId);
 
     await closed(first.socket);
 
-    const announced = await nextMessage<PeerLeftMessage>(second.socket);
+    // Task 11: the drop itself only flags the seat — the peer's roster
+    // entry lives on through the grace window.
+    const dropped = await nextMessage<PeerDisconnectedMessage>(second.socket);
 
-    expect(announced.type).toBe("peer-left");
-    expect(announced.peerId).toBe(first.welcome.you.id);
+    expect(dropped).toEqual({
+      type: "peer-disconnected",
+      peerId: first.welcome.you.id,
+    });
+
+    // …and the window's expiry runs the old full cascade.
+    const left = await nextMessage<PeerLeftMessage>(second.socket);
+
+    expect(left).toEqual({ type: "peer-left", peerId: first.welcome.you.id });
   });
 
   it("rejects unknown or malformed room ids as room-not-found", async () => {
@@ -310,7 +339,7 @@ describe("ws room core (2c-1)", () => {
   });
 
   it("reflects live peerCount in GET /api/rooms/:id", async () => {
-    const app = await startServer();
+    const app = await startServer({ graceMs: 60 });
     const roomId = await createRoom(app);
     const first = await joinRoom(roomId);
     const second = await joinRoom(roomId);
@@ -323,7 +352,10 @@ describe("ws room core (2c-1)", () => {
     expect(before.json().peerCount).toBe(2);
 
     await closed(first.socket);
-    await nextMessage<PeerLeftMessage>(second.socket); // server processed the leave
+    // The grace window counts the detached peer as seated; expiry is
+    // what frees the seat — peer-left says it happened.
+    await nextMessage<PeerDisconnectedMessage>(second.socket);
+    await nextMessage<PeerLeftMessage>(second.socket);
 
     const after = await app.inject({
       method: "GET",
@@ -651,5 +683,172 @@ describe("identity: visitor badge + account joins (L3)", () => {
 
     expect(error).toEqual({ type: "error", code: "invalid-message" });
     expect(await closeCode).toBe(1008);
+  });
+});
+
+describe("grace + resume + heartbeat (ROOM3)", () => {
+  it("hands every joiner an opaque resume token", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { welcome } = await joinRoom(roomId);
+
+    expect(welcome.resumeToken).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("resumes a dropped peer into its own seat", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    await closed(first.socket);
+    const dropped = await nextMessage<PeerDisconnectedMessage>(witness.socket);
+
+    expect(dropped.peerId).toBe(first.welcome.you.id);
+
+    // The token re-attaches: same peerId, same name, NEW token.
+    const resumed = await joinRoom(
+      roomId,
+      "whoever-i-claim-now",
+      undefined,
+      first.welcome.resumeToken,
+    );
+
+    expect(resumed.welcome.you.id).toBe(first.welcome.you.id);
+    // A resume is a re-attach, not a new identity negotiation — the
+    // client-sent display name is ignored on purpose.
+    expect(resumed.welcome.you.displayName).toBe("amber-otter");
+    expect(resumed.welcome.resumeToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(resumed.welcome.resumeToken).not.toBe(first.welcome.resumeToken);
+
+    // The room learns the seat is live again — not that someone new
+    // arrived.
+    const back = await nextMessage<PeerReconnectedMessage>(witness.socket);
+
+    expect(back).toEqual({
+      type: "peer-reconnected",
+      peerId: first.welcome.you.id,
+    });
+
+    // And a newcomer after the resume sees the seat attached.
+    const late = await joinRoom(roomId);
+
+    expect(late.welcome.peers).toEqual([
+      expect.objectContaining({ id: first.welcome.you.id, connected: true }),
+      expect.objectContaining({ id: witness.welcome.you.id, connected: true }),
+    ]);
+  });
+
+  it("shows an in-grace peer as connected: false in the welcome snapshot", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    await closed(first.socket);
+    await nextMessage<PeerDisconnectedMessage>(witness.socket);
+
+    const late = await joinRoom(roomId);
+
+    expect(late.welcome.peers).toEqual([
+      expect.objectContaining({ id: first.welcome.you.id, connected: false }),
+      expect.objectContaining({ id: witness.welcome.you.id, connected: true }),
+    ]);
+  });
+
+  it("treats an unknown token as a plain fresh join", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    const stranger = await joinRoom(roomId, "swift-heron", undefined, "0".repeat(32));
+
+    expect(stranger.welcome.you.id).not.toBe(first.welcome.you.id);
+
+    // The room sees an arrival, not a resume.
+    const announced = await nextMessage<PeerJoinedMessage>(witness.socket);
+
+    expect(announced.peer.id).toBe(stranger.welcome.you.id);
+  });
+
+  it("refuses to resume a seat that is still attached", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    // A second client presenting the LIVE peer's token: duplicate or
+    // leak — either way the seat is not resumable while attached, and
+    // the joiner gets a fresh identity instead.
+    const twin = await joinRoom(roomId, "twin", undefined, first.welcome.resumeToken);
+
+    expect(twin.welcome.you.id).not.toBe(first.welcome.you.id);
+
+    const announced = await nextMessage<PeerJoinedMessage>(witness.socket);
+
+    expect(announced.peer.id).toBe(twin.welcome.you.id);
+  });
+
+  it("answers a ping with a pong", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+
+    socket.send(JSON.stringify({ type: "ping" }));
+
+    const pong = await nextMessage<PongMessage>(socket);
+
+    expect(pong).toEqual({ type: "pong" });
+  });
+
+  it("terminates a joined peer that goes silent (half-open)", async () => {
+    const app = await startServer({ heartbeatIntervalMs: 20, pongTimeoutMs: 100 });
+    const roomId = await createRoom(app);
+    const silent = await joinRoom(roomId, "amber-otter");
+    const witness = await joinRoom(roomId, "bold-lynx");
+
+    // A healthy v5 client pings — the witness must keep its own link
+    // alive while it watches the silent peer get what silence earns.
+    const heartbeats = setInterval(() => {
+      witness.socket.send(JSON.stringify({ type: "ping" }));
+    }, 40);
+
+    try {
+      const dropped = await nextFrameOf(witness.socket, "peer-disconnected");
+
+      expect(dropped.peerId).toBe(silent.welcome.you.id);
+    } finally {
+      clearInterval(heartbeats);
+    }
+  }, 10_000);
+
+  it("keeps a pinging peer alive across watchdog sweeps", async () => {
+    const app = await startServer({ heartbeatIntervalMs: 20, pongTimeoutMs: 150 });
+    const roomId = await createRoom(app);
+    const pinger = await joinRoom(roomId, "amber-otter");
+
+    // Ping well past several watchdog windows: every frame resets the
+    // liveness clock, and the pong proves the link (and the seat) is
+    // still very much alive.
+    for (let i = 0; i < 6; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      pinger.socket.send(JSON.stringify({ type: "ping" }));
+      expect(await nextMessage<PongMessage>(pinger.socket)).toEqual({ type: "pong" });
+    }
+  });
+
+  it("closes room sockets with server-restarting on shutdown", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+
+    const error = nextMessage<ErrorMessage>(socket);
+    const closeCode = nextClose(socket);
+
+    await app.close(); // the onClose hook fans out before the rest
+
+    expect(await error).toEqual({ type: "error", code: "server-restarting" });
+    expect(await closeCode).toBe(4001);
   });
 });

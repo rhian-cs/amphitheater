@@ -81,12 +81,15 @@ test("an account creates, a guest joins, they see each other", async ({
   await expect(guestRoster).toContainText("E2E Admin");
   await expect(guestRoster.getByRole("listitem")).toHaveCount(2);
 
-  // A parting shrinks the roster — the count badge drops first
-  // (the renamed peer's entry goes with it, by design).
+  // A drop is no longer a leave (ROOM3): the guest's socket died,
+  // but its seat lives through the server's grace window — the
+  // roster holds it, waiting for a resume. The grace-expiry
+  // collapse (count → 1) is server-tested in ws.test.ts; the
+  // browser-side survival flow arrives with ROOM4's client work.
   await guest.close();
 
   await expect(page.getByRole("button", { name: "In the room" })).toContainText(
-    "1",
+    "2",
   );
 });
 

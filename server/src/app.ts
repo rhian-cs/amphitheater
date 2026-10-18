@@ -16,7 +16,7 @@ import { registerAdminApi } from "./routes/admin.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerRoomRoutes } from "./routes/rooms.js";
-import { registerRoomWebSocket, type WsOptions } from "./routes/roomWs.js";
+import { registerRoomWebSocket, closeAllRoomSockets, type WsOptions } from "./routes/roomWs.js";
 import { registerStaticSpa } from "./routes/static.js";
 import { registerSetupRoute } from "./routes/setup.js";
 
@@ -117,6 +117,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   netHistory.start();
 
+  // Task 11: tell room clients the instance is going down BEFORE the
+  // websocket plugin's own preClose sweeps them away with a generic
+  // 1000. preClose hooks run in registration order and this one is
+  // registered before the plugin below — its sweep arrives first,
+  // clients see server-restarting + 4001, and the plugin's graceful
+  // drain finishes the handshake. (In index.ts, SIGTERM/SIGINT call
+  // app.close() so this path actually runs in production.)
+  app.addHook("preClose", () => {
+    closeAllRoomSockets(rooms);
+  });
+
   app.addHook("onClose", () => {
     netHistory.close();
     media.close();
@@ -165,6 +176,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     // owns — see createJoinIdentityResolver there.
     resolveJoinIdentity: createJoinIdentityResolver(opts.auth),
     joinTimeoutMs: opts.joinTimeoutMs,
+    graceMs: opts.graceMs,
+    heartbeatIntervalMs: opts.heartbeatIntervalMs,
+    pongTimeoutMs: opts.pongTimeoutMs,
     now: opts.now,
   });
 

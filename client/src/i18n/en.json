@@ -227,7 +227,8 @@
         "roomNotFound": "This room is gone.",
         "invalidMessage": "The room dropped this connection.",
         "invalidState": "The server closed this connection: signed-in members join under their account name and can't rename. Reload to rejoin.",
-        "rateLimited": "Too many messages — the room dropped this connection."
+        "rateLimited": "Too many messages — the room dropped this connection.",
+        "serverRestarting": "The server restarted — reload to rejoin. The room lives on."
       },
       "share": {
         "action": "Share your screen",
