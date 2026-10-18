@@ -38,10 +38,16 @@ packages at 0.1.1. v0.1.2 released same day, maintainer-directed
 hotfix: the CI-built 0.1.0/0.1.1 AppImages shipped audio-dead
 (vendored runtime's `dist/` never in git — negation + guard test
 fix; server side untouched, the 0.1.2 image is version alignment
-only); v0.1.3 (2026-10-15) shipped the security audit — M1-M3 + L1-L5 merged from the security-fixes branch plus maintainer UX polish; v0.1.4 (2026-10-17) fixed the tab-refocus room reset — visitor connections key to identity, not session-fetch state, and the auth focus refetch is off; all packages at 0.1.4.**
-Gate counts at last full run: server 144, client 288, desktop 70,
-(post-merge of security-fixes: measured on the merged tree)
-browser e2e 8/8, desktop e2e 3/3, typecheck + lint green
+only); v0.1.3 (2026-10-15) shipped the security audit — M1-M3 + L1-L5 merged from the security-fixes branch plus maintainer UX polish; v0.1.4 (2026-10-17) fixed the tab-refocus room reset — visitor connections key to identity, not session-fetch state, and the auth focus refetch is off; v0.2.0 (2026-10-18) shipped the room
+persistence + reconnect series (Task 11, ROOM1–ROOM6: rooms persist
+across restarts, protocol v5, grace/resume/heartbeat, client
+reconnect with countdown, restart-resilient sharing) plus the
+post-merge share-pipeline fixes (stopped shares free their
+transport; failed pipelines can't strand state or poison retries);
+all packages at 0.2.0.**
+Gate counts at last full run (v0.2.0 release tree): server 194,
+client 331, desktop 70, browser e2e 10/10, desktop e2e 3/3,
+typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern). **Next session starts with: maintainer
 post-review of the v0.1.1 deployment-fix unit (dual-stack slice +
@@ -56,12 +62,13 @@ rooms) landed `2f4460e`; ROOM2 (protocol v5) landed `5d63d3e`; ROOM3
 60 s countdown, frozen-room banner, presence icons) + ROOM4b
 (close-code honesty: 1000/1001 leave at once, no grace ghosts;
 recovery closes tagged 4002; heartbeat 5 s/8 s) implemented, pending
-review.** Plan in `.scratch/ROOM-PERSISTENCE.md`; next:
-ROOM6 (restart e2e + offline-blip e2e + re-publish and watcher
-identity reset, docs de-"ephemeral"ed) implemented 2026-10-18,
-pending review; then the 0.2.0 release slice. Gate counts
-post-ROOM6: server 189, client 329, desktop 70, browser e2e 10/10,
-desktop e2e 3/3.
+review.** Plan in `.scratch/ROOM-PERSISTENCE.md`; ROOM6 (restart
+e2e + offline-blip e2e + share re-publish + watcher identity reset,
+docs de-"ephemeral"ed) landed `227b70a` after review; series merged
+to main, followed by the maintainer's share-pipeline fixes
+(`5525985` stopped share frees the send transport, `d95f2fa` failed
+pipelines can't strand state). **Task 11 closed: v0.2.0 released
+2026-10-18.**
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human

@@ -4174,3 +4174,34 @@ catch path still calls setShare on a CANCELLED attempt's rejection
 (the then-path no-ops correctly) — reachable via cancel-during-
 picker plus a late settle, it can stomp the next attempt's state.
 Candidate for its own two-line slice.
+
+### 0.2.0 released — the deploy story: rooms and streams survive restarts
+
+All seven package.jsons bumped 0.1.4 → 0.2.0 together (root,
+server, client, desktop, shared, docs, e2e — the vendored
+relay-audio package keeps its own version); curated notes at
+`.github/release-notes/v0.2.0.md`; annotated tag `v0.2.0` on the
+release commit. The release carries the whole Task 11 ROOM series,
+merged to main after review — ROOM1 `2f4460e` (room identity + TTL
+persisted to SQLite; deploys stop killing rooms), ROOM2 `5d63d3e`
+(protocol v5 — the wire learns about survival; desktop + server
+must update together, old desktop is refused at the handshake),
+ROOM3 `3867779` (server grace + resume + heartbeat — a drop is not
+a leave), ROOM4/5/4b `7b76ad6` (client reconnect + survival: retry
+loop with resume tokens and a 60 s countdown inside the server's
+75 s grace, frozen-room banner, presence icons; close-code honesty
+— 1000/1001 leave at once via the leave-receipt beacon, no grace
+ghosts; heartbeat 5 s/8 s), ROOM6 `227b70a` (restart e2e +
+offline-blip e2e, share re-publish under a fresh identity with
+stopTracks:false, watcher plumbing reset, docs de-"ephemeral"ed) —
+plus the maintainer's post-merge share-pipeline fixes on main:
+`5525985` (a stopped share frees the send transport — the
+already-shared-until-reload loop) and `d95f2fa` (failed pipelines
+can't strand state or poison retries: produce failures retire what
+landed, unoccupied transports are replaced not refused, watcher
+setup is retryable). Gates measured on the release tree before
+tagging: server 194/194, client 331/331, desktop 70/70, typecheck
+PASS, lint PASS (9 pre-existing), browser e2e 10/10 (now including
+the restart and offline-blip rigs), desktop e2e 3/3, docs build
+PASS. CONTEXT version history + Task 11 closure updated with this
+slice.
