@@ -104,8 +104,14 @@ export function createNetHistory(opts: NetHistoryOptions) {
 
   /** Crash recovery: sessions still "live" at boot belong to the dead
    *  process. End each at its last sample — or boot, for a room that
-   *  never moved a byte — so the pane never shows ghosts. */
+   *  never moved a byte — so the pane never shows ghosts. Rooms the
+   *  registry restored (ROOM1) are NOT orphans: same logical room,
+   *  same session row — it stays open. */
   function recoverOrphanedSessions(): void {
+    // Read at recovery time, not construction: the wiring restores
+    // rooms into the registry before calling start().
+    const restored = new Set(rooms.listRooms().map((room) => room.id));
+
     const orphans = db
       .select({ roomId: roomSession.roomId })
       .from(roomSession)
@@ -113,6 +119,8 @@ export function createNetHistory(opts: NetHistoryOptions) {
       .all();
 
     for (const { roomId } of orphans) {
+      if (restored.has(roomId)) continue;
+
       const last = db
         .select({ t: networkSample.t })
         .from(networkSample)

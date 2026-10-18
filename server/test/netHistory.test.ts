@@ -188,6 +188,33 @@ describe("network history sampler", () => {
     sqlite.close();
   });
 
+  it("spares restored rooms: a live registry room is no orphan (ROOM1)", async () => {
+    const { db, sqlite } = openMetricsDatabase(":memory:");
+    const first = makeRecorder(db, [], [{ id: "aaaabbbbccccdddd", peers: 1 }]);
+
+    first.roomCreated("aaaabbbbccccdddd");
+    await first.tick();
+
+    // Restart WITH restore: the registry knows the room again (the
+    // occupied fake is the restored state), so its session row must
+    // survive recovery — same logical room, same session.
+    nowMs += 60_000;
+    const second = makeRecorder(db, [], [{ id: "aaaabbbbccccdddd", peers: 0 }]);
+
+    second.start();
+
+    const room = second.read("1h").rooms[0];
+
+    expect(room?.endedAt).toBeNull(); // still open
+    expect(room?.startedAt).toBe(1_700_000_000_000); // original birth
+
+    // And it still ends honestly when the room actually reaps.
+    second.roomEnded("aaaabbbbccccdddd");
+    expect(second.read("1h").rooms[0]?.endedAt).toBe(nowMs);
+
+    sqlite.close();
+  });
+
   it("ends live sessions on graceful shutdown", async () => {
     const { db, sqlite } = openMetricsDatabase(":memory:");
     const recorder = makeRecorder(db, [], [{ id: "aaaabbbbccccdddd", peers: 1 }]);

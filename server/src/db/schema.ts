@@ -78,6 +78,28 @@ export const account = sqliteTable("account", {
     .$defaultFn(() => new Date()),
 });
 
+/**
+ * ROOM1: room identity + TTL bookkeeping, so a deploy doesn't kill
+ * rooms. Deliberately NOT persisted: peers/rosters (clients rejoin
+ * and re-announce) and media state (mediasoup objects are processes).
+ * Times are plain epoch-ms integers (not `timestamp_ms` Dates) — the
+ * registry speaks numbers; the metrics schema set this precedent.
+ */
+export const room = sqliteTable("room", {
+  id: text("id").primaryKey(),
+  createdAt: integer("created_at").notNull(),
+  ttlMs: integer("ttl_ms").notNull(),
+  /** Re-armed every time the room empties; the reaper only takes
+   *  empty rooms. Restores drop rows already past this. */
+  expiresAt: integer("expires_at").notNull(),
+  /** True while the room has peers. A true row at boot = occupied at
+   *  shutdown → restore re-arms the TTL fresh (a deploy must not reap
+   *  a room whose stale expiry predates the shutdown). */
+  occupied: integer("occupied", { mode: "boolean" })
+    .notNull()
+    .default(false),
+});
+
 export const verification = sqliteTable("verification", {
   id: text("id").primaryKey(),
   identifier: text("identifier").notNull(),

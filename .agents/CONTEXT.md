@@ -48,6 +48,11 @@ post-review of the v0.1.1 deployment-fix unit (dual-stack slice +
 port defaults + plural renames + the pre-commit privacy scrub).**
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
 maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
+**2026-10-18: Task 11 (room persistence + reconnect, ROOM series)
+started — ROOM1 (room identity/TTL persisted; deploys stop killing
+rooms) implemented, pending review.** Plan in `.scratch/ROOM-PERSISTENCE.md`;
+next: ROOM2 (protocol v5). Gate counts post-ROOM1: server 161,
+client 288, desktop 70, browser e2e 8/8.
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
@@ -70,7 +75,9 @@ stdout — an event that isn't logged didn't happen) and **simplicity**
 
 The shape: a **sharer** publishes their screen (+ screen audio only) to
 the server; a centralized **SFU** (mediasoup) fans it out to everyone on
-the room page (`/r/<id>`). Rooms are ephemeral and in-memory. Accounts
+the room page (`/r/<id>`). Room identity + TTL bookkeeping persist
+across restarts (survives deploys); rosters and media rebuild from
+rejoins. Accounts
 gate room _creation_; joining needs only the link — the room id is the
 capability. A React SPA serves both browsers and the Electron desktop
 shell (Jellyfin model: the shell is the same client plus native powers —
@@ -85,11 +92,13 @@ portal capture and per-app audio on Linux).
 - **No p2p mesh in v1** — centralized SFU only (may return post-v1 with
   its own room-id prefix).
 - No chat, recording, reactions, mobile native apps, TURN.
-- No multi-server scaling. Rooms/identities in-memory; persistence is
-  users/sessions plus **network history** (per-room traffic samples +
-  room lifetimes, node:sqlite, 14-day retention — maintainer moved it
-  into scope for Task 9c: the "provider traffic alert — which rooms
-  did it?" question needs after-the-fact answers).
+- No multi-server scaling. Persistence is users/sessions, **room
+  identity/TTL** (survives restarts — ROOM1), and **network history**
+  (per-room traffic samples + room lifetimes, node:sqlite, 14-day
+  retention — maintainer moved it into scope for Task 9c: the
+  "provider traffic alert — which rooms did it?" question needs
+  after-the-fact answers). Peer rosters and media state stay
+  in-memory.
 - Closed registration: the first user is admin; the only way in
   afterwards is admin-created accounts.
 - Desktop has **no default instance** — it ships generic and asks where
@@ -100,9 +109,11 @@ portal capture and per-app audio on Linux).
 
 ## Concepts
 
-- **Room** — a page at `/r/<id>`, ephemeral, in-memory, deleted on TTL
-  (default 1 h, carried over from the prototype) after the last peer
-  leaves.
+- **Room** — a page at `/r/<id>`, deleted on TTL (default 1 h, carried
+  over from the prototype) after the last peer leaves. Identity + TTL
+  bookkeeping persist in the app db (write-through; occupied-at-shutdown
+  rooms restore with a fresh TTL window), so a deploy doesn't kill
+  rooms — peers/rosters rebuild as clients rejoin.
 - **Room id** — prefix-less 16-hex (64 random bits), minted server-side
   via `POST /api/rooms`. Future modes (e.g. p2p) get their own prefix
   without ever breaking these ids.
@@ -220,7 +231,8 @@ proxy target honors `AMPHI_DEV_SERVER` (default `http://127.0.0.1:3000`)
 when something else occupies 3000. Note Vite's dev server binds
 `localhost` as IPv6-only (`[::1]`) by default.
 
-**Database + secrets:** users/sessions live in SQLite
+**Database + secrets:** users/sessions and room rows (identity +
+TTL — ROOM1) live in SQLite
 (`data/amphi.db` by default, gitignored; `AMPHI_DB_PATH` to move it).
 Migrations in `server/drizzle/` are generated with
 `pnpm --filter @amphi/server db:generate` (edit `src/db/schema.ts`

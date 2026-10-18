@@ -3722,3 +3722,61 @@ release, protocol unchanged). Gates on the release tree: server
 v0.1.4 pushed → release pipeline (checks → Docker Hub
 rhianmoraes/amphitheater:0.1.4 + :latest → AppImage + sha256 on
 the GitHub release).
+
+## 2026-10-18 · ROOM1: room identity + TTL persist across restarts
+
+Task 11's first slice (plan: `.scratch/ROOM-PERSISTENCE.md`, maintainer-
+sanctioned scope change — deploys must stop killing rooms). What
+persists is deliberately tiny: a `room` row (id, created_at, ttl_ms,
+expires_at, occupied) in the **app db** via a new Drizzle migration.
+Peers/rosters are NOT persisted (clients rejoin and re-announce;
+names are server-stamped or localStorage) and media state CANNOT be
+(mediasoup objects are processes) — both rebuild. The reconnect
+machinery that makes restarts seamless for connected clients is ROOM2+
+(protocol v5, grace/resume, client retry loop); this slice is
+invisible to clients: after a restart the room id still resolves and
+the 60-min TTL story holds.
+
+Registry mechanics (`server/src/rooms.ts`): write-through mirror on
+create / first-peer / empties / reap through an injectable
+`RoomStore` (`server/src/db/roomStore.ts` — best-effort by design:
+write failures report loudly, never throw; the in-memory registry
+stays the source of truth while running). Restore at construction
+from `initialRooms: store.list()`: rows occupied-at-shutdown re-arm
+with a FRESH TTL window (occupied rooms' expiresAt is stale by
+definition — a naive restore would reap the room the deploy was
+supposed to spare); empty rows adopt with their stored expiry (a
+restart never extends an empty room's life); expired-or-malformed
+rows drop. Restored rooms don't fire onCreate — netHistory's boot
+orphan sweep (`recoverOrphanedSessions`) now skips rooms the registry
+still knows, so a restored room's metrics session row continues
+instead of being grave-stamped at the last sample.
+
+Plan correction recorded: the plan's `last_peer_left_at` nullable
+column was ambiguous (a fresh never-joined room is also null → every
+restart would grant it a fresh window = infinite life across restart
+loops). The implemented `occupied` boolean says exactly what restore
+needs: true at boot = occupied at shutdown; fresh rooms are honestly
+false from creation.
+
+Tests: server 144 → 161 — registry write-through lifecycle + restore
+cases (re-arm, adopt-unchanged, drop expired/malformed, onRestore
+report, adopt-past-maxRooms, re-armed rooms reap on the fresh clock)
+in `test/rooms.test.ts`; real-`:memory:`-db store contract incl.
+best-effort writes and boot-honest `list()` in `test/roomStore.test.ts`;
+netHistory restored-room orphan-skip in `test/netHistory.test.ts`;
+two-apps-over-one-file-db restart story (room survives graceful
+restart; TTL-expired-while-down stays dead) in
+`test/roomPersistence.test.ts`. Gates: typecheck PASS, lint PASS
+(9 pre-existing, unchanged), browser e2e 8/8 (every boot runs the new
+migration + write-through paths); client/desktop untouched.
+
+Review follow-up (same session, pre-commit): maintainer found
+createRegistry too big — decomposed into module-level `mintHexId` /
+`roomFromRow` and registry-local `mirror()` (the write-through) and
+`restorePersisted()` (the triage); strategy-pattern considered and
+declined (three named branches is already the simplest true
+expression). Behavior identical; restore now reads one boot instant
+instead of a now() per row. Gates re-run: 161/161, typecheck, lint,
+e2e 8/8. **Maintainer direction: the persistence release is 0.2.0**
+(protocol v5 lands with it — ROOM2+); recorded here and in the plan.

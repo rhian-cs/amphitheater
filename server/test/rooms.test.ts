@@ -1,8 +1,12 @@
 import { isRoomId, ROOM_ID_PATTERN, ROOM_TTL_MS } from "@amphi/shared/rooms";
 import { describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
+import type { RoomStore, StoredRoom } from "../src/db/roomStore.js";
 import { bootstrapAdmin, buildTestApp } from "./helpers.js";
-import { createRegistry } from "../src/rooms.js";
+import {
+  createRegistry,
+  type RegistryOptions,
+} from "../src/rooms.js";
 
 /** The registry only stores and forwards sockets — never calls them. */
 function stubSocket(): WebSocket {
@@ -333,5 +337,210 @@ describe("registry renamePeer (unit, 2d)", () => {
     expect(reg.renamePeer("ffffffffffffffff", "0000000000000000", "x")).toBe(
       false,
     );
+  });
+});
+
+// --- ROOM1: write-through persistence + boot restore ---
+
+/** Capturing fake: records every mirror call the registry makes. */
+function recordingStore(): {
+  store: RoomStore;
+  upserts: StoredRoom[];
+  removes: string[];
+} {
+  const upserts: StoredRoom[] = [];
+  const removes: string[] = [];
+
+  return {
+    upserts,
+    removes,
+    store: {
+      upsert: (row) => void upserts.push(row),
+      remove: (id) => void removes.push(id),
+      list: () => [],
+    },
+  };
+}
+
+/** A well-formed stored row, fields overridden per case. */
+function storedRow(over: Partial<StoredRoom> = {}): StoredRoom {
+  return {
+    id: "aaaabbbbccccdddd",
+    createdAt: 1_000,
+    ttlMs: ROOM_TTL_MS,
+    expiresAt: 1_000 + ROOM_TTL_MS,
+    occupied: false,
+    ...over,
+  };
+}
+
+describe("registry write-through (ROOM1)", () => {
+  it("mirrors the full lifecycle: create → occupy → empty → reap", () => {
+    let t = 0;
+    const { store, upserts, removes } = recordingStore();
+    const reg = createRegistry({ store, ttlMs: 1_000, now: () => t });
+
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+    const id = created.room.id;
+
+    expect(upserts.at(-1)).toMatchObject({ id, occupied: false });
+
+    const added = reg.addPeer(id, stubSocket(), "amber-otter", true);
+    if (!added.ok) throw new Error("addPeer failed");
+    expect(upserts.at(-1)).toMatchObject({ id, occupied: true });
+
+    // Second peer: occupancy already true, nothing new to mirror.
+    const upsertsBefore = upserts.length;
+    reg.addPeer(id, stubSocket(), "swift-heron", false);
+    expect(upserts.length).toBe(upsertsBefore);
+
+    reg.removePeer(id, added.peer.id); // room still occupied
+    expect(upserts.length).toBe(upsertsBefore);
+
+    reg.removePeer(id, "ffffffffffffffff"); // unknown peer: no write
+    const lastPeer = reg.listPeers(id)[0];
+    if (!lastPeer) throw new Error("peer missing");
+
+    t = 2_000;
+    reg.removePeer(id, lastPeer.id); // empties → TTL re-arm mirrored
+    expect(upserts.at(-1)).toMatchObject({
+      id,
+      occupied: false,
+      expiresAt: 3_000, // t + ttlMs at emptying
+    });
+
+    expect(reg.reap()).toEqual([]); // inside the new window
+    t = 3_000;
+    const reaped = reg.reap();
+    expect(reaped.map((room) => room.id)).toEqual([id]);
+    expect(removes).toEqual([id]);
+  });
+
+  it("never writes when no store is injected (pure unit mode)", () => {
+    const reg = createRegistry({ ttlMs: 1_000, now: () => 0 });
+    const created = reg.create();
+    if (!created.ok) throw new Error("create failed");
+
+    expect(reg.size).toBe(1); // no throw, no store, no ceremony
+  });
+});
+
+describe("registry restore (ROOM1)", () => {
+  /** Fixed clock: adopt/re-arm math must not depend on the wall. */
+  const BOOT = 9_000_000;
+
+  function restored(
+    rows: StoredRoom[],
+    opts: Partial<RegistryOptions> = {},
+  ) {
+    const onCreate = vi.fn();
+    const onRestore = vi.fn();
+    const registry = createRegistry({
+      now: () => BOOT,
+      ...opts,
+      initialRooms: rows,
+      onCreate,
+      onRestore,
+    });
+    return { registry, onCreate, onRestore };
+  }
+
+  it("re-arms occupied-at-shutdown rooms with a fresh TTL window", () => {
+    const staleExpiry = BOOT - 5_000; // occupied rooms go stale by design
+    const { registry, onCreate } = restored([
+      storedRow({ occupied: true, expiresAt: staleExpiry }),
+    ]);
+
+    const room = registry.get("aaaabbbbccccdddd");
+    expect(room?.expiresAt).toBe(BOOT + ROOM_TTL_MS);
+    expect(registry.size).toBe(1);
+    // Restored rooms are not creations — metrics sessions live on.
+    expect(onCreate).not.toHaveBeenCalled();
+  });
+
+  it("adopts live empty rooms with their stored expiry untouched", () => {
+    const { registry } = restored([
+      storedRow({ expiresAt: BOOT + 123_000 }),
+    ]);
+
+    expect(registry.get("aaaabbbbccccdddd")?.expiresAt).toBe(
+      BOOT + 123_000,
+    );
+  });
+
+  it("drops rows expired while the process was down", () => {
+    const { store, removes } = recordingStore();
+    const { registry } = restored(
+      [storedRow({ expiresAt: BOOT - 1 })],
+      { store },
+    );
+
+    expect(registry.get("aaaabbbbccccdddd")).toBeUndefined();
+    expect(removes).toEqual(["aaaabbbbccccdddd"]);
+  });
+
+  it("drops malformed ids instead of adopting unreachable rooms", () => {
+    const { store, removes } = recordingStore();
+    const { registry } = restored(
+      [storedRow({ id: "NOT-A-ROOM-ID" })],
+      { store },
+    );
+
+    expect(registry.size).toBe(0);
+    expect(removes).toEqual(["NOT-A-ROOM-ID"]);
+  });
+
+  it("reports through onRestore; silent when nothing to restore", () => {
+    const rows = [
+      storedRow({ id: "aaaabbbbccccdddd", occupied: true }),
+      storedRow({ id: "bbbbccccddddeeee", expiresAt: BOOT + 60_000 }),
+      storedRow({ id: "ccccddddeeeeffff", expiresAt: BOOT - 1 }),
+    ];
+    const { onRestore } = restored(rows);
+
+    expect(onRestore).toHaveBeenCalledWith({
+      reArmed: ["aaaabbbbccccdddd"],
+      adopted: ["bbbbccccddddeeee"],
+      dropped: ["ccccddddeeeeffff"],
+    });
+
+    const bare = restored([]);
+    expect(bare.onRestore).not.toHaveBeenCalled();
+  });
+
+  it("adopts past maxRooms — the cap gates creation, not restores", () => {
+    const { registry } = restored(
+      [
+        storedRow({ id: "aaaabbbbccccdddd", expiresAt: BOOT + 60_000 }),
+        storedRow({ id: "bbbbccccddddeeee", expiresAt: BOOT + 60_000 }),
+      ],
+      { maxRooms: 1 },
+    );
+
+    expect(registry.size).toBe(2);
+    expect(registry.create().ok).toBe(false); // cap holds for new mints
+  });
+
+  it("re-armed rooms reap on the fresh clock, not the stale one", () => {
+    // Occupied row from long ago + ttl shorter than its age: the
+    // fresh window must keep it alive past BOOT, then the sweep takes
+    // it once the NEW expiry passes.
+    let now = BOOT;
+    const registry = createRegistry({
+      now: () => now,
+      ttlMs: ROOM_TTL_MS,
+      reapIntervalMs: 1_000_000, // manual sweeps only
+      initialRooms: [
+        storedRow({ occupied: true, expiresAt: BOOT - ROOM_TTL_MS }),
+      ],
+    });
+
+    now = BOOT + ROOM_TTL_MS - 1;
+    expect(registry.reap()).toEqual([]); // alive inside the new window
+
+    now = BOOT + ROOM_TTL_MS;
+    const reaped = registry.reap();
+    expect(reaped.map((room) => room.id)).toEqual(["aaaabbbbccccdddd"]);
   });
 });

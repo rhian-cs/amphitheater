@@ -6,6 +6,7 @@ import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import type { TransportListenIp } from "mediasoup/types";
 import { type Auth } from "./auth.js";
 import type { Db } from "./db/connection.js";
+import { createRoomStore } from "./db/roomStore.js";
 import { createMedia } from "./media/index.js";
 import { createNetHistory } from "./netHistory.js";
 import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
@@ -50,8 +51,37 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: process.env.LOG_LEVEL ?? "info" },
   });
+  // ROOM1: room identity + TTL bookkeeping mirrored into the app
+  // database so a deploy doesn't kill rooms. Best-effort by design —
+  // the registry stays the source of truth while the process runs;
+  // a failed write is loud, never fatal.
+  const roomStore = createRoomStore(opts.db, {
+    onError: (op, id, err) =>
+      app.log.error(
+        { err, op, roomId: id },
+        "room persistence write failed — in-memory state stays authoritative",
+      ),
+  });
+
   const rooms = createRegistry({
     ...opts,
+    store: roomStore,
+    // Restore before netHistory.start() (below): the orphan sweep
+    // skips rooms the registry still knows, so a restored room's
+    // metrics session continues instead of being grave-stamped.
+    initialRooms: roomStore.list(),
+    onRestore: (summary) => {
+      const total = summary.adopted.length + summary.reArmed.length;
+      if (total > 0) {
+        app.log.info({ total, adopted: summary.adopted.length, reArmed: summary.reArmed.length }, "rooms restored from disk");
+      }
+      if (summary.dropped.length > 0) {
+        app.log.info(
+          { dropped: summary.dropped.length },
+          "persisted rooms dropped at restore (expired or malformed)",
+        );
+      }
+    },
     onCreate: (room) => {
       netHistory.roomCreated(room.id);
     },
