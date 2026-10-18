@@ -3628,3 +3628,51 @@ http confirm, atomic admin claim, consumer dedupe, hand-off
 scoping, CI pinning) and fold in the maintainer UX commits.
 Annotated tag v0.1.3 pushed → release pipeline (checks → Docker
 Hub :0.1.3 + :latest → AppImage + sha256 on the GitHub release).
+
+## 2026-10-17 · SESSION1: room socket lifetime keyed to identity, not fetch state
+
+Maintainer report: Alice shares, Bob (a visitor) watches; Bob switches
+browser tabs and back — the room connection resets and rejoins
+("disruptive, like the app refreshes"). Switching OS windows was fine.
+
+Root cause (two pieces touching, neither written as "restart on
+focus"): better-auth's client refetches the session on tab refocus
+(`visibilitychange` → visible; `refetchOnWindowFocus` defaults true,
+5 s rate limit) — and a VISITOR's refetch flips the session atom's
+`isPending` true mid-flight (`isPending: current.data === null` —
+fetch start, session-atom.mjs). useRoomSocket had `isPending` in its
+effect deps, so the flip ran the cleanup → the live room socket was
+closed; the flip back minted a fresh one. Windows-vs-tabs asymmetry
+explained: better-auth's focus manager listens to `visibilitychange`
+only, and on Linux/Wayland switching apps doesn't change document
+visibility — switching tabs does. Signed-in users never hit it
+(`isPending` stays false when data exists, and the `stableData` /
+`isJsonEqual` guard preserves `data` identity — the a3b59c1 user
+memo holds for them); visitors hit it on every refocus >5 s apart.
+Proven in the repo's own harness before the fix: a throwaway repro
+test replaying the atom's exact sequence (visitor joined → isPending
+true → socket #1 closed → false → socket #2 joined). Fix deletes the
+repro, folds the scenario in inverted.
+
+Fix in `useRoomSocket`: the session gate LATCHES. `hasResolvedSession`
+captures the first `!isPending` per mount (adjust-state-during-render,
+React's sanctioned pattern; false→true exactly once), the socket
+effect gates and deps on the latch instead of raw `isPending`, and
+connection lifetime keys to identity alone — `user`/`joinName` stay
+in deps, so a mid-room sign-in/sign-out in another tab still rejoins
+under the right name (pinned by test). The mount-time wait (L3's
+stale-name guard, "waits for the session to resolve") is unchanged.
+The latch lives in useRoomSocket, NOT useSessionUser: Navbar/Landing
+want honest pending; connection-lifetime policy belongs to the room
+socket. Other refetch triggers (online/offline flap, cross-tab
+broadcast) ride the same latch for free.
+
+Tests: useRoomSocket +2 — "ignores session-refetch pending flips once
+resolved (visitor)" (the bug, inverted) and "rejoins under the stamped
+name when the identity changes mid-room" (guards against
+over-latching). Gates: client 284 → 286, typecheck PASS, lint PASS
+(9 pre-existing, count unchanged), browser e2e 8/8; server/desktop
+untouched. Follow-up (SESSION2, same session): disable better-auth's
+focus refetch entirely — it is pure network chatter now that the
+socket no longer cares.
+

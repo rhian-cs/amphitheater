@@ -27,9 +27,11 @@ import {
  * roomId change) under the identity this client carries — the account's
  * server-stamped name when signed in (audit L3), the persistent guest
  * identity otherwise — translate frames into connection state (the pure
- * transitions in roomState.ts), hang up on unmount. No auto-reconnect
- * in v1 — a lost connection shows an explicit reload prompt; the room
- * page is short-lived enough for that to be honest.
+ * transitions in roomState.ts), hang up on unmount. The session gate
+ * latches once per mount: connection lifetime keys to IDENTITY, never
+ * to the session fetch's pending state. No auto-reconnect in v1 — a
+ * lost connection shows an explicit reload prompt; the room page is
+ * short-lived enough for that to be honest.
  */
 export type RoomSession = {
   connection: RoomConnection;
@@ -49,9 +51,23 @@ export function useRoomSocket(
   SocketCtor: typeof WebSocket = WebSocket,
 ): RoomSession {
   // The join name must be known before the first frame: an account
-  // joining under the guest identity is a stale-name bug, so the
-  // socket waits out the session lookup.
+  // joining under the guest identity is a stale-name bug, so the socket
+  // waits out the session lookup — ONCE per mount. A resolved session
+  // never un-resolves: better-auth flips isPending true again mid-flight
+  // on every refetch when the data is null (all visitors — tab refocus,
+  // online/broadcast triggers), and those flips are fetch state, not
+  // identity. The latch keeps them away from the socket; only an
+  // identity change (user/joinName in the effect deps) reconnects.
   const { isPending, user } = useSessionUser();
+  const [hasResolvedSession, setHasResolvedSession] = useState(
+    () => !isPending,
+  );
+
+  if (!isPending && !hasResolvedSession) {
+    // Adjust-state-during-render (React's sanctioned pattern): the
+    // latch transitions false → true exactly once per mount.
+    setHasResolvedSession(true);
+  }
 
   // Lazy init: the stored identity is read once per mount, not per render.
   const [guestName] = useState(() => ensureDisplayName());
@@ -67,9 +83,10 @@ export function useRoomSocket(
   const socketRef = useRef<RoomSocket | null>(null);
 
   useEffect(() => {
-    // Pending session = no name to join under yet (an account's name
-    // arrives with the session). Stay on "connecting" until it lands.
-    if (isPending) return;
+    // Unresolved session = no name to join under yet (an account's
+    // name arrives with the session). Stay on "connecting" until it
+    // lands; after the first resolve this gate never closes again.
+    if (!hasResolvedSession) return;
 
     // Reset when the roomId changes (mount included) — the socket IS an
     // external system, so the reset-in-effect pattern is the correct one.
@@ -142,7 +159,7 @@ export function useRoomSocket(
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [roomId, SocketCtor, joinName, isPending, user]);
+  }, [roomId, SocketCtor, joinName, user, hasResolvedSession]);
 
   const rename = useCallback((newName: string) => {
     socketRef.current?.rename(newName);

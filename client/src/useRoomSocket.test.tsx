@@ -293,4 +293,58 @@ describe("useRoomSocket", () => {
 
     expect(JSON.parse(socket.sent[0]!).displayName).toBe("Admin");
   });
+
+  it("ignores session-refetch pending flips once resolved (visitor)", () => {
+    // The bug this pins: better-auth refetches the session on tab
+    // refocus, and a visitor's refetch flips isPending true mid-flight
+    // (the data is null). That is fetch state, not identity — a live
+    // room socket must not churn for it.
+    const rendered = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => join(socket));
+    expect(rendered.result.current.connection.phase).toBe("joined");
+
+    sessionState.isPending = true;
+    act(() => rendered.rerender());
+
+    expect(socket.isClosed).toBe(false);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+
+    sessionState.isPending = false;
+    act(() => rendered.rerender());
+
+    expect(socket.isClosed).toBe(false);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(rendered.result.current.connection.phase).toBe("joined");
+  });
+
+  it("rejoins under the stamped name when the identity changes mid-room", async () => {
+    // The latch must gate fetch state only, never identity: an
+    // account appearing mid-room (sign-in in another tab) reconnects
+    // under the server-stamped name.
+    const rendered = renderRoomHook();
+    const visitorSocket = lastSocket();
+
+    act(() => join(visitorSocket));
+    expect(rendered.result.current.connection).toMatchObject({
+      yourName: "amber-otter",
+    });
+
+    sessionState.user = { username: "admin", name: "Admin", role: "admin" };
+    act(() => rendered.rerender());
+
+    expect(visitorSocket.isClosed).toBe(true);
+
+    await act(async () => {}); // flush the async token read
+    expect(FakeWebSocket.instances).toHaveLength(2);
+
+    const accountSocket = lastSocket();
+    act(() => join(accountSocket, "Admin"));
+
+    expect(JSON.parse(accountSocket.sent[0]!).displayName).toBe("Admin");
+    expect(rendered.result.current.connection).toMatchObject({
+      yourName: "Admin",
+    });
+  });
 });
