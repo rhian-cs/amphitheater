@@ -15,11 +15,25 @@ export async function createTransport(
 ): Promise<TransportCreated> {
   const peer = state.peerState(roomId, peerId);
 
-  const hasDirection = [...peer.transports.values()].some(
-    (entry) => entry.direction === direction,
-  );
+  // An existing transport of this direction only refuses a new one
+  // while something rides it (producers on send, consumers on recv)
+  // — that's a live share/watch. An empty one is an abandoned
+  // pipeline: a start that died between frames, whose client can
+  // never say stop (nothing landed to stop). Replace it, or one
+  // failed start would strand the direction until the peer left.
+  const isOccupied =
+    direction === "send"
+      ? peer.producers.size > 0
+      : peer.consumers.size > 0;
 
-  if (hasDirection) return { ok: false, reason: "duplicate-direction" };
+  for (const [id, entry] of peer.transports) {
+    if (entry.direction !== direction) continue;
+
+    if (isOccupied) return { ok: false, reason: "duplicate-direction" };
+
+    entry.transport.close();
+    peer.transports.delete(id);
+  }
 
   const mediasoupRouter = await router.ensureRouter();
   const transport = await mediasoupRouter.createWebRtcTransport({

@@ -415,15 +415,63 @@ describe("media signaling (4a)", () => {
     expect((await viewer.next("peer-left")).peerId).toBe(sharer.welcome.you.id);
   });
 
-  it("rejects a second send transport with already-shared", async () => {
+  it("rejects a second send transport while the share is live", async () => {
+    const roomId = await createRoom();
+    const { socket, next } = await joinRoom(roomId, "bold-otter");
+
+    await startSharing(socket, next);
+
+    send(socket, { type: "create-transport", direction: "send" });
+    const error = await next("error");
+
+    expect(error.code).toBe("already-shared");
+  });
+
+  it("replaces an abandoned send transport (nothing ever produced)", async () => {
     const roomId = await createRoom();
     const { socket, next } = await joinRoom(roomId, "bold-otter");
 
     send(socket, { type: "create-transport", direction: "send" });
-    await next("transport-created");
+    const first = await next("transport-created");
 
+    // A pipeline that died before its first produce can never say
+    // stop — the retry must get a fresh transport, not a refusal.
     send(socket, { type: "create-transport", direction: "send" });
-    const error = await next("error");
+    const second = await next("transport-created");
+
+    expect(second.transportId).not.toBe(first.transportId);
+  });
+
+  it("replaces an abandoned recv transport (nothing ever consumed)", async () => {
+    const roomId = await createRoom();
+    const { socket, next } = await joinRoom(roomId, "quiet-falcon");
+
+    const first = await prepareViewer(socket, next);
+
+    send(socket, { type: "create-transport", direction: "recv" });
+    const second = await next("transport-created");
+
+    expect(second.transportId).not.toBe(first.transportId);
+  });
+
+  it("rejects a second recv transport while consumers ride it", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const share = await startSharing(sharer.socket, sharer.next);
+
+    const viewer = await joinRoom(roomId, "quiet-falcon");
+    const recv = await prepareViewer(viewer.socket, viewer.next);
+
+    send(viewer.socket, {
+      type: "consume",
+      transportId: recv.transportId,
+      producerId: share.video.producerId,
+      rtpCapabilities: recv.rtpCapabilities,
+    });
+    await viewer.next("consumed");
+
+    send(viewer.socket, { type: "create-transport", direction: "recv" });
+    const error = await viewer.next("error");
 
     expect(error.code).toBe("already-shared");
   });

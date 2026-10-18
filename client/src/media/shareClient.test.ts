@@ -126,7 +126,9 @@ function fakeDevice(transport: FakeSendTransport): DeviceLike {
 }
 
 /** Scripted wire: replies (or rejections) per request type, in order. */
-function fakeWire(opts?: { onProduce?: (kind: string) => string | Error }) {
+function fakeWire(opts?: {
+  onProduce?: (kind: string) => string | Error | undefined;
+}) {
   const sent: unknown[] = [];
   let producerCount = 0;
 
@@ -308,6 +310,39 @@ describe("startScreenShare", () => {
     await expect(attempt).rejects.toMatchObject({ code: "already-shared" });
     expect(types(sent)).not.toContain("produce");
     expect(tracks[0].stopped).toBe(true);
+  });
+
+  it("a produce failure retires the producers that already landed", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { stream, tracks } = fakeStream("video", "audio");
+
+    // Video produces (p1); the audio produce is refused.
+    const { wire, sent } = fakeWire({
+      onProduce: (kind) => (kind === "audio" ? new Error("boom") : undefined),
+    });
+    const sendTransport = new FakeSendTransport();
+
+    const attempt = startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(sendTransport),
+    });
+
+    await expect(attempt).rejects.toMatchObject({ code: "media-failed" });
+
+    // The landed producer is retired server-side, so the next share
+    // starts clean instead of answering already-shared forever.
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "stop-produce",
+          producerId: "p1",
+        }),
+      ]),
+    );
+    expect(sendTransport.closed).toBe(true);
+    expect(tracks.every((track) => track.stopped)).toBe(true);
+
+    error.mockRestore();
   });
 
   it("hands the profile's constraints to getDisplayMedia", async () => {

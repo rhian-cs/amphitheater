@@ -4129,3 +4129,48 @@ call): a mid-pipeline produce failure (e.g. ortc rejects track two
 after track one produced) never sends stop-produce for the
 producers that did land — same stuck symptom via a rarer path; the
 client's failure teardown would need to retire them.
+
+## 2026-10-18 · BUGFIX follow-up: failed media pipelines can't strand state
+
+The promised follow-up to the stopped-share fix, closing the rest of
+the "already-shared until reload" class from the failure side — one
+topic, three strands: a failed start must leave nothing behind and
+must be retryable.
+
+- **shareClient (`produceOver`)**: a produce failure mid-pipeline
+  (video landed, audio refused) used to close only the LOCAL
+  transport — the landed producer stayed server-side, so the next
+  share answered already-shared forever. The failure path now
+  retires what landed (`stop-produce` + producer close), which the
+  previous slice's last-produce-frees-the-transport rule turns into
+  a fully clean slate.
+- **server `media/transport.ts`**: a pipeline that dies BEFORE its
+  first produce can never say stop — no producer exists to stop, and
+  the protocol has no close-transport frame. `createTransport` now
+  REPLACES an unoccupied transport of the direction (send with zero
+  producers, recv with zero consumers) instead of refusing it; an
+  occupied one still answers `duplicate-direction` → already-shared,
+  so the live double-share guard stands. This is also what makes a
+  retried watch recoverable server-side.
+- **watchClient**: a rejected `devicePromise`/`transportPromise` was
+  cached for the connection's life — one failed setup (transient
+  media-failed, a rate-limit window) and every future watch died
+  until reload. Both caches now reset on rejection; the next watch
+  rebuilds (the server replaces the empty transport the dead attempt
+  left). The `currentRecv` side-chain learned a rejection handler —
+  it used to spawn an unhandled rejection on every failed setup.
+
+Tests: client +2 (produce failure retires landed producers, watcher
+setup is retryable — both verified failing on pre-fix code), server
++3 (abandoned send replaced, abandoned recv replaced, occupied recv
+still refuses; the old "second send transport" guard test now shares
+first so it pins the OCCUPIED case). All four new/reworked
+regression tests red on the old code, green on the new. Gates:
+server 191 → 194, client 329 → 331, typecheck PASS, lint PASS
+(pre-existing only).
+
+Known residue (reported, unfixed): useScreenShare's stale-attempt
+catch path still calls setShare on a CANCELLED attempt's rejection
+(the then-path no-ops correctly) — reachable via cancel-during-
+picker plus a late settle, it can stomp the next attempt's state.
+Candidate for its own two-line slice.

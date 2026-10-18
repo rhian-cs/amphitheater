@@ -107,12 +107,15 @@ class FakeRecvTransport {
 function fakeWire(
   producerKind: (producerId: string) => "audio" | "video" = () => "video",
   failConsume = false,
+  /** One-shot: the FIRST create-transport rejects, later ones succeed. */
+  failFirstCreate = false,
 ): {
   transport: WatchTransport;
   sent: MediaClientMessage[];
 } {
   const sent: MediaClientMessage[] = [];
   let consumerNo = 0;
+  let createNo = 0;
 
   const transport: WatchTransport = {
     request: async (message: MediaRequestMessage): Promise<ServerMessage> => {
@@ -124,7 +127,11 @@ function fakeWire(
             type: "router-capabilities",
             rtpCapabilities: { caps: true },
           };
-        case "create-transport":
+        case "create-transport": {
+          createNo += 1;
+
+          if (failFirstCreate && createNo === 1) throw "media-failed";
+
           return {
             type: "transport-created",
             direction: message.direction,
@@ -133,6 +140,7 @@ function fakeWire(
             iceCandidates: [],
             dtlsParameters: {},
           };
+        }
         case "connect-transport":
           return {
             type: "transport-connected",
@@ -295,6 +303,29 @@ describe("createWatcher", () => {
     await watcher.watch(AUDIO);
     expect(recvs).toHaveLength(2); // a brand-new recv transport
     expect(watcher.shares).toHaveLength(1);
+  });
+
+  it("a failed transport setup is retryable — the next watch rebuilds it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { transport, sent } = fakeWire(undefined, false, true);
+    const recvs: FakeRecvTransport[] = [];
+
+    const watcher = createWatcher(transport, {
+      createDevice: () => fakeDevice(recvs),
+    });
+
+    await watcher.watch(VIDEO);
+
+    expect(watcher.shares).toEqual([]); // the failed watch never tiles
+
+    await watcher.watch(VIDEO);
+
+    expect(watcher.shares).toHaveLength(1); // ...but the next one can
+    expect(recvs).toHaveLength(1); // exactly one real transport built
+    expect(sent.filter((frame) => frame.type === "create-transport"))
+      .toHaveLength(2); // the retry asked again
+
+    warn.mockRestore();
   });
 
   it("notifies subscribers and keeps the snapshot stable between changes", async () => {

@@ -308,24 +308,37 @@ async function produceOver(
 
   const producers: { id: string; close(): void }[] = [];
 
-  for (const track of stream.getTracks()) {
-    // The bitrate cap is a video concern — audio (Opus) rides at
-    // its codec's natural rate.
-    producers.push(
-      await sendTransport.produce({
-        track,
-        // The share owns its tracks, not the producers: closing a
-        // producer (republish retirement, teardown) must never end
-        // the capture itself — mediasoup-client stops tracks on
-        // producer close unless told not to (found when ROOM6's
-        // republish retired the old producers and then failed with
-        // InvalidStateError: track ended).
-        stopTracks: false,
-        ...(track.kind === "video"
-          ? { encodings: [{ maxBitrate: profile.maxBitrate }] }
-          : {}),
-      }),
-    );
+  try {
+    for (const track of stream.getTracks()) {
+      // The bitrate cap is a video concern — audio (Opus) rides at
+      // its codec's natural rate.
+      producers.push(
+        await sendTransport.produce({
+          track,
+          // The share owns its tracks, not the producers: closing a
+          // producer (republish retirement, teardown) must never end
+          // the capture itself — mediasoup-client stops tracks on
+          // producer close unless told not to (found when ROOM6's
+          // republish retired the old producers and then failed with
+          // InvalidStateError: track ended).
+          stopTracks: false,
+          ...(track.kind === "video"
+            ? { encodings: [{ maxBitrate: profile.maxBitrate }] }
+            : {}),
+        }),
+      );
+    }
+  } catch (err) {
+    // Half-published is not published: retire the producers that did
+    // land so the server drops the share state (the last stop-produce
+    // frees the send transport) — a failed start must not leave the
+    // next one answering already-shared.
+    for (const producer of producers) {
+      transport.send({ type: "stop-produce", producerId: producer.id });
+      producer.close();
+    }
+
+    throw err;
   }
 
   return { sendTransport, producers };

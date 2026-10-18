@@ -118,7 +118,12 @@ export function createWatcher(
       await device.load({ routerRtpCapabilities: capsReply.rtpCapabilities });
 
       return device;
-    })();
+    })().catch((err: unknown) => {
+      // A failed load must not poison the watcher for the rest of
+      // the connection — forget it so the next watch retries.
+      devicePromise = undefined;
+      throw err;
+    });
 
     return devicePromise;
   }
@@ -158,12 +163,22 @@ export function createWatcher(
       });
 
       return { recv, id: created.transportId };
-    })();
+    })().catch((err: unknown) => {
+      // Same as the device: a failed setup is retryable, not cached
+      // failure — the next watch rebuilds the transport (the server
+      // replaces whatever empty one the dead attempt left behind).
+      transportPromise = undefined;
+      throw err;
+    });
 
     // Keep the live transport so close() can tear down the real thing.
-    void transportPromise.then(({ recv }) => {
-      currentRecv = recv;
-    });
+    // The rejection side stays quiet: the failing watch() reports it.
+    void transportPromise.then(
+      ({ recv }) => {
+        currentRecv = recv;
+      },
+      () => {},
+    );
 
     return transportPromise;
   }
