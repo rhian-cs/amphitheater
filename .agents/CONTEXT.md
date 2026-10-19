@@ -45,8 +45,12 @@ reconnect with countdown, restart-resilient sharing) plus the
 post-merge share-pipeline fixes (stopped shares free their
 transport; failed pipelines can't strand state or poison retries);
 all packages at 0.2.0.**
-Gate counts at last full run (v0.2.0 release tree): server 194,
-client 331, desktop 70, browser e2e 10/10, desktop e2e 3/3,
+v0.2.1 (2026-10-18) shipped the per-tile stream-stats panel
+(declared fps target on the wire as optional metadata — additive,
+no protocol bump) and the set-once pickers disabled-not-hidden
+mid-share (`6a81add`); all packages at 0.2.1.**
+Gate counts at last full run (v0.2.1 release tree): server 196,
+client 347, desktop 70, browser e2e 10/10, desktop e2e 3/3,
 typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern). **Next session starts with: maintainer

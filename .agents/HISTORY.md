@@ -4290,3 +4290,22 @@ the media-pipeline test now hovers the tile, opens the stats panel,
 and asserts "/ 60" (the pre-picked 720p60) on a real pipeline.
 Gates: client 347/347, server 196/196, e2e 10/10, typecheck PASS,
 lint PASS (same 9 pre-existing).
+
+### 0.2.1 released — per-tile stream stats; pickers disabled, not hidden
+
+All seven package.jsons bumped 0.2.0 → 0.2.1 together (root,
+server, client, desktop, shared, docs, e2e — the vendored
+relay-audio package keeps its own version); curated notes at
+`.github/release-notes/v0.2.1.md`; annotated tag `v0.2.1` on the
+release commit. The release carries one client slice, `6a81add`
+(both HISTORY entries above live in that commit): the per-tile
+stream-stats panel (pure parse/diff in `streamStats.ts`, 1 s poll
+in `useTileStats`, `TileStatsPanel` render; the sharer's declared
+fps target carried on produce/producer-view frames as OPTIONAL
+metadata — additive, no protocol bump) and the set-once pickers
+(Quality/App-audio) rendering disabled instead of hidden mid-share.
+Gates measured on the release tree before tagging: server 196/196,
+client 347/347, desktop 70/70, typecheck PASS, lint PASS (9
+pre-existing), browser e2e 10/10, desktop e2e 3/3, docs build
+PASS. CONTEXT version history + gate counts updated with this
+slice.
