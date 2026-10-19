@@ -223,6 +223,18 @@ describe("startScreenShare", () => {
     expect(share.stream).toBe(stream);
   });
 
+  it("declares the profile's fps target on the video produce only", async () => {
+    const { stream } = fakeStream("video", "audio");
+    // startedShare shares at 1080p30 — its ideal fps is the target.
+    const run = startedShare(stream);
+
+    await run.attempt;
+
+    expect(run.sent[3]).toMatchObject({ kind: "video", targetFps: 30 });
+    expect(run.sent[4]).toMatchObject({ kind: "audio" });
+    expect(run.sent[4]).not.toHaveProperty("targetFps");
+  });
+
   it("stop tears everything down exactly once and announces the end", async () => {
     const { stream, tracks } = fakeStream("video", "audio");
     const run = startedShare(stream);
@@ -418,7 +430,10 @@ describe("republish (ROOM6: a restart is a fresh join)", () => {
     const { stream, tracks } = fakeStream("video", "audio");
     const firstTransport = new FakeSendTransport();
     const { wire, sent } = fakeWire();
-    const devices = [fakeDevice(firstTransport), fakeDevice(new FakeSendTransport())];
+    const devices = [
+      fakeDevice(firstTransport),
+      fakeDevice(new FakeSendTransport()),
+    ];
     let deviceIndex = 0;
 
     const share = await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
@@ -462,8 +477,9 @@ describe("republish (ROOM6: a restart is a fresh join)", () => {
     share.stop();
 
     const stopProduces = (log: unknown[]): number =>
-      log.filter((message) => (message as { type: string }).type === "stop-produce")
-        .length;
+      log.filter(
+        (message) => (message as { type: string }).type === "stop-produce",
+      ).length;
 
     expect(stopProduces(sent)).toBe(2); // the live (second) producers
     expect(tracks.every((track) => track.stopped)).toBe(true);

@@ -85,8 +85,7 @@ describe("connectToRoom", () => {
         onPeerLeft: (peerId) => calls.push(`peer-left:${peerId}`),
         onPeerDisconnected: (peerId) =>
           calls.push(`peer-disconnected:${peerId}`),
-        onPeerReconnected: (peerId) =>
-          calls.push(`peer-reconnected:${peerId}`),
+        onPeerReconnected: (peerId) => calls.push(`peer-reconnected:${peerId}`),
         onPeerRenamed: (peerId, name) =>
           calls.push(`renamed:${peerId}:${name}`),
         onProducerEvent: (event) => {
@@ -111,13 +110,23 @@ describe("connectToRoom", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
     });
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
+      peer: {
+        id: "bbbb",
+        displayName: "bold-lynx",
+        isVisitor: true,
+        connected: true,
+      },
     });
     socket.receive({
       type: "peer-renamed",
@@ -250,7 +259,12 @@ describe("media requests over the room socket", () => {
 
     socket.receive({
       type: "peer-joined",
-      peer: { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
+      peer: {
+        id: "bbbb",
+        displayName: "bold-lynx",
+        isVisitor: true,
+        connected: true,
+      },
     });
     socket.receive({ type: "router-capabilities", rtpCapabilities: {} });
 
@@ -390,16 +404,40 @@ describe("parseServerMessage", () => {
         JSON.stringify({
           type: "welcome",
           protocolVersion: 2,
-          you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
-          peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
+          you: {
+            id: "aaaa",
+            displayName: "quiet-falcon",
+            isVisitor: true,
+            connected: true,
+          },
+          peers: [
+            {
+              id: "bbbb",
+              displayName: "bold-lynx",
+              isVisitor: true,
+              connected: true,
+            },
+          ],
           producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
         }),
       ),
     ).toEqual({
       type: "welcome",
       protocolVersion: 2,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
-      peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true }],
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
+      peers: [
+        {
+          id: "bbbb",
+          displayName: "bold-lynx",
+          isVisitor: true,
+          connected: true,
+        },
+      ],
       producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
     });
 
@@ -454,7 +492,12 @@ describe("parseServerMessage", () => {
     const raw = JSON.stringify({
       type: "welcome",
       protocolVersion: 5,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
       resumeToken: "opaque-1",
@@ -463,7 +506,12 @@ describe("parseServerMessage", () => {
     expect(parseServerMessage(raw)).toEqual({
       type: "welcome",
       protocolVersion: 5,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
       resumeToken: "opaque-1",
@@ -474,13 +522,47 @@ describe("parseServerMessage", () => {
     const bare = JSON.stringify({
       type: "welcome",
       protocolVersion: 5,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
     });
 
     expect(parseServerMessage(bare)).not.toBeNull();
     expect(parseServerMessage(bare)).not.toHaveProperty("resumeToken");
+  });
+
+  it("parses a new-producer carrying an fps target", () => {
+    const raw = JSON.stringify({
+      type: "new-producer",
+      producerId: "p1",
+      peerId: "bbbb",
+      kind: "video",
+      targetFps: 60,
+    });
+
+    expect(parseServerMessage(raw)).toEqual({
+      type: "new-producer",
+      producerId: "p1",
+      peerId: "bbbb",
+      kind: "video",
+      targetFps: 60,
+    });
+
+    // Absent target is still a good frame: nothing declares it.
+    const bare = JSON.stringify({
+      type: "new-producer",
+      producerId: "p1",
+      peerId: "bbbb",
+      kind: "video",
+    });
+
+    expect(parseServerMessage(bare)).not.toBeNull();
+    expect(parseServerMessage(bare)).not.toHaveProperty("targetFps");
   });
 
   it("rejects malformed variants of every type", () => {
@@ -504,6 +586,9 @@ describe("parseServerMessage", () => {
       '{"type":"peer-reconnected"}',
       // resumeToken present but not a string = malformed welcome.
       '{"type":"welcome","protocolVersion":5,"you":{"id":"a","displayName":"y","isVisitor":true,"connected":true},"peers":[],"producers":[],"resumeToken":7}',
+      // fps target present but not a positive number = malformed frame.
+      '{"type":"new-producer","producerId":"p1","peerId":"b","kind":"video","targetFps":"sixty"}',
+      '{"type":"new-producer","producerId":"p1","peerId":"b","kind":"video","targetFps":0}',
       '{"type":"error","code":"made-up"}',
       '{"type":"error"}',
       '{"type":"totally-new"}',
@@ -518,7 +603,11 @@ describe("parseServerMessage", () => {
 describe("heartbeat (ROOM4)", () => {
   /** A controllable clock: the heartbeat's math reads this, the test
    * moves it. Real timers run the (tiny) intervals. */
-  function welcome(ping: { intervalMs: number; timeoutMs: number; now: () => number }): {
+  function welcome(ping: {
+    intervalMs: number;
+    timeoutMs: number;
+    now: () => number;
+  }): {
     socket: FakeWebSocket;
     roomSocket: RoomSocket;
   } {
@@ -535,7 +624,12 @@ describe("heartbeat (ROOM4)", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
     });
@@ -544,18 +638,30 @@ describe("heartbeat (ROOM4)", () => {
   }
 
   it("pings once joined, on the interval", async () => {
-    const { socket } = welcome({ intervalMs: 5, timeoutMs: 1_000, now: () => 0 });
+    const { socket } = welcome({
+      intervalMs: 5,
+      timeoutMs: 1_000,
+      now: () => 0,
+    });
 
     await vi.waitFor(() =>
-      expect(socket.sent.filter((f) => f.includes('"ping"')).length)
-        .toBeGreaterThanOrEqual(2),
+      expect(
+        socket.sent.filter((f) => f.includes('"ping"')).length,
+      ).toBeGreaterThanOrEqual(2),
     );
   });
 
   it("never pings before the welcome (pre-join frames are policy errors)", async () => {
-    connectToRoom(ROOM_ID, "quiet-falcon", null, NOOP_HANDLERS, FAKE_WEBSOCKET, {
-      ping: { intervalMs: 5, timeoutMs: 1_000, now: () => 0 },
-    });
+    connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      null,
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+      {
+        ping: { intervalMs: 5, timeoutMs: 1_000, now: () => 0 },
+      },
+    );
     const socket = lastSocket();
     socket.open();
 
@@ -583,7 +689,12 @@ describe("heartbeat (ROOM4)", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
     });
@@ -614,7 +725,12 @@ describe("heartbeat (ROOM4)", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
     });
@@ -699,7 +815,12 @@ describe("openRoomSession — the retry loop (ROOM4)", () => {
     socket.receive({
       type: "welcome",
       protocolVersion: PROTOCOL_VERSION,
-      you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
+      you: {
+        id: "aaaa",
+        displayName: "quiet-falcon",
+        isVisitor: true,
+        connected: true,
+      },
       peers: [],
       producers: [],
       ...(token !== null ? { resumeToken: token } : {}),

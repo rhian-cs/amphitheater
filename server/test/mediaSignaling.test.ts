@@ -224,6 +224,7 @@ async function startSharing(
     transportId: created.transportId,
     kind: "video",
     rtpParameters: VP8(),
+    targetFps: 60,
   });
   const video = await next("produced");
 
@@ -280,10 +281,15 @@ describe("media signaling (4a)", () => {
 
     expect(kinds).toEqual(["audio", "video"]);
     expect(
-      viewer.welcome.producers.every(
-        (p) => p.peerId === sharer.welcome.you.id,
-      ),
+      viewer.welcome.producers.every((p) => p.peerId === sharer.welcome.you.id),
     ).toBe(true);
+
+    // The sharer's declared fps target survives into the snapshot
+    // (video carries it; audio declared none).
+    const snapshotVideo = viewer.welcome.producers.find(
+      (p) => p.kind === "video",
+    );
+    expect(snapshotVideo?.targetFps).toBe(60);
 
     const recv = await prepareViewer(viewer.socket, viewer.next);
 
@@ -313,10 +319,16 @@ describe("media signaling (4a)", () => {
 
     await startSharing(sharer.socket, sharer.next);
 
-    const announced = await viewer.next("new-producer");
+    // Audio produces first (no target declared); the video fan-out
+    // carries the declaration verbatim.
+    const announcedAudio = await viewer.next("new-producer");
+    expect(announcedAudio.kind).toBe("audio");
+    expect(announcedAudio).not.toHaveProperty("targetFps");
 
-    expect(announced.peerId).toBe(sharer.welcome.you.id);
-    expect(["audio", "video"]).toContain(announced.kind);
+    const announcedVideo = await viewer.next("new-producer");
+    expect(announcedVideo.peerId).toBe(sharer.welcome.you.id);
+    expect(announcedVideo.kind).toBe("video");
+    expect(announcedVideo.targetFps).toBe(60);
   });
 
   it("stop-produce announces producer-closed and closes consumers", async () => {

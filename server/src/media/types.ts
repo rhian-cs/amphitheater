@@ -26,11 +26,18 @@ export type PeerTransport = {
   direction: MediaDirection;
 };
 
+/** A registered producer: the mediasoup object plus the share
+ * metadata it was declared with (viewer-facing, nothing enforces it). */
+export type PeerProducer = {
+  producer: Producer;
+  targetFps?: number;
+};
+
 export type MediaPeer = {
   /** At most one per direction — the transport op enforces it. */
   transports: Map<string, PeerTransport>;
   /** At most one producer per kind — the produce op enforces it. */
-  producers: Map<string, Producer>;
+  producers: Map<string, PeerProducer>;
   /** At most one consumer per producer — the consume op enforces it. */
   consumers: Map<string, Consumer>;
 };

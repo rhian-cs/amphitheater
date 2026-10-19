@@ -18,7 +18,10 @@ function renderStatus(
   share: ScreenShareState = { phase: "idle" },
   watched: readonly WatchedShare[] = [],
   audio?: ShareAudioPickerProps,
-  extra: { reconnect?: { secondsLeft: number } | null; onRetry?: () => void } = {},
+  extra: {
+    reconnect?: { secondsLeft: number } | null;
+    onRetry?: () => void;
+  } = {},
 ): HTMLElement {
   const { container } = render(
     <RoomStatus
@@ -47,7 +50,12 @@ const JOINED: Extract<RoomConnection, { phase: "joined" }> = {
   isSelfVisitor: true,
   peers: [
     { id: "bbbb", displayName: "bold-lynx", isVisitor: true, connected: true },
-    { id: "cccc", displayName: "swift-heron", isVisitor: false, connected: true },
+    {
+      id: "cccc",
+      displayName: "swift-heron",
+      isVisitor: false,
+      connected: true,
+    },
   ],
 };
 
@@ -183,6 +191,12 @@ describe("RoomStatus", () => {
       screen.getByRole("button", { name: "Share your screen" }),
     ).toBeTruthy();
     expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
+
+    // Set-once concerns are pickable while idle.
+    const quality = screen.getByRole("button", {
+      name: "Quality",
+    }) as HTMLButtonElement;
+    expect(quality.disabled).toBe(false);
   });
 
   it("shows watched tiles instead of waiting copy while others share", () => {
@@ -201,13 +215,11 @@ describe("RoomStatus", () => {
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
-  it("swaps to Stop sharing with a preview while this peer shares — and folds the pickers", () => {
+  it("swaps to Stop sharing with a preview while this peer shares — and disables the pickers", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
 
     renderStatus(JOINED, { phase: "sharing", stream }, [], {
-      apps: [
-        { pid: 1, name: "firefox", sourceIds: ["1"] },
-      ],
+      apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
       mode: "none",
       picked: [],
       onModeChange: vi.fn(),
@@ -226,21 +238,24 @@ describe("RoomStatus", () => {
       screen.getByRole("list", { name: "Live screen shares" }),
     ).toBeTruthy();
 
-    // Set-once concerns fold away mid-share.
-    expect(
-      screen.queryByRole("button", { name: "Quality" }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
+    // Set-once concerns keep their place but sit disabled mid-share:
+    // the picks apply to the NEXT share, so mid-share they'd lie.
+    const quality = screen.getByRole("button", {
+      name: "Quality",
+    }) as HTMLButtonElement;
+    expect(quality.disabled).toBe(true);
+    const appAudio = screen.getByRole("button", {
+      name: "App audio",
+    }) as HTMLButtonElement;
+    expect(appAudio.disabled).toBe(true);
   });
 
   it("rides the self tile alongside watched shares — veiled, unlabelled peers stay clean", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
 
-    const container = renderStatus(
-      JOINED,
-      { phase: "sharing", stream },
-      [{ peerId: "bbbb", video: {} as MediaStreamTrack }],
-    );
+    const container = renderStatus(JOINED, { phase: "sharing", stream }, [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+    ]);
 
     // One watched tile + the veiled self tile, all in the one stage.
     expect(container.querySelectorAll("video")).toHaveLength(2);
@@ -291,9 +306,7 @@ describe("RoomStatus", () => {
 
   it("carries the app-audio popover when the shell reports apps", () => {
     renderStatus(JOINED, { phase: "idle" }, [], {
-      apps: [
-        { pid: 1, name: "firefox", sourceIds: ["1"] },
-      ],
+      apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
       mode: "pick",
       picked: [],
       onModeChange: vi.fn(),

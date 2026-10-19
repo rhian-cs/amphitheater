@@ -5,6 +5,7 @@ import type {
   ProducerView,
   ServerMessage,
 } from "@amphi/shared/protocol";
+import type { ShareStatsReport } from "./streamStats";
 import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
 
 /**
@@ -21,6 +22,8 @@ export type ConsumerLike = {
   producerId: string;
   kind: MediaKind;
   track: MediaStreamTrack;
+  /** Raw WebRTC stats for this consumer's receiver. */
+  getStats(): Promise<RTCStatsReport>;
   close(): void;
 };
 
@@ -65,13 +68,39 @@ export type WatchedShare = {
   peerId: PeerId;
   video?: MediaStreamTrack;
   audio?: MediaStreamTrack;
+  /** The sharer's declared fps target (video shares) — the stats
+   * panel's "current / target"; absent when the sharer sent none. */
+  targetFps?: number;
+  /** Reads both kinds' raw stats in one call (the tile's stats panel);
+   * absent only where the UI hand-rolls a share for tests. */
+  readStats?: () => Promise<ShareStatsReport>;
 };
 
 type Entry = {
   peerId: PeerId;
   kind: MediaKind;
+  targetFps?: number;
   consumer?: ConsumerLike;
 };
+
+/** The group's consumer for one kind, if its handshake landed. */
+function consumerOf(group: Entry[], kind: MediaKind): ConsumerLike | undefined {
+  return group.find((entry) => entry.kind === kind)?.consumer;
+}
+
+/** Reads both kinds' raw stats in one call — the tile panel's source.
+ * Consumers are captured at emit time: a re-consume swap emits fresh
+ * shares, so this closure never mixes a dead consumer's successor
+ * into an old group (or vice versa). */
+function readStatsOf(group: Entry[]): () => Promise<ShareStatsReport> {
+  const video = consumerOf(group, "video");
+  const audio = consumerOf(group, "audio");
+
+  return async () => ({
+    video: await video?.getStats(),
+    audio: await audio?.getStats(),
+  });
+}
 
 export type Watcher = {
   /** Starts receiving one producer; idempotent per producer id. Never throws — a failed watch just doesn't become a tile. */
@@ -185,25 +214,23 @@ export function createWatcher(
 
   function emit(): void {
     // Group by sharer: video and audio from one peer become one tile.
-    const byPeer = new Map<PeerId, WatchedShare>();
+    const groups = new Map<PeerId, Entry[]>();
 
     for (const entry of entries.values()) {
-      const consumer = entry.consumer;
+      if (!entry.consumer) continue;
 
-      if (!consumer) continue;
-
-      const share = byPeer.get(entry.peerId) ?? { peerId: entry.peerId };
-
-      if (entry.kind === "video") {
-        share.video = consumer.track;
-      } else {
-        share.audio = consumer.track;
-      }
-
-      byPeer.set(entry.peerId, share);
+      const group = groups.get(entry.peerId) ?? [];
+      group.push(entry);
+      groups.set(entry.peerId, group);
     }
 
-    shares = [...byPeer.values()];
+    shares = [...groups.entries()].map(([peerId, group]) => ({
+      peerId,
+      video: consumerOf(group, "video")?.track,
+      audio: consumerOf(group, "audio")?.track,
+      targetFps: group.find((entry) => entry.kind === "video")?.targetFps,
+      readStats: readStatsOf(group),
+    }));
     for (const listener of listeners) listener();
   }
 
@@ -214,6 +241,7 @@ export function createWatcher(
     entries.set(producer.producerId, {
       peerId: producer.peerId,
       kind: producer.kind,
+      targetFps: producer.targetFps,
     });
 
     try {

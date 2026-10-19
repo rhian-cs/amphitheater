@@ -12,6 +12,47 @@ import {
  * reach — chiefly that `ping` needs no fields and `resumeToken`
  * follows the same presence rule as `token`.
  */
+describe("parseClientMessage: produce fps target", () => {
+  it("round-trips the optional declaration", () => {
+    expect(
+      parseClientMessage(
+        '{"type":"produce","transportId":"t1","kind":"video","rtpParameters":{},"targetFps":60}',
+      ),
+    ).toEqual({
+      type: "produce",
+      transportId: "t1",
+      kind: "video",
+      rtpParameters: {},
+      targetFps: 60,
+    });
+
+    // Absent target is still a good frame: audio declares none.
+    expect(
+      parseClientMessage(
+        '{"type":"produce","transportId":"t1","kind":"audio","rtpParameters":{}}',
+      ),
+    ).toEqual({
+      type: "produce",
+      transportId: "t1",
+      kind: "audio",
+      rtpParameters: {},
+    });
+  });
+
+  it("rejects a target that is not a positive number", () => {
+    expect(
+      parseClientMessage(
+        '{"type":"produce","transportId":"t1","kind":"video","rtpParameters":{},"targetFps":"60"}',
+      ),
+    ).toBeNull();
+    expect(
+      parseClientMessage(
+        '{"type":"produce","transportId":"t1","kind":"video","rtpParameters":{},"targetFps":-30}',
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("parseClientMessage: v5 additions", () => {
   it("parses a bare ping", () => {
     expect(parseClientMessage('{"type":"ping"}')).toEqual({ type: "ping" });
@@ -86,8 +127,8 @@ describe("parseLeaveReceipt (ROOM4b)", () => {
   });
 
   it("ignores unknown fields like every other wire shape", () => {
-    expect(
-      parseLeaveReceipt({ resumeToken: "opaque-1", extra: true }),
-    ).toEqual({ resumeToken: "opaque-1" });
+    expect(parseLeaveReceipt({ resumeToken: "opaque-1", extra: true })).toEqual(
+      { resumeToken: "opaque-1" },
+    );
   });
 });

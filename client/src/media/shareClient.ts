@@ -201,11 +201,16 @@ export async function startScreenShare(
   }
 
   try {
-    return finishShare(transport, stream, await publishTracks(transport, stream, profile, createDevice), {
-      profile,
-      createDevice,
-      disposeAudio: audioDispose,
-    });
+    return finishShare(
+      transport,
+      stream,
+      await publishTracks(transport, stream, profile, createDevice),
+      {
+        profile,
+        createDevice,
+        disposeAudio: audioDispose,
+      },
+    );
   } catch (err) {
     audioDispose?.();
     for (const track of stream.getTracks()) {
@@ -247,8 +252,7 @@ async function publishTracks(
     type: "create-transport",
     direction: "send",
   });
-  if (created.type !== "transport-created")
-    throw new Error("unexpected reply");
+  if (created.type !== "transport-created") throw new Error("unexpected reply");
 
   const sendTransport = device.createSendTransport({
     id: created.transportId,
@@ -260,7 +264,13 @@ async function publishTracks(
   // A failure past this point owns the transport it built — close
   // it before the error escapes (the caller stops the tracks).
   try {
-    return await produceOver(sendTransport, transport, stream, profile, created.transportId);
+    return await produceOver(
+      sendTransport,
+      transport,
+      stream,
+      profile,
+      created.transportId,
+    );
   } catch (err) {
     sendTransport.close();
 
@@ -297,6 +307,12 @@ async function produceOver(
         transportId,
         kind: kind as MediaKind,
         rtpParameters,
+        // The profile's fps ideal rides along as viewer-facing
+        // metadata (the stats panel's "current / target") — nothing
+        // on the wire enforces it.
+        ...(kind === "video"
+          ? { targetFps: profile.capture.frameRate.ideal }
+          : {}),
       })
       .then((reply) => {
         if (reply.type !== "produced") throw new Error("unexpected reply");
@@ -343,7 +359,6 @@ async function produceOver(
 
   return { sendTransport, producers };
 }
-
 
 function finishShare(
   transport: ShareTransport,

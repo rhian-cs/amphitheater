@@ -66,9 +66,9 @@ export function createRoomState() {
       if (!room) return undefined;
 
       for (const [ownerPeerId, peer] of room) {
-        const producer = peer.producers.get(producerId);
+        const entry = peer.producers.get(producerId);
 
-        if (producer) return { ownerPeerId, producer };
+        if (entry) return { ownerPeerId, producer: entry.producer };
       }
 
       return undefined;
@@ -133,11 +133,12 @@ export function createRoomState() {
       const views: ProducerView[] = [];
 
       for (const [ownerPeerId, peer] of room) {
-        for (const producer of peer.producers.values()) {
+        for (const { producer, targetFps } of peer.producers.values()) {
           views.push({
             peerId: ownerPeerId,
             producerId: producer.id,
             kind: producer.kind,
+            ...(targetFps !== undefined ? { targetFps } : {}),
           });
         }
       }

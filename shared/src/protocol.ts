@@ -50,6 +50,9 @@ export type ProducerView = {
   peerId: PeerId;
   producerId: string;
   kind: MediaKind;
+  /** The sharer's declared fps target (video shares) — what the
+   * capture asked for, not what arrives; absent when unknown. */
+  targetFps?: number;
 };
 
 /**
@@ -268,6 +271,9 @@ export interface ProduceMessage {
   transportId: string;
   kind: MediaKind;
   rtpParameters: RtpParameters;
+  /** Sharer's frame-rate target for this share (video only) — pure
+   * metadata for viewers' stats panels; nothing enforces it. */
+  targetFps?: number;
 }
 
 /** Stops one of this peer's own producers (share stop / track ended). */
@@ -392,6 +398,8 @@ export interface NewProducerMessage {
   producerId: string;
   peerId: PeerId;
   kind: MediaKind;
+  /** The sharer's declared fps target, when they sent one. */
+  targetFps?: number;
 }
 
 /** A producer went away (stop-share or sharer left) — free its tiles. */
@@ -495,12 +503,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case "produce":
       return typeof candidate.transportId === "string" &&
         isMediaKind(candidate.kind) &&
-        isStruct(candidate.rtpParameters)
+        isStruct(candidate.rtpParameters) &&
+        isOptionalFps(candidate.targetFps)
         ? {
             type: "produce",
             transportId: candidate.transportId,
             kind: candidate.kind,
             rtpParameters: candidate.rtpParameters,
+            ...(typeof candidate.targetFps === "number"
+              ? { targetFps: candidate.targetFps }
+              : {}),
           }
         : null;
     case "stop-produce":
@@ -601,16 +613,26 @@ function isPeerView(value: unknown): value is PeerView {
 function isProducerView(value: unknown): value is ProducerView {
   if (typeof value !== "object" || value === null) return false;
 
-  const { peerId, producerId, kind } = value as {
+  const { peerId, producerId, kind, targetFps } = value as {
     peerId?: unknown;
     producerId?: unknown;
     kind?: unknown;
+    targetFps?: unknown;
   };
 
   return (
     typeof peerId === "string" &&
     typeof producerId === "string" &&
-    isMediaKind(kind)
+    isMediaKind(kind) &&
+    isOptionalFps(targetFps)
+  );
+}
+
+/** Optional fps declaration on producer frames: absent, or a positive finite number. */
+function isOptionalFps(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === "number" && Number.isFinite(value) && value > 0)
   );
 }
 
@@ -701,12 +723,16 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     case "new-producer":
       return typeof candidate.producerId === "string" &&
         typeof candidate.peerId === "string" &&
-        isMediaKind(candidate.kind)
+        isMediaKind(candidate.kind) &&
+        isOptionalFps(candidate.targetFps)
         ? {
             type: "new-producer",
             producerId: candidate.producerId,
             peerId: candidate.peerId,
             kind: candidate.kind,
+            ...(typeof candidate.targetFps === "number"
+              ? { targetFps: candidate.targetFps }
+              : {}),
           }
         : null;
     case "producer-closed":

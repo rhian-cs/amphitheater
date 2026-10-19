@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Activity,
   Maximize,
   Minimize,
   PictureInPicture,
@@ -16,6 +17,8 @@ import { useShareVideo } from "./useShareVideo";
 import { useTileAudio } from "./useTileAudio";
 import { useTileFullscreen } from "./useTileFullscreen";
 import { useTilePip } from "./useTilePip";
+import { useTileStats } from "./useTileStats";
+import { TileStatsPanel } from "./TileStatsPanel";
 import { VisitorTag } from "./VisitorTag";
 
 /** Icon-only control riding the video scrim: quiet until hovered. */
@@ -60,6 +63,11 @@ export function ShareTile({
   const { isMuted, volume, toggleMuted, setVolume } = useTileAudio(videoRef);
   const { isFullscreen, toggle: toggleFullscreen } = useTileFullscreen(boxRef);
   const { canPip, isPip, toggle: togglePip } = useTilePip(videoRef);
+  const {
+    isOpen: statsOpen,
+    view: statsView,
+    toggle: toggleStats,
+  } = useTileStats(share.readStats);
 
   return (
     <div
@@ -95,6 +103,13 @@ export function ShareTile({
         )}
       </span>
 
+      {/* Stats panel (top-right): an explicit toggle, so it stays put
+          whether or not the tile is hovered — unlike the controls, it
+          is a readout you watch, not a button you press. */}
+      {statsOpen && statsView && (
+        <TileStatsPanel view={statsView} targetFps={share.targetFps} />
+      )}
+
       {/* Controls, bottom-right: invisible (and click-through) until
           the tile is hovered or something inside is focused — the
           keyboard path stays open without a pointer. The slider holds
@@ -102,12 +117,20 @@ export function ShareTile({
       <div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/60 p-1 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
         <button
           type="button"
-          aria-label={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
-          title={isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")}
+          aria-label={
+            isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
+          }
+          title={
+            isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
+          }
           onClick={toggleMuted}
           className={tileButtonClassName()}
         >
-          {isMuted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
+          {isMuted ? (
+            <VolumeX className="size-4" aria-hidden />
+          ) : (
+            <Volume2 className="size-4" aria-hidden />
+          )}
         </button>
 
         <input
@@ -124,35 +147,76 @@ export function ShareTile({
         {onTogglePin && (
           <button
             type="button"
-            aria-label={pinned ? t("room.live.watch.unpin") : t("room.live.watch.pin")}
+            aria-label={
+              pinned ? t("room.live.watch.unpin") : t("room.live.watch.pin")
+            }
             aria-pressed={pinned}
-            title={pinned ? t("room.live.watch.unpin") : t("room.live.watch.pin")}
+            title={
+              pinned ? t("room.live.watch.unpin") : t("room.live.watch.pin")
+            }
             onClick={onTogglePin}
             className={tileButtonClassName()}
           >
-            {pinned ? <PinOff className="size-4" aria-hidden /> : <Pin className="size-4" aria-hidden />}
+            {pinned ? (
+              <PinOff className="size-4" aria-hidden />
+            ) : (
+              <Pin className="size-4" aria-hidden />
+            )}
           </button>
         )}
 
         <button
           type="button"
-          aria-label={isFullscreen ? t("room.live.watch.exitFullscreen") : t("room.live.watch.fullscreen")}
-          title={isFullscreen ? t("room.live.watch.exitFullscreen") : t("room.live.watch.fullscreen")}
+          aria-label={
+            isFullscreen
+              ? t("room.live.watch.exitFullscreen")
+              : t("room.live.watch.fullscreen")
+          }
+          title={
+            isFullscreen
+              ? t("room.live.watch.exitFullscreen")
+              : t("room.live.watch.fullscreen")
+          }
           onClick={() => void toggleFullscreen()}
           className={tileButtonClassName()}
         >
-          {isFullscreen ? <Minimize className="size-4" aria-hidden /> : <Maximize className="size-4" aria-hidden />}
+          {isFullscreen ? (
+            <Minimize className="size-4" aria-hidden />
+          ) : (
+            <Maximize className="size-4" aria-hidden />
+          )}
         </button>
 
         {canPip && (
           <button
             type="button"
-            aria-label={isPip ? t("room.live.watch.exitPip") : t("room.live.watch.pip")}
-            title={isPip ? t("room.live.watch.exitPip") : t("room.live.watch.pip")}
+            aria-label={
+              isPip ? t("room.live.watch.exitPip") : t("room.live.watch.pip")
+            }
+            title={
+              isPip ? t("room.live.watch.exitPip") : t("room.live.watch.pip")
+            }
             onClick={() => void togglePip()}
             className={tileButtonClassName()}
           >
-            {isPip ? <PictureInPicture className="size-4" aria-hidden /> : <PictureInPicture2 className="size-4" aria-hidden />}
+            {isPip ? (
+              <PictureInPicture className="size-4" aria-hidden />
+            ) : (
+              <PictureInPicture2 className="size-4" aria-hidden />
+            )}
+          </button>
+        )}
+
+        {share.readStats && (
+          <button
+            type="button"
+            aria-label={t("room.live.watch.stats.toggle")}
+            aria-pressed={statsOpen}
+            title={t("room.live.watch.stats.toggle")}
+            onClick={toggleStats}
+            className={tileButtonClassName()}
+          >
+            <Activity className="size-4" aria-hidden />
           </button>
         )}
       </div>

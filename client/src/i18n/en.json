@@ -278,7 +278,18 @@
         "pip": "Picture in picture",
         "exitPip": "Exit picture in picture",
         "unknownSharer": "Someone",
-        "disconnectedSharer": "Sharer's connection lost"
+        "disconnectedSharer": "Sharer's connection lost",
+        "stats": {
+          "toggle": "Stream stats",
+          "video": "Video",
+          "audio": "Audio",
+          "resolution": "Resolution",
+          "fps": "FPS",
+          "bitrate": "Bitrate",
+          "jitter": "Jitter",
+          "loss": "Packet loss",
+          "codec": "Codec"
+        }
       },
       "idLabel": "Room ID",
       "copyLink": "Copy room link",

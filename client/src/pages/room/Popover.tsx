@@ -75,7 +75,7 @@ export function Popover({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
-        className="flex h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-2.5 text-sm text-neutral-300 transition hover:border-primary hover:text-primary-strong aria-expanded:border-primary aria-expanded:text-primary-strong"
+        className="flex h-9 items-center gap-1.5 rounded-lg border border-neutral-700 px-2.5 text-sm text-neutral-300 transition hover:border-primary hover:text-primary-strong aria-expanded:border-primary aria-expanded:text-primary-strong disabled:pointer-events-none disabled:opacity-40"
         {...buttonRest}
       >
         {buttonContent}

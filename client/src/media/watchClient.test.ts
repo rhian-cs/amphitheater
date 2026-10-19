@@ -34,12 +34,19 @@ class FakeConsumer {
   readonly producerId: string;
   readonly kind: "audio" | "video";
   readonly track: FakeTrack;
+  /** Distinguishable per consumer so readStats tests can tell them apart. */
+  readonly stats: { consumerId: string };
 
   constructor(id: string, producerId: string, kind: "audio" | "video") {
     this.id = id;
     this.producerId = producerId;
     this.kind = kind;
     this.track = new FakeTrack(kind);
+    this.stats = { consumerId: id };
+  }
+
+  getStats(): Promise<RTCStatsReport> {
+    return Promise.resolve(this.stats as unknown as RTCStatsReport);
   }
 
   close(): void {
@@ -230,6 +237,27 @@ describe("createWatcher", () => {
     ]);
   });
 
+  it("exposes both kinds' consumer stats through the share", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(AUDIO);
+
+    const reports = await watcher.shares[0]!.readStats!();
+
+    expect(reports.video).toMatchObject({ consumerId: "c1" });
+    expect(reports.audio).toMatchObject({ consumerId: "c2" });
+  });
+
+  it("carries the sharer's declared fps target onto the share", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch({ ...VIDEO, targetFps: 60 });
+    await watcher.watch(AUDIO);
+
+    expect(watcher.shares[0]!.targetFps).toBe(60);
+  });
+
   it("is idempotent per producer — a snapshot and its live event watch once", async () => {
     const { watcher, sent } = makeWatcher();
 
@@ -322,8 +350,9 @@ describe("createWatcher", () => {
 
     expect(watcher.shares).toHaveLength(1); // ...but the next one can
     expect(recvs).toHaveLength(1); // exactly one real transport built
-    expect(sent.filter((frame) => frame.type === "create-transport"))
-      .toHaveLength(2); // the retry asked again
+    expect(
+      sent.filter((frame) => frame.type === "create-transport"),
+    ).toHaveLength(2); // the retry asked again
 
     warn.mockRestore();
   });

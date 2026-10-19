@@ -12,6 +12,7 @@ export async function produce(
   transportId: string,
   kind: MediaKind,
   rtpParameters: object,
+  targetFps?: number,
 ): Promise<ProduceOutcome> {
   const peer = state.getPeer(roomId, peerId);
 
@@ -24,7 +25,7 @@ export async function produce(
     return { ok: false, reason: "wrong-direction" };
 
   const kindTaken = [...peer.producers.values()].some(
-    (producer) => producer.kind === kind,
+    ({ producer }) => producer.kind === kind,
   );
 
   if (kindTaken) return { ok: false, reason: "kind-taken" };
@@ -41,7 +42,10 @@ export async function produce(
     return { ok: false, reason: "peer-gone" };
   }
 
-  peer.producers.set(producer.id, producer);
+  peer.producers.set(producer.id, {
+    producer,
+    ...(targetFps !== undefined ? { targetFps } : {}),
+  });
 
   return { ok: true, producerId: producer.id };
 }
@@ -54,12 +58,12 @@ export function stopProduce(
   producerId: string,
 ): MediaTeardown | null {
   const peer = state.getPeer(roomId, peerId);
-  const producer = peer?.producers.get(producerId);
+  const entry = peer?.producers.get(producerId);
 
-  if (!peer || !producer) return null;
+  if (!peer || !entry) return null;
 
   peer.producers.delete(producerId);
-  producer.close();
+  entry.producer.close();
 
   const teardown: MediaTeardown = {
     closedProducers: [producerId],

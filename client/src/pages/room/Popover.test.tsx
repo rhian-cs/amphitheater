@@ -57,4 +57,22 @@ describe("Popover (D4)", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("a disabled trigger stays put and never opens", () => {
+    render(
+      <Popover label="Concern" buttonContent={<>badge</>} disabled>
+        panel body
+      </Popover>,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Concern",
+    }) as HTMLButtonElement;
+
+    expect(button.disabled).toBe(true);
+
+    fireEvent.click(button);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });

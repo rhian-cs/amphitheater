@@ -56,8 +56,17 @@ export function createMedia(opts: MediaOptions = {}) {
       transportId: string,
       kind: MediaKind,
       rtpParameters: object,
+      targetFps?: number,
     ): Promise<ProduceOutcome> =>
-      produce(state, roomId, peerId, transportId, kind, rtpParameters),
+      produce(
+        state,
+        roomId,
+        peerId,
+        transportId,
+        kind,
+        rtpParameters,
+        targetFps,
+      ),
 
     stopProduce: (
       roomId: string,

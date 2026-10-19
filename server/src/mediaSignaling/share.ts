@@ -19,6 +19,7 @@ export async function onProduce(
     message.transportId,
     message.kind,
     message.rtpParameters,
+    message.targetFps,
   );
 
   if (!result.ok) {
@@ -47,6 +48,9 @@ export async function onProduce(
       peerId: ctx.peerId,
       producerId: result.producerId,
       kind: message.kind,
+      ...(message.targetFps !== undefined
+        ? { targetFps: message.targetFps }
+        : {}),
     },
     ctx.peerId,
   );

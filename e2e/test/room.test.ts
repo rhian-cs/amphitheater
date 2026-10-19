@@ -141,11 +141,10 @@ test("an offline blip shows on both sides and resumes the same seat", async ({
 
   await expect(
     guest.getByRole("status").filter({ hasText: "Lost the connection" }),
-  ).toBeHidden({ timeout: 20_000 },
+  ).toBeHidden({ timeout: 20_000 });
+  await expect(roster.getByRole("img", { name: "Connection lost" })).toBeHidden(
+    { timeout: 15_000 },
   );
-  await expect(
-    roster.getByRole("img", { name: "Connection lost" }),
-  ).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "In the room" })).toContainText(
     "2",
   );
@@ -337,6 +336,16 @@ test("a shared screen arrives as a live tile on another page", async ({
       { timeout: 20_000 },
     )
     .toBeGreaterThanOrEqual(1);
+
+  // The stats panel reads the share's declared target off the wire:
+  // 720p60 was picked before sharing, so the fps cell carries "/ 60"
+  // beside whatever actually arrives. Hover first — the tile's
+  // controls ride its hover scrim.
+  await tile.hover();
+  await viewerPage.getByRole("button", { name: "Stream stats" }).click();
+  await expect(viewerPage.getByText("/ 60")).toBeVisible({
+    timeout: 10_000,
+  });
 
   // Stopping the share removes the tile.
   await page.getByRole("button", { name: "Stop sharing" }).click();

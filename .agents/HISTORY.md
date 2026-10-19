@@ -4205,3 +4205,88 @@ PASS, lint PASS (9 pre-existing), browser e2e 10/10 (now including
 the restart and offline-blip rigs), desktop e2e 3/3, docs build
 PASS. CONTEXT version history + Task 11 closure updated with this
 slice.
+
+## 2026-10-18 · UX: per-tile stream stats + set-once pickers disabled, not hidden
+
+Two maintainer asks, one client slice, no protocol/server changes.
+
+**Tile stats.** Every watched tile gains a stream-stats toggle (the
+Activity icon in the tile's control row; present whenever the share
+can produce stats). Open → a top-right overlay panel polls once a
+second and shows, per kind (video first, audio below when the sharer
+sends screen audio): resolution, FPS, bitrate, jitter, packet loss,
+codec — everything the browser's inbound-rtp report offers for free,
+nothing it doesn't. Wiring: `watchClient`'s `ConsumerLike` gains
+`getStats(): Promise<RTCStatsReport>` (the real mediasoup Consumer
+already had it; fakes follow), `emit()` now attaches a `readStats()`
+closure to each share — consumers captured at emit time, so a
+re-consume swap (fresh emit) can never report a dead consumer's
+successor. Parsing/diffing is pure in `media/streamStats.ts`
+(`buildShareStatsView(previous, reports) → {view, next}`): bitrate is
+bytes-diffed across polls (first poll honestly shows "—"), jitter
+seconds→ms, loss = lost ÷ expected, malformed/missing fields degrade
+to nulls and render as "—". `useTileStats` owns open state + the
+1 s poll; the accumulator lives inside the effect so a rebuilt
+readStats identity starts diffing from scratch instead of mixing
+consumers. A rejected mid-poll read (consumer closing) keeps the
+last good numbers — that tile is leaving anyway. Panel values are
+formatted in the component (units are symbols, not prose); labels
+via i18n (`room.live.watch.stats.*`).
+
+**Pickers disabled, not hidden.** Quality and App-audio popovers now
+render in every share phase; they sit `disabled` (dimmed,
+pointer-dead) while a share is live or starting instead of
+vanishing. The header keeps its shape, the current picks stay
+visible, and the disable tells the truth: the choices are set-once,
+mid-share they'd lie. `Popover` passes `disabled` through to its
+trigger and styles it (`disabled:pointer-events-none
+disabled:opacity-40`); `RoomHeader` computes `canPick` from
+idle/failed.
+
+Tests: client 331 → 340. New: `streamStats.test` (parse both kinds,
+bitrate diff incl. reset/stall → unknown, sparse report → nulls,
+sub-decimal rounding), watchClient (share exposes both kinds'
+consumer stats), ShareTile (no button without a source; open →
+resolution/FPS/codec render, "—" bitrate until the second poll's
+diff, toggle closes), Popover (disabled trigger never opens).
+Reworked: RoomStatus's mid-share assertions flipped from "gone" to
+"disabled", plus the idle-side enabled guard. Gates: client 340/340,
+typecheck PASS, lint PASS (same 9 pre-existing warnings).
+
+## 2026-10-18 · STATS2: declared fps target on the wire + TileStatsPanel
+
+Follow-up to the tile-stats slice, maintainer asks: show the TARGET
+fps (not just the measured one), and get the formatting helpers out
+of ShareTile.
+
+**Why a protocol change:** the target isn't in RTP stats — it's the
+sharer's profile ideal, known only at produce time. So it travels as
+metadata: `ProduceMessage` and `ProducerView`/`NewProducerMessage`
+gain an OPTIONAL `targetFps` (validated absent-or-positive-finite;
+parsers reconstruct known fields only, so old peers just don't see
+it — additive, NO protocol version bump). Sharer:
+`shareClient`'s video produce frame carries
+`profile.capture.frameRate.ideal`. Server: `MediaPeer.producers`
+stores `PeerProducer { producer, targetFps? }` (produce op thread +
+welcome snapshot `listProducers` + new-producer fan-out). Viewer:
+watcher entries carry it; `WatchedShare.targetFps` reaches the tile.
+
+**Panel:** FPS cell renders "29.8 / 30" — current over target, the
+target dimmed; "—" alone when the share declared nothing (audio
+sections never carry the row's target; resolution/fps rows are
+video-only). And all stats formatting/section markup moved out of
+ShareTile into `TileStatsPanel.tsx`: public surface is ONE component
+(`{ view, targetFps? }`); internals are per-kind row builders
+(`videoRows`/`audioRows` + shared `commonRows`) feeding a dumb
+section renderer — ShareTile keeps only the toggle + hook.
+
+Tests: client 340 → 347 (TileStatsPanel direct: formatting, target
+dimming, sparse "—" degradation; ShareTile forwards targetFps;
+watcher carries it; shareClient declares it on video produces only;
+parser pins incl. malformed targetFps rejections), server 194 → 196
+(protocolFrames produce round-trip + rejections; mediaSignaling:
+new-producer fan-out carries it, welcome snapshot carries it). E2E:
+the media-pipeline test now hovers the tile, opens the stats panel,
+and asserts "/ 60" (the pre-picked 720p60) on a real pipeline.
+Gates: client 347/347, server 196/196, e2e 10/10, typecheck PASS,
+lint PASS (same 9 pre-existing).

@@ -8,7 +8,10 @@ import { currentInstanceOrigin } from "../../instance";
 import { Popover } from "./Popover";
 import { ProfileSelect } from "./ProfileSelect";
 import { Roster } from "./Roster";
-import { ShareAudioPicker, type ShareAudioPickerProps } from "./ShareAudioPicker";
+import {
+  ShareAudioPicker,
+  type ShareAudioPickerProps,
+} from "./ShareAudioPicker";
 import { ShareControls } from "./ShareControls";
 
 /** How long the copy button stays a check. */
@@ -53,9 +56,12 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
 /**
  * The room's only chrome (D4): identity on the left (Room ID + copy),
  * one popover per set-once concern on the right, and THE share
- * button. The quality and app-audio popovers ride along in idle and
- * failed — lowering quality before a retry is exactly the move a
- * failed share calls for — and fold away once sharing starts.
+ * button. The quality and app-audio popovers stay put mid-share —
+ * they sit disabled instead of vanishing, so the header (and the
+ * current picks) keep their place; the choices apply to the NEXT
+ * share, and idle or failed is when changing them is the move
+ * (lowering quality before a retry is exactly what a failed share
+ * calls for).
  */
 export function RoomHeader({
   roomId,
@@ -85,17 +91,7 @@ export function RoomHeader({
   audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
-  const pickable = share.phase === "idle" || share.phase === "failed";
-  const audioPicker =
-    pickable && audio && audio.apps !== null ? (
-      <Popover
-        label={t("room.live.share.audio.legend")}
-        buttonContent={<Headphones className="size-4" aria-hidden />}
-        panelClassName="w-72"
-      >
-        <ShareAudioPicker {...audio} />
-      </Popover>
-    ) : null;
+  const canPick = share.phase === "idle" || share.phase === "failed";
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -107,23 +103,31 @@ export function RoomHeader({
 
       <div className="flex items-center gap-2">
         <Roster you={you} isSelfVisitor={isSelfVisitor} peers={peers} />
-        {pickable && (
+        <Popover
+          label={t("room.live.share.profileLabel")}
+          disabled={!canPick}
+          buttonContent={
+            <>
+              <SlidersHorizontal className="size-4" aria-hidden />
+              <span className="tabular-nums">
+                {profileId.replace("p", "·")}
+              </span>
+            </>
+          }
+          panelClassName="w-72"
+        >
+          <ProfileSelect profileId={profileId} onChange={onProfileChange} />
+        </Popover>
+        {audio && audio.apps !== null && (
           <Popover
-            label={t("room.live.share.profileLabel")}
-            buttonContent={
-              <>
-                <SlidersHorizontal className="size-4" aria-hidden />
-                <span className="tabular-nums">
-                  {profileId.replace("p", "·")}
-                </span>
-              </>
-            }
+            label={t("room.live.share.audio.legend")}
+            disabled={!canPick}
+            buttonContent={<Headphones className="size-4" aria-hidden />}
             panelClassName="w-72"
           >
-            <ProfileSelect profileId={profileId} onChange={onProfileChange} />
+            <ShareAudioPicker {...audio} />
           </Popover>
         )}
-        {audioPicker}
         <ShareControls
           share={share}
           onStart={onStart}
