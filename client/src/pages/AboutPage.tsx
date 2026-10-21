@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft } from "lucide-react";
 import { version } from "../../package.json";
 import { CURATED_CREDITS } from "../about/credits";
+import { BackLink } from "../components/BackLink";
 import { desktopBridge } from "../desktop";
 
 /**
@@ -35,13 +34,7 @@ export function AboutPage() {
   return (
     <main className="w-full max-w-md">
       <p>
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1.5 text-sm text-neutral-400 transition hover:text-neutral-200"
-        >
-          <ArrowLeft className="size-4" aria-hidden />
-          {t("about.backSettings")}
-        </Link>
+        <BackLink to="/settings" label={t("about.backSettings")} />
       </p>
 
       <h1 className="mt-2 text-2xl font-semibold tracking-tight">

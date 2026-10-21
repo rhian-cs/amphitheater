@@ -4347,3 +4347,44 @@ lost). Tests: new `NavbarMenu.test.tsx` (9 — panel open/close,
 visitor/admin/account rows, sign-out, navigate-closes, Escape,
 outside-click, inline row). Gates: client 347 → 356/356, typecheck
 PASS, lint PASS (same 9 pre-existing warnings).
+
+## 2026-10-21 · BUGFIX: BackLink — back affordances never push
+
+The reported bug: Settings → About → "Settings" → "Back" ping-ponged
+forever between the two pages; home was unreachable via the back
+buttons and the history stack grew on every lap.
+
+Root cause was semantic, not local: the app had TWO back affordances
+with different semantics. Settings' back was history-aware
+(`navigate(-1)` when `location.key !== "default"`, else fall through
+to `to="/"`); About's "← Settings" was a plain `<Link to="/settings">`
+— a forward PUSH dressed as a back. A pushed back adds a history
+entry, so the next history-back lands on About again: a cycle in the
+back-edge graph. Any push-labeled-as-back anywhere can ping-pong
+against any history-aware back it can reach.
+
+Decision (also in CONTEXT.md's client row): back is a history
+operation, never a navigation — a back affordance must never create a
+history entry. Made structural, not per-page discipline: ONE shared
+`client/src/components/BackLink.tsx` (`to` = fixed-parent fallback,
+`label` = caller-translated string; history-back when app history
+exists behind the current entry, deep-link first entry falls through
+to the Link's own push toward the parent). Both pages now use it;
+pages must not roll their own back links. Deep-link edge cases hold:
+/about deep-linked pushes /settings, whose back correctly returns to
+/about; /settings deep-linked pushes home (unchanged).
+
+Why not the one-liner (`<Link to="/settings" replace>`): a replace
+mints a fresh location key, so a deep-linked /about → /settings would
+see key ≠ "default" and `navigate(-1)` with nothing behind it —
+exits the site. And it leaves the class of bug armed for the next
+page.
+
+Tests: new `BackLink.test.tsx` (3 — history-back, deep-link fallback,
+and the settings→about→back→back repro); AboutPage.test gains the
+real-page guard (with-history back lands on the distinct previous
+entry, proving history-back not push; a buggy push renders the
+pushed-settings stub and fails). SettingsPage's existing back tests
+pass unchanged through the component. No new deps, no i18n changes.
+Gates: client 356 → 360/360, typecheck PASS, lint PASS (same
+pre-existing warnings).
