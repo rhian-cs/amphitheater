@@ -49,13 +49,16 @@ v0.2.1 (2026-10-18) shipped the per-tile stream-stats panel
 (declared fps target on the wire as optional metadata — additive,
 no protocol bump) and the set-once pickers disabled-not-hidden
 mid-share (`6a81add`); all packages at 0.2.1.**
-Gate counts at last full run (v0.2.1 release tree): server 196,
-client 347, desktop 70, browser e2e 10/10, desktop e2e 3/3,
+v0.2.2 (2026-10-21) shipped two client slices: the mobile-first
+navbar right side (`116c902` — hamburger panel below `sm`, admins
+regain `/admin` on phones) and BackLink (`3366bb6` — back is a
+history operation, never a push; the Settings ↔ About ping-pong
+is dead); no wire/protocol changes; all packages at 0.2.2.**
+Gate counts at last full run (v0.2.2 release tree): server 196,
+client 360, desktop 70, browser e2e 10/10, desktop e2e 3/3,
 typecheck + lint green
 (lint warnings pre-existing or mirroring the sanctioned
-set-state-in-effect pattern). **Next session starts with: maintainer
-post-review of the v0.1.1 deployment-fix unit (dual-stack slice +
-port defaults + plural renames + the pre-commit privacy scrub).**
+set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
 maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
 **2026-10-18: Task 11 (room persistence + reconnect, ROOM series)

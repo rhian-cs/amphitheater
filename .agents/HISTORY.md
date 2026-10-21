@@ -4388,3 +4388,25 @@ pushed-settings stub and fails). SettingsPage's existing back tests
 pass unchanged through the component. No new deps, no i18n changes.
 Gates: client 356 → 360/360, typecheck PASS, lint PASS (same
 pre-existing warnings).
+
+### 0.2.2 released — mobile-first navbar; back affordances never push
+
+All seven package.jsons bumped 0.2.1 → 0.2.2 together (root,
+server, client, desktop, shared, docs, e2e — the vendored
+relay-audio package keeps its own version); curated notes at
+`.github/release-notes/v0.2.2.md`; annotated tag `v0.2.2` on the
+release commit. The release carries two client slices, both with
+their HISTORY entries above: `116c902` the mobile-first navbar
+right side (`NavbarMenu` owns the whole right side — base layout
+is the phone with the hamburger panel, `sm:` swaps in the classic
+inline row; admins regain `/admin` on mobile) and `3366bb6`
+BackLink (back is a history operation, never a navigation — one
+shared component replaces both pages' back links, killing the
+Settings ↔ About push-ping-pong; deep-link first entry falls
+back to a fixed-parent push). No wire or protocol changes;
+server untouched. Gates measured on the release tree before
+tagging: server 196/196, client 360/360, desktop 70/70,
+typecheck PASS, lint PASS (9 pre-existing), browser e2e 10/10,
+desktop e2e 3/3, docs build PASS. CONTEXT version history + gate
+counts updated with this release (and its stale v0.1.1
+"next session" pointer dropped — long since done).
