@@ -138,6 +138,13 @@ as a shared commitment is the classic failure — ask.
   regexes, style/class strings — are SCREAMING_SNAKE_CASE (`PILL`,
   `MAX_ROOMS`, `ROOM_ID_PATTERN`). Values that hold runtime references
   or are computed at load stay camelCase (`app`, `pkg`, `port`).
+- Responsive UI is mobile-first: base styles are the phone layout
+  and `sm:`/`md:` variants are the desktop enhancement, never the
+  other way round. New UI must work on a ~360 px viewport before
+  it's polished for desktop — overflow goes behind a toggle (the
+  navbar's `NavbarMenu` hamburger panel is the pattern), not
+  `hidden` on small screens: items hidden on mobile are features
+  lost on mobile.
 - No hardcoded user-facing copy: every string a human reads in the UI
   comes from i18next — `useTranslation()` + `t('some.key')`, with the
   text living in `client/src/i18n/en.json` (EN-only for now; new

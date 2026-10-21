@@ -4309,3 +4309,41 @@ client 347/347, desktop 70/70, typecheck PASS, lint PASS (9
 pre-existing), browser e2e 10/10, desktop e2e 3/3, docs build
 PASS. CONTEXT version history + gate counts updated with this
 slice.
+
+### 2026-10-20 — navbar right side goes mobile-first (hamburger panel below sm)
+
+Maintainer request: the navbar's right-side items (identity, admin,
+settings, log in/out) cram on phones. New
+`client/src/components/NavbarMenu.tsx` owns the entire right side,
+mobile-first by construction: the BASE layout is the phone — a
+hamburger opens a non-modal panel (identity block + Admin/Settings/
+auth rows) — and `sm:` is the desktop enhancement that swaps in the
+classic inline row. Both lists are built from the same item
+components (`VisitorChip`/`Identity` moved out of Navbar.tsx;
+`AuthAction` pill for desktop vs `PanelAuthRow` for touch), so a new
+item lands in both at once. Navbar.tsx slims to header + brand +
+`<NavbarMenu />`; its tests are untouched and green.
+
+Panel dismissal mirrors the room Popover's `usePopoverDismiss`
+(outside pointerdown + Escape → close) but stays local as
+`usePanelDismiss`: pages→components would be the wrong import
+direction, and the navbar panel also closes on row navigation —
+the room popover has no such need. (Both files note it: if a shared
+primitive is ever wanted, promote to a dependency then.)
+
+Two behavior notes: the rename input spans the panel on phones
+(`w-full sm:w-36`), and Escape inside it now cancels only the edit
+(stopPropagation) — closing the panel is a second press. Admins
+regain `/admin` on mobile: the old inline admin link was
+`hidden sm:flex`, so phones simply lost it; now it rides in the
+panel.
+
+No new dependencies. One i18n key (`navbar.menu`). AGENTS.md §10
+gains the mobile-first rule the change was asked to codify: base
+styles are the phone layout, `sm:`+ variants are enhancements, UI
+must work at ~360 px before desktop polish, and overflow goes
+behind a toggle — never `hidden` on small screens (hidden = feature
+lost). Tests: new `NavbarMenu.test.tsx` (9 — panel open/close,
+visitor/admin/account rows, sign-out, navigate-closes, Escape,
+outside-click, inline row). Gates: client 347 → 356/356, typecheck
+PASS, lint PASS (same 9 pre-existing warnings).

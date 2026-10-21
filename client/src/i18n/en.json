@@ -6,6 +6,7 @@
     }
   },
   "navbar": {
+    "menu": "Menu",
     "admin": "Admin",
     "visitor": "(visitor)",
     "rename": "Rename yourself",
