@@ -4446,3 +4446,41 @@ Web-researched current Node/npm security state, then one slice:
 Gates: typecheck PASS, lint PASS (pre-existing warnings only),
 tests PASS (server 196/196 in the visible tail; recursive run
 exit 0).
+
+## 2026-10-23 · Dev-dep security refresh: vitest 5, vite 8.3.5, zod + dompurify transitive
+
+The deferred half of the security refresh (own slice, maintainer-
+directed). Full audit 31 → 11 findings; prod stays clean.
+
+- **vitest 3 → 5** (server + desktop devDeps, `^5.0.5`): fixes the
+  two tinypool CRITICALs (GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr)
+  + vitest/@vitest/mocker advisories (GHSA-82fw-gwwq-j7x9,
+  GHSA-qxg6-89mg-rqv8), and collapses the lockfile to one vitest
+  major + one vite major (712 lockfile lines lighter — vite 7
+  paths via old vitest are gone). Client already ran vitest 5;
+  now the workspace matches. All gates re-run under 5: server
+  196/196, desktop 70/70, client 360/360.
+- **vite 8.3.2 → 8.3.5** (client, within range — manifest min
+  bumped by pnpm update as before): the ≤8.3.2 advisories
+  (incl. high GHSA-587h-7wmj-h5pm) clear.
+- **zod 4.6.5 → 4.6.7** (transitive via better-auth/core, range
+  ^4.5.4 admits it): HIGH GHSA-mrhx-c7xc-m3w5 (memory exhaustion
+  validating oversized collections) — surfaced mid-slice in the
+  audit DB; prod audit clean again.
+- **dompurify 3.4.16 → 3.4.17** (transitive via mermaid ^3.3.3
+  range): CRITICAL GHSA-cg2g-xh64-v4q7 + high GHSA-mrv2-3pqr-j5jr
+  clear. Docs build verified (10s, clean).
+- **Accepted, unfixable in-range (docs-chain, dev-only, never
+  shipped)**: vite 5.4.21 + esbuild 0.21.5 via vitepress (1.6.4
+  IS the latest stable — no patched vite 5 exists; fix = docs
+  toolchain switch, not worth it while vitepress 2 is unreleased)
+  and katex 0.16.x via mermaid 11 (needs 0.18.2; mermaid 12 is a
+  major the plugin doesn't target). Also ip-address (low, via
+  root generate-license-file 4.2.5 = latest) — licenses-script
+  tooling only.
+- Remaining audit: 11 findings, 10 docs-chain + 1 root tool, all
+  low/moderate/high but none reachable in production.
+
+Gates: typecheck PASS, lint PASS (pre-existing warnings only),
+tests PASS (196/70/360), docs build PASS, `pnpm audit --prod`
+clean.
