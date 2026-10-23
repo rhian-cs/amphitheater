@@ -4410,3 +4410,39 @@ typecheck PASS, lint PASS (9 pre-existing), browser e2e 10/10,
 desktop e2e 3/3, docs build PASS. CONTEXT version history + gate
 counts updated with this release (and its stale v0.1.1
 "next session" pointer dropped — long since done).
+
+## 2026-10-23 · Security refresh: Node 24.22.1 pin + prod dep updates
+
+Web-researched current Node/npm security state, then one slice:
+
+- **Dockerfile**: base image pinned `node:24-slim` →
+  `node:24.22.1-slim` (both stages). The floating tag made the
+  security floor unknowable; 24.22.1 is the 2026-10-21 Node
+  security release (Brotli decoder RCE CVE-2026-111497, two TLS
+  hostname-verification bypasses CVE-2026-105483/CVE-2026-106069,
+  dns.resolve NUL truncation CVE-2026-105482 + c-ares/OpenSSL/
+  undici/ca-cert updates incl. the eMudhra intermediate-CA
+  compromise). CONTEXT Deployment section updated to match.
+  Bump the pin deliberately on future Node security releases.
+- **Prod deps** (was the only `pnpm audit --prod` finding, now
+  clean): fastify 5.12.5 → 5.12.7 (GHSA-389g-gv7q-r4x8 low,
+  header validation bypass — the one finding), better-auth
+  1.7.7 → 1.7.12 (1.7.7 already contained the critical magic-link
+  fix CVE-2026-110862; app uses no magic link/OAuth, so it was
+  never exposed — routine bump), @fastify/cors/static/websocket
+  patches. pnpm 12's `update` also rewrote the manifest ranges
+  to the new minimums (still caret — semantics unchanged, floor
+  now visible in the manifests).
+- Local dev Node was 24.21.0 (nvm) — maintainer to `nvm install
+  24` for the same fixes; CI `node-version: 24` already floats
+  to latest 24.x per run.
+- Cleared, no action: axios CISA alert (not installed — unmet
+  optional peer of docs-side Algolia only), keyv/Shai-Hulud,
+  @asyncapi, tensorlake (none in tree).
+- Known, deliberately deferred: dev-only audit findings
+  (tinypool criticals + vitest <4.1.11, vite ≤8.3.2, dompurify
+  docs chain) — fixing tinypool means vitest 3→4, its own slice.
+
+Gates: typecheck PASS, lint PASS (pre-existing warnings only),
+tests PASS (server 196/196 in the visible tail; recursive run
+exit 0).

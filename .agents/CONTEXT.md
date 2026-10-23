@@ -309,7 +309,8 @@ This section keeps the internal notes.
   protocol version is the skew backstop). `docker compose up -d --build`
   with the checked-in `compose.yaml`.
 - **Image**: multi-stage. Builder carries python/pip/gcc/make because
-  mediasoup's worker compiles at install; runtime is `node:24-slim`
+  mediasoup's worker compiles at install; runtime is `node:24.22.1-slim`
+  (pinned — the security floor; bump on Node security releases)
   with the server's `pnpm deploy` output + built client at
   `/app/client/dist` (exactly what `routes/static.ts` resolves — zero
   code changes). Non-root `node` user, `HEALTHCHECK /api/health`,

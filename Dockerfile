@@ -7,7 +7,10 @@
 # ../../../client/dist relative to server/dist/routes — /app/server +
 # /app/client/dist preserves that with zero code changes.
 
-FROM node:24-slim AS build
+# (build) Pinned, not floating: the tag is the security floor — the
+# 2026-10-21 Node security release (Brotli RCE + TLS bypasses) is
+# 24.22.1; bump deliberately on future security releases.
+FROM node:24.22.1-slim AS build
 WORKDIR /app
 # mediasoup compiles its worker at install: python+pip drive meson,
 # gcc/g++/make build it. Builder-only weight — the runtime image
@@ -40,7 +43,8 @@ RUN pnpm --filter @amphi/shared build \
 # worker included).
 RUN pnpm --filter @amphi/server --prod deploy /out
 
-FROM node:24-slim
+# (runtime) Same pin as the build stage — see above.
+FROM node:24.22.1-slim
 WORKDIR /app/server
 COPY --from=build /out ./
 COPY --from=build /app/client/dist /app/client/dist
