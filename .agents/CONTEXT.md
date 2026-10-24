@@ -54,9 +54,21 @@ navbar right side (`116c902` — hamburger panel below `sm`, admins
 regain `/admin` on phones) and BackLink (`3366bb6` — back is a
 history operation, never a push; the Settings ↔ About ping-pong
 is dead); no wire/protocol changes; all packages at 0.2.2.**
-Gate counts at last full run (v0.2.2 release tree): server 196,
-client 360, desktop 70, browser e2e 10/10, desktop e2e 3/3,
-typecheck + lint green
+v0.2.3 (2026-10-23) shipped the security refresh: Docker base
+pinned to node:24.22.1-slim (the 2026-10-21 Node security
+release — Brotli decoder RCE + TLS/DNS bypasses + CA-store
+updates), prod deps fastify 5.12.7 / better-auth 1.7.12 /
+fastify-plugin patches (`a4d204e`), and the dev-chain refresh
+(vitest 5, vite 8.3.5, transitive zod 4.6.7 + dompurify 3.4.17,
+`194c98e`) — `pnpm audit --prod` clean; remaining audit findings
+are docs-chain dev-only (vitepress 1.6.4 pins vite 5 — no patched
+vite 5 exists; see HISTORY 2026-10-23); no wire or protocol
+changes; all packages at 0.2.3.**
+Gate counts at last full run (v0.2.3 release tree): server 196,
+client 360, desktop 70, typecheck + lint green,
+`pnpm audit --prod` clean (browser/desktop e2e not re-run this
+release — no wire or client-flow changes; last green on the
+v0.2.2 tree).
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —

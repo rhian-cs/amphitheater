@@ -4484,3 +4484,16 @@ directed). Full audit 31 → 11 findings; prod stays clean.
 Gates: typecheck PASS, lint PASS (pre-existing warnings only),
 tests PASS (196/70/360), docs build PASS, `pnpm audit --prod`
 clean.
+
+## 2026-10-23 · v0.2.3 released: the security refresh
+
+Two slices (see today's earlier entries): `a4d204e` (Node
+24.22.1 pin + prod deps) and `194c98e` (dev chain + transitive
+zod/dompurify). Tagged v0.2.3; pipeline: checks → Docker Hub
+`rhianmoraes/amphitheater:0.2.3` + `:latest` → GitHub Release
+with the AppImage + checksum, curated notes in
+`.github/release-notes/v0.2.3.md`. No wire or protocol changes —
+desktop is version alignment only. Gates on the release tree:
+typecheck/lint/unit green (196/360/70), `pnpm audit --prod`
+clean; e2e not re-run (no wire or client-flow changes — last
+green on the v0.2.2 tree).
