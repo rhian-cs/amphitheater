@@ -4532,3 +4532,21 @@ class TOKENS (`split(/\s+/)` — substring asserts would let
 `sm:opacity-0` stand in for `opacity-0`); new chip-corner test.
 Client suite 361. Typecheck + lint green (pre-existing warnings
 only). No wire, protocol, i18n, or desktop changes.
+
+## 2026-10-25 · v0.2.4 released: tile controls reachable on touch
+
+Single-slice release carrying today's UX fix above (`682cd2a`).
+All seven package.jsons bumped together (root, server, client,
+desktop, shared, docs, e2e — the vendored relay-audio package
+keeps its own version); curated notes at
+`.github/release-notes/v0.2.4.md`; tag v0.2.4 on the release
+commit — the pipeline (checks → Docker Hub
+`rhianmoraes/amphitheater:0.2.4` + `:latest` → GitHub Release
+with the AppImage + checksum) does the publishing. No wire or
+protocol changes; the server image is version alignment only.
+
+Gates on the release tree before tagging: server 196/196, client
+361/361, desktop 70/70, typecheck PASS, lint PASS (pre-existing
+warnings only); e2e not re-run — the change is class tokens on
+one component, zero flow edits, and desktop-viewport rendering is
+cascade-identical to v0.2.3 (last e2e green: v0.2.2 tree).

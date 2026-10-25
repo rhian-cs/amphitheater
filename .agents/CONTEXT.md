@@ -64,11 +64,17 @@ fastify-plugin patches (`a4d204e`), and the dev-chain refresh
 are docs-chain dev-only (vitepress 1.6.4 pins vite 5 — no patched
 vite 5 exists; see HISTORY 2026-10-23); no wire or protocol
 changes; all packages at 0.2.3.**
-Gate counts at last full run (v0.2.3 release tree): server 196,
-client 360, desktop 70, typecheck + lint green,
-`pnpm audit --prod` clean (browser/desktop e2e not re-run this
-release — no wire or client-flow changes; last green on the
-v0.2.2 tree).
+v0.2.4 (2026-10-25) shipped the touch-controls fix (`682cd2a`):
+the per-tile control overlay is always visible below `sm` (touch
+has no hover; the row wraps, the name chip parks top-left) and
+hover-revealed from `sm` up — desktop pixels unchanged; no wire
+or protocol changes; all packages at 0.2.4.**
+Gate counts at last full run (v0.2.4 release tree): server 196,
+client 361, desktop 70, typecheck + lint green, dependencies
+unchanged since the v0.2.3 audit-clean tree (browser/desktop e2e
+not re-run this release — a class-token-only client change with
+no flow edits, and desktop-viewport rendering is
+cascade-identical; last green on the v0.2.2 tree).
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
