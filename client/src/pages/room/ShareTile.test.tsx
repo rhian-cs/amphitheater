@@ -400,6 +400,26 @@ describe("ShareTile", () => {
     expect(chip.className).toContain("hover:opacity-100!");
   });
 
+  it("parks the name chip top-left below sm, bottom-left from sm up", () => {
+    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+
+    render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
+
+    // Below sm the always-visible controls own the bottom corner,
+    // so the chip moves aside (top-left; the stats panel holds
+    // top-right). Token-level asserts again — "sm:bottom-2" must
+    // never pass for "bottom-2". From sm up it returns to its
+    // desktop corner.
+    const chip = screen.getByText("bold-lynx").parentElement as HTMLElement;
+    const classes = chip.className.split(/\s+/);
+
+    expect(classes).toContain("top-2");
+    expect(classes).toContain("left-2");
+    expect(classes).not.toContain("bottom-2");
+    expect(classes).toContain("sm:top-auto");
+    expect(classes).toContain("sm:bottom-2");
+  });
+
   it("tags an anonymous sharer in the name chip, not an account (L3)", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
@@ -415,7 +435,7 @@ describe("ShareTile", () => {
     expect(screen.queryByText("(visitor)")).toBeNull();
   });
 
-  it("carries the hover + keyboard reveal contract on the control overlay", () => {
+  it("keeps the controls visible below sm and hover-revealed from sm up", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
     const onTogglePin = vi.fn();
 
@@ -430,17 +450,31 @@ describe("ShareTile", () => {
 
     // jsdom cannot apply CSS pseudo-classes (group-hover,
     // focus-within are resolved at paint), so the contract is
-    // asserted as the classes that implement it: invisible and
-    // click-through at rest, revealed by tile-hover OR focus-within
-    // — the keyboard path needs no pointer.
+    // asserted as the class TOKENS that implement it — substring
+    // matching would let "sm:opacity-0" stand in for "opacity-0".
+    // Below sm: always visible and tappable (touch has no hover,
+    // and a tap can't focus a button it can't hit — a hover-reveal
+    // overlay is unreachable there), and the row wraps rather than
+    // clips on narrow tiles. From sm up: invisible and click-through
+    // at rest, revealed by tile-hover OR focus-within — the keyboard
+    // path needs no pointer.
     const overlay = screen.getByRole("button", { name: "Fullscreen" })
       .parentElement as HTMLElement;
+    const classes = overlay.className.split(/\s+/);
 
-    expect(overlay.className).toContain("opacity-0");
-    expect(overlay.className).toContain("pointer-events-none");
-    expect(overlay.className).toContain("group-hover:opacity-100");
-    expect(overlay.className).toContain("focus-within:opacity-100");
-    expect(overlay.className).toContain("focus-within:pointer-events-auto");
+    expect(classes).toContain("opacity-100");
+    expect(classes).toContain("pointer-events-auto");
+    expect(classes).toContain("flex-wrap");
+    expect(classes).not.toContain("opacity-0");
+    expect(classes).not.toContain("pointer-events-none");
+
+    expect(classes).toContain("sm:opacity-0");
+    expect(classes).toContain("sm:pointer-events-none");
+    expect(classes).toContain("sm:flex-nowrap");
+    expect(classes).toContain("group-hover:opacity-100");
+    expect(classes).toContain("group-hover:pointer-events-auto");
+    expect(classes).toContain("focus-within:opacity-100");
+    expect(classes).toContain("focus-within:pointer-events-auto");
   });
 
   it("keeps the volume slider always visible at a fixed width", () => {

@@ -4497,3 +4497,38 @@ desktop is version alignment only. Gates on the release tree:
 typecheck/lint/unit green (196/360/70), `pnpm audit --prod`
 clean; e2e not re-run (no wire or client-flow changes — last
 green on the v0.2.2 tree).
+
+## 2026-10-25 · UX: tile controls reachable on touch — always visible below sm
+
+The reported bug: on phones the per-tile controls (volume
+mute/slider, pin, fullscreen, PiP, stats) never appeared at all.
+
+Root cause was the D5 reveal mechanism itself: the overlay was
+`opacity-0 pointer-events-none` until `group-hover` OR
+`focus-within`. Touch has no hover, and the first tap lands on the
+`<video>` (it fills the tile and owns double-tap-fullscreen), so
+`focus-within` could never fire — a tap cannot focus a button it
+cannot hit. Both reveal paths were pointer/keyboard-shaped; neither
+exists on touch. Worst case was audio: a browser that refuses
+unmuted autoplay falls back to a muted tile whose unmute button was
+permanently unreachable (AGENTS rule 10 violated — hidden on mobile
+= lost on mobile).
+
+Fix (maintainer picked "always visible below sm" over tap-to-toggle
+and pointer-coarse CSS): a mobile-first split in `ShareTile.tsx`.
+Below `sm` the overlay is visible and tappable, and the row WRAPS
+instead of clipping — a 2-column phone grid gives tiles ~165 px
+while the full row is ~230 px, so nowrap would have re-hidden the
+mute button on exactly the reported layout. From `sm` up the old
+contract is untouched (invisible + click-through at rest, revealed
+by tile-hover or focus-within; unprefixed `group-hover`/`focus-within`
+utilities still win the cascade over the `sm:` retractions, so
+desktop pixels are unchanged). The name chip parks top-left below
+`sm` (stats panel owns top-right) so the always-on controls own the
+bottom corner, and returns to bottom-left from `sm` up.
+
+Tests: the reveal-contract test became two-breakpoint and asserts
+class TOKENS (`split(/\s+/)` — substring asserts would let
+`sm:opacity-0` stand in for `opacity-0`); new chip-corner test.
+Client suite 361. Typecheck + lint green (pre-existing warnings
+only). No wire, protocol, i18n, or desktop changes.

@@ -87,12 +87,15 @@ export function ShareTile({
         className="h-full w-full object-contain"
       />
 
-      {/* Name chip, bottom-left: full opacity at rest so the sharer
-          is always identifiable; on tile-hover it drops hard so it
-          never sits over what you're reading. Hovering the chip
-          itself keeps it readable (the ! beats group-hover). The
-          visitor tag rides the chip when the sharer is anonymous. */}
-      <span className="absolute bottom-2 left-2 flex max-w-[60%] items-baseline gap-1 truncate rounded-md bg-black/60 px-2.5 py-1 text-sm font-medium text-white transition-opacity group-hover:opacity-15 hover:opacity-100!">
+      {/* Name chip: bottom-left from sm up — full opacity at rest
+          so the sharer is always identifiable, dropping hard on
+          tile-hover so it never sits over what you're reading
+          (hovering the chip itself keeps it readable; the ! beats
+          group-hover). Below sm it parks top-left instead: the
+          controls are always visible there and own the bottom
+          corner — the two cannot share it. The visitor tag rides the
+          chip when the sharer is anonymous. */}
+      <span className="absolute top-2 left-2 flex max-w-[60%] items-baseline gap-1 truncate rounded-md bg-black/60 px-2.5 py-1 text-sm font-medium text-white transition-opacity group-hover:opacity-15 hover:opacity-100! sm:top-auto sm:bottom-2">
         <span className="truncate">{name}</span>
         {isVisitor && <VisitorTag className="text-white/70" />}
         {!connected && (
@@ -110,11 +113,17 @@ export function ShareTile({
         <TileStatsPanel view={statsView} targetFps={share.targetFps} />
       )}
 
-      {/* Controls, bottom-right: invisible (and click-through) until
-          the tile is hovered or something inside is focused — the
-          keyboard path stays open without a pointer. The slider holds
-          a fixed width so the row never reflows (no layout shift). */}
-      <div className="pointer-events-none absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-black/60 p-1 text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+      {/* Controls, bottom-right. Below sm they are always visible
+          and tappable — touch has no hover, and a hover-reveal
+          overlay is an unreachable control there (the first tap
+          lands on the video, so focus-within never fires either);
+          narrow tiles wrap the row instead of clipping it. From sm
+          up the overlay goes quiet: invisible (and click-through)
+          until the tile is hovered or something inside is focused —
+          the keyboard path stays open without a pointer. The slider
+          holds a fixed width so the row never reflows (no layout
+          shift). */}
+      <div className="pointer-events-auto absolute right-2 bottom-2 flex flex-wrap items-center justify-end gap-1 rounded-lg bg-black/60 p-1 text-white opacity-100 backdrop-blur-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 sm:pointer-events-none sm:opacity-0 sm:flex-nowrap">
         <button
           type="button"
           aria-label={
