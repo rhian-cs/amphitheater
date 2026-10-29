@@ -14,7 +14,7 @@ app, anywhere.
 - **Rooms by link** — no account needed to watch or share
 - **Share profiles** — six quality presets from 720p30 to 1440p60
 - **Sound-on tiles** with per-tile volume, fullscreen, and
-  picture-in-picture; pin any share to the spotlight
+  picture-in-picture; pin any number of shares to the spotlight
 - **Accounts with closed registration** — the first login creates the
   admin; every later account is admin-created
 - **Admin pane** — live rooms and accounts, a server card with

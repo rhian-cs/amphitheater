@@ -40,7 +40,7 @@ takes the mechanism apart properly.
    it's playing*. A microphone is never part of it.
 4. **Everyone watches** — tiles come with the sound on (muted only
    where the browser insists before you've interacted with the page),
-   per-share volume, pin the good one to the spotlight.
+   per-share volume, pin the good ones to the spotlight.
 5. **The room ends when they leave** — nothing is stored, nothing
    plays back later, and a while after the last person goes, the room
    is cleaned up entirely.

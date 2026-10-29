@@ -24,10 +24,20 @@ beforeEach(() => {
 const NAMES: Record<string, string> = {
   bbbb: "bold-lynx",
   cccc: "swift-heron",
+  dddd: "eager-otter",
 };
 
 function nameOf(peerId: string): { name: string; isVisitor: boolean } {
   return { name: NAMES[peerId] ?? "unknown", isVisitor: peerId !== "cccc" };
+}
+
+// The pin toggle is the tile's only aria-pressed button on these
+// fake shares (no stats reader), so scoping by sharer name finds it.
+function pinButtonFor(name: string): HTMLElement {
+  return screen
+    .getByText(name)
+    .closest("div")!
+    .querySelector("button[aria-pressed]") as HTMLElement;
 }
 
 describe("ShareTiles", () => {
@@ -68,14 +78,7 @@ describe("ShareTiles", () => {
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
 
-    // Two tiles means two Pin buttons — scope to bold-lynx's tile
-    // (the pin is the only aria-pressed button in a caption bar).
-    const lynxPin = screen
-      .getByText("bold-lynx")
-      .closest("div")!
-      .querySelector("button[aria-pressed]") as HTMLElement;
-
-    fireEvent.click(lynxPin);
+    fireEvent.click(pinButtonFor("bold-lynx"));
 
     const list = screen.getByRole("list", { name: "Live screen shares" });
     // list → wrapper row (stage + strip) so the strip can flip
@@ -105,12 +108,7 @@ describe("ShareTiles", () => {
 
     const { rerender } = render(<ShareTiles shares={two} nameOf={nameOf} />);
 
-    const lynxPin = screen
-      .getByText("bold-lynx")
-      .closest("div")!
-      .querySelector("button[aria-pressed]") as HTMLElement;
-
-    fireEvent.click(lynxPin);
+    fireEvent.click(pinButtonFor("bold-lynx"));
 
     // bold-lynx stops sharing; the stale pin must not linger.
     rerender(<ShareTiles shares={[two[1]]} nameOf={nameOf} />);
@@ -119,6 +117,105 @@ describe("ShareTiles", () => {
 
     expect(list.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
     expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
+  });
+
+  it("multiple pins share the stage equally, the unpinned rest wait in the strip", () => {
+    const shares: WatchedShare[] = [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", video: {} as MediaStreamTrack },
+    ];
+
+    render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+    fireEvent.click(pinButtonFor("bold-lynx"));
+    fireEvent.click(pinButtonFor("swift-heron"));
+
+    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const row = list.firstElementChild as HTMLElement;
+    const stage = row.children[0] as HTMLElement;
+    const strip = row.children[1] as HTMLElement;
+
+    // The stage is an equal-space 2-column grid holding both pinned
+    // shares; the unpinned third waits in the strip.
+    const stageGrid = stage.firstElementChild as HTMLElement;
+
+    expect(stageGrid.style.gridTemplateColumns).toBe(
+      "repeat(2, minmax(0, 1fr))",
+    );
+    expect(stage.textContent).toContain("bold-lynx");
+    expect(stage.textContent).toContain("swift-heron");
+    expect(strip.textContent).toContain("eager-otter");
+  });
+
+  it("unpinning one of several pins leaves the others staged", () => {
+    const shares: WatchedShare[] = [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", video: {} as MediaStreamTrack },
+    ];
+
+    render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+    fireEvent.click(pinButtonFor("bold-lynx"));
+    fireEvent.click(pinButtonFor("swift-heron"));
+    fireEvent.click(pinButtonFor("bold-lynx")); // unpin
+
+    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const row = list.firstElementChild as HTMLElement;
+    const stage = row.children[0] as HTMLElement;
+    const strip = row.children[1] as HTMLElement;
+
+    expect(stage.textContent).toContain("swift-heron");
+    expect(stage.textContent).not.toContain("bold-lynx");
+    expect(strip.textContent).toContain("bold-lynx");
+    expect(strip.textContent).toContain("eager-otter");
+  });
+
+  it("a stopped share drops only its own pin; survivors keep the stage", () => {
+    const three: WatchedShare[] = [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", video: {} as MediaStreamTrack },
+    ];
+
+    const { rerender } = render(<ShareTiles shares={three} nameOf={nameOf} />);
+
+    fireEvent.click(pinButtonFor("bold-lynx"));
+    fireEvent.click(pinButtonFor("swift-heron"));
+
+    // bold-lynx stops sharing; swift-heron's pin must survive.
+    rerender(
+      <ShareTiles shares={[three[1], three[2]]} nameOf={nameOf} />,
+    );
+
+    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const row = list.firstElementChild as HTMLElement;
+    const stage = row.children[0] as HTMLElement;
+    const strip = row.children[1] as HTMLElement;
+
+    expect(stage.textContent).toContain("swift-heron");
+    expect(strip.textContent).toContain("eager-otter");
+  });
+
+  it("every share pinned leaves no strip when not sharing oneself", () => {
+    const shares: WatchedShare[] = [
+      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", video: {} as MediaStreamTrack },
+    ];
+
+    render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+    fireEvent.click(pinButtonFor("bold-lynx"));
+    fireEvent.click(pinButtonFor("swift-heron"));
+
+    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const row = list.firstElementChild as HTMLElement;
+
+    // Nothing is left to minimize — the stage grid is the whole row.
+    expect(row.children).toHaveLength(1);
+    expect(row.children[0].textContent).toContain("bold-lynx");
+    expect(row.children[0].textContent).toContain("swift-heron");
   });
 
   it("gives one share the full width", () => {

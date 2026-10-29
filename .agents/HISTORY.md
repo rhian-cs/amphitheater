@@ -4550,3 +4550,42 @@ Gates on the release tree before tagging: server 196/196, client
 warnings only); e2e not re-run — the change is class tokens on
 one component, zero flow edits, and desktop-viewport rendering is
 cascade-identical to v0.2.3 (last e2e green: v0.2.2 tree).
+
+## 2026-10-29 · UX: multi-pin spotlight — several shares share the stage
+
+The ask: pinning was single-share only; the maintainer wanted any
+number of shares pinnable at once, the pinned set sharing the stage
+equally while the unpinned rest minimize to the strip.
+
+Change is `ShareTiles.tsx` alone (+ tests): `pinnedId: PeerId | null`
+became `pinnedIds: PeerId[]`; `pinnedShares`/`rest` are now DERIVED
+filters against the live shares (the no-stale-pin invariant,
+pluralized — a pinned sharer stopping drops just that pin and the
+survivors keep the stage; no effect-driven cleansing). The stage
+renders the pinned set in a squarest grid (`tileGrid()` reused
+unchanged — equal space per pin; one pin renders exactly as before,
+the old spotlight is just the N=1 case). Strip markup/rules
+untouched (SelfTile rides it, never pinnable; side at ≥900px stage /
+bottom below via the container query). `ShareTile.tsx` and
+`tileLayout.ts` untouched — the per-tile `pinned` prop +
+`onTogglePin` callback were already multi-pin-shaped. Viewer-local,
+in-memory (resets on reload, same as the single pin always did); no
+wire, protocol, i18n, or desktop changes (the existing pin/unpin
+keys are count-agnostic).
+
+Decisions (maintainer approved the plan defaults): stage keeps
+share/roster order; no cap on simultaneous pins (pinning everything
+is just the grid again); no reload persistence. Plan:
+`.scratch/MULTI-PIN.md`.
+
+Tests +4 client (ShareTiles): two pins → equal 2-column stage with
+the unpinned third in the strip; unpin one of several → the rest
+stay staged; a stopped share drops only its own pin; every share
+pinned → no strip without a self stream. The two existing single-pin
+tests now ride a shared `pinButtonFor` helper. Client 365 (was 361).
+
+Docs: usage.md pin paragraph pluralized; screensharing.md,
+what-is, README one-liners. CONTEXT client row updated. Gates:
+server 196, client 365, desktop 70, typecheck + lint green
+(pre-existing warnings only); e2e not re-run — one component's
+layout branch, zero flow edits.

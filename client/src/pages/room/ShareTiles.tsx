@@ -11,11 +11,11 @@ import { tileGrid } from "./tileLayout";
  * YOUR OWN: the sharer's local stream rides as a veiled SelfTile in
  * the same layout (review round 2: it's "just another stream", dimmed
  * and labelled, instead of a special-case corner widget). The default
- * is the squarest grid filling the stage; pinning one share
- * (viewer-local choice) gives it the stage and collapses the rest —
- * the self tile included — into a strip. Pinning a lone share is
- * allowed on purpose: it stays big when somebody else starts sharing
- * later.
+ * is the squarest grid filling the stage; pinning (viewer-local, any
+ * NUMBER of shares) gives the pinned set the stage as an equal-space
+ * grid and collapses the rest — the self tile included — into a
+ * strip. Pinning a lone share is allowed on purpose: it stays big
+ * when somebody else starts sharing later.
  *
  * The strip is a container query, not a media query: it measures the
  * stage (`@container` below), so it flips side → bottom at ~900px of
@@ -37,21 +37,29 @@ export function ShareTiles({
   selfStream?: MediaStream | null;
 }) {
   const { t } = useTranslation();
-  const [pinnedId, setPinnedId] = useState<PeerId | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<PeerId[]>([]);
 
-  // A pinned sharer stopping just falls back to the grid — no stale
-  // pin can outlive its share. (The self tile is never pinnable, so
-  // it never holds the stage alone.)
-  const pinned = shares.find((share) => share.peerId === pinnedId) ?? null;
-  const rest = pinned
-    ? shares.filter((share) => share.peerId !== pinned.peerId)
-    : shares;
+  // Pins are re-derived against the live shares every render, so a
+  // pinned sharer stopping drops just that pin and the survivors keep
+  // the stage — no stale pin can outlive its share. (The self tile is
+  // never pinnable, so it never holds the stage.)
+  const pinnedShares = shares.filter((share) =>
+    pinnedIds.includes(share.peerId),
+  );
+  const rest = shares.filter(
+    (share) => !pinnedIds.includes(share.peerId),
+  );
 
   const togglePin = (peerId: PeerId): void =>
-    setPinnedId((current) => (current === peerId ? null : peerId));
+    setPinnedIds((current) =>
+      current.includes(peerId)
+        ? current.filter((id) => id !== peerId)
+        : [...current, peerId],
+    );
 
-  if (pinned) {
+  if (pinnedShares.length > 0) {
     const stripHasTiles = rest.length > 0 || selfStream !== null;
+    const { columns } = tileGrid(pinnedShares.length);
 
     return (
       <div
@@ -61,12 +69,22 @@ export function ShareTiles({
       >
         <div className="flex min-h-0 flex-1 flex-col gap-2 @min-[900px]:flex-row">
           <div className="min-h-0 min-w-0 flex-1">
-            <ShareTile
-              share={pinned}
-              {...nameOf(pinned.peerId)}
-              pinned
-              onTogglePin={() => togglePin(pinned.peerId)}
-            />
+            <div
+              className="grid h-full auto-rows-fr gap-2"
+              style={{
+                gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              }}
+            >
+              {pinnedShares.map((share) => (
+                <ShareTile
+                  key={share.peerId}
+                  share={share}
+                  {...nameOf(share.peerId)}
+                  pinned
+                  onTogglePin={() => togglePin(share.peerId)}
+                />
+              ))}
+            </div>
           </div>
           {stripHasTiles && (
             <div className="flex shrink-0 gap-2 overflow-x-auto pb-1 @min-[900px]:w-56 @min-[900px]:flex-col @min-[900px]:overflow-x-hidden @min-[900px]:overflow-y-auto @min-[900px]:pb-0">

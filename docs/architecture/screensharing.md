@@ -90,7 +90,7 @@ Tiles start **unmuted**; where the browser refuses unmuted autoplay
 falls back to muted playback instead of freezing, and the unmute tap
 — a real gesture — always works. Each tile has its own
 volume, fullscreen, and picture-in-picture where the browser ships the
-API. Pinning a share to the spotlight is viewer-local too — everyone
+API. Pinning shares to the spotlight is viewer-local too — everyone
 arranges their own stage. Audio arrives as **screen audio**: what the
 sharer's screen is playing, never a microphone feed.
 
