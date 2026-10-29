@@ -69,12 +69,19 @@ the per-tile control overlay is always visible below `sm` (touch
 has no hover; the row wraps, the name chip parks top-left) and
 hover-revealed from `sm` up — desktop pixels unchanged; no wire
 or protocol changes; all packages at 0.2.4.**
-Gate counts at last full run (v0.2.4 release tree): server 196,
-client 361, desktop 70, typecheck + lint green, dependencies
+v0.2.5 (2026-10-29) shipped the watch-side UX pair: multi-pin
+spotlight (`d1f1e58` — any number of shares pin at once, the
+pinned set sharing the stage as an equal-space grid while the
+unpinned rest minimize to the strip) and compact strip controls
+(`ec7e97d` — strip tiles carry mute/pin/PiP only; the slider,
+fullscreen button, and stats wait for the stage); no wire or
+protocol changes; all packages at 0.2.5.**
+Gate counts at last full run (v0.2.5 release tree): server 196,
+client 366, desktop 70, typecheck + lint green, dependencies
 unchanged since the v0.2.3 audit-clean tree (browser/desktop e2e
-not re-run this release — a class-token-only client change with
-no flow edits, and desktop-viewport rendering is
-cascade-identical; last green on the v0.2.2 tree).
+not re-run this release — tile-layout branches in one component
+family, zero flow edits, and the e2e suite touches no tile
+controls; last green on the v0.2.2 tree).
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —

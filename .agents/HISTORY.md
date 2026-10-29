@@ -4620,3 +4620,21 @@ i18n, or desktop changes (the pin/unpin/mute/PiP keys are reused).
 Gates: server 196, client 366, desktop 70, typecheck + lint green
 (pre-existing warnings only); e2e not re-run — control-set branch
 on one component, zero flow edits.
+
+## 2026-10-29 · v0.2.5 released: multi-pin spotlight + compact strip controls
+
+Two-slice client release carrying today's UX pair above
+(`d1f1e58`, `ec7e97d`). All seven package.jsons bumped together
+(root, server, client, desktop, shared, docs, e2e — the vendored
+relay-audio package keeps its own version); curated notes at
+`.github/release-notes/v0.2.5.md`; tag v0.2.5 on the release
+commit — the pipeline (checks → Docker Hub
+`rhianmoraes/amphitheater:0.2.5` + `:latest` → GitHub Release
+with the AppImage + checksum) does the publishing. No wire or
+protocol changes; the server image is version alignment only.
+
+Gates on the release tree before tagging: server 196/196, client
+366/366, desktop 70/70, typecheck PASS, lint PASS (pre-existing
+warnings only); e2e not re-run — both slices are tile-layout
+branches in one component family, zero flow edits, and the e2e
+suite touches no tile controls (last green: v0.2.2 tree).
