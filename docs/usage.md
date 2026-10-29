@@ -87,10 +87,11 @@ When nobody is sharing, the room says so, and anybody can start.
 - **Picture-in-picture** pops a share into a floating window, where
   the browser offers the feature.
 - **Pin** promotes shares to the spotlight: pinned shares share the
-  stage in equal-sized tiles while the other tiles wait in a strip.
-  Pinning a lone share is allowed on purpose — it stays big when a
-  second sharer joins. Pinning is private to you; everyone arranges
-  their own stage.
+  stage in equal-sized tiles while the other tiles wait in a strip
+  with just the essentials — mute, pin, picture-in-picture. Pinning a
+  lone share is allowed on purpose — it stays big when a second
+  sharer joins. Pinning is private to you; everyone arranges their
+  own stage.
 
 ## The room header
 

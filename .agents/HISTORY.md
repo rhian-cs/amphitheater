@@ -4589,3 +4589,34 @@ what-is, README one-liners. CONTEXT client row updated. Gates:
 server 196, client 365, desktop 70, typecheck + lint green
 (pre-existing warnings only); e2e not re-run — one component's
 layout branch, zero flow edits.
+
+## 2026-10-29 · UX: compact controls on minimized strip tiles
+
+Follow-up to the multi-pin slice, maintainer report: strip tiles
+rendered the FULL control row — mute + 96px volume slider + pin +
+fullscreen + PiP + stats ≈ 240px of buttons inside a ~224px-wide
+(w-56 side rail) tile; from sm up the row is `sm:flex-nowrap`, so
+desktop strip controls overflowed their tile, and below sm the
+always-visible wrapped row ate most of a ~144px-tall video.
+
+Fix: `ShareTile` gained `variant: "stage" | "strip"` (default
+stage). Strip tiles carry the essentials only — mute, pin, PiP
+(~100px, one line at every size the strip renders); the volume
+slider, fullscreen BUTTON, and stats toggle wait until the share is
+pinned. Nothing is truly lost: double-click still fullscreens the
+tiny tile (pointer path), mute covers rail audio, and pinning
+restores the full row (the keyboard paths ride stage tiles).
+Stage/grid tiles render exactly as before; strip tiles get their
+control row on ONE line below sm too (no more wrapping).
+
+Tests +1 client (ShareTile): strip variant renders mute/Unpin/PiP
+in that exact order, no slider, no fullscreen button, no stats
+button even with a readStats share; ShareTiles' multi-pin test
+also asserts the strip tile carries no volume slider while the
+stage does. Client 366. Docs: usage.md Pin paragraph notes the
+compact strip set; CONTEXT client row updated. No wire, protocol,
+i18n, or desktop changes (the pin/unpin/mute/PiP keys are reused).
+
+Gates: server 196, client 366, desktop 70, typecheck + lint green
+(pre-existing warnings only); e2e not re-run — control-set branch
+on one component, zero flow edits.

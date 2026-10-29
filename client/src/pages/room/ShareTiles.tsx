@@ -96,6 +96,7 @@ export function ShareTiles({
                   <ShareTile
                     share={share}
                     {...nameOf(share.peerId)}
+                    variant="strip"
                     onTogglePin={() => togglePin(share.peerId)}
                   />
                 </div>

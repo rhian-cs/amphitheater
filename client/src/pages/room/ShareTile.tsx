@@ -33,12 +33,19 @@ function tileButtonClassName(): string {
  * Sizing belongs to the parent (stage grid or spotlight strip); the
  * tile just fills it (`h-full`), letterboxing via object-contain.
  * Element behaviors live in the useTile* hooks next door.
+ *
+ * `variant` picks the control set: the stage/grid tiles carry the
+ * full row (volume slider, fullscreen, stats); a minimized strip
+ * tile is ~220px wide, so it keeps the essentials only — mute, pin,
+ * PiP. The dropped affordances stay reachable: double-click still
+ * fullscreens, and pinning restores the full row.
  */
 export function ShareTile({
   share,
   name,
   isVisitor,
   connected = true,
+  variant = "stage",
   pinned = false,
   onTogglePin,
 }: {
@@ -50,6 +57,8 @@ export function ShareTile({
   /** False while the sharer rides out the grace window (ROOM3): the
    * stream keeps flowing server-side; the chip says the link wobbled. */
   connected?: boolean;
+  /** Which slot the tile fills — stage/grid or the minimized strip. */
+  variant?: "stage" | "strip";
   /** True while this tile holds the stage (pinned/spotlight). */
   pinned?: boolean;
   /** Provide to show the pin control; the parent owns pin state. */
@@ -58,6 +67,7 @@ export function ShareTile({
   const { t } = useTranslation();
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const isStrip = variant === "strip";
 
   useShareVideo(videoRef, share);
   const { isMuted, volume, toggleMuted, setVolume } = useTileAudio(videoRef);
@@ -142,16 +152,18 @@ export function ShareTile({
           )}
         </button>
 
-        <input
-          type="range"
-          aria-label={t("room.live.watch.volume")}
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          onChange={(event) => setVolume(Number(event.target.value))}
-          className="w-24 accent-primary"
-        />
+        {!isStrip && (
+          <input
+            type="range"
+            aria-label={t("room.live.watch.volume")}
+            min={0}
+            max={1}
+            step={0.01}
+            value={volume}
+            onChange={(event) => setVolume(Number(event.target.value))}
+            className="w-24 accent-primary"
+          />
+        )}
 
         {onTogglePin && (
           <button
@@ -174,27 +186,29 @@ export function ShareTile({
           </button>
         )}
 
-        <button
-          type="button"
-          aria-label={
-            isFullscreen
-              ? t("room.live.watch.exitFullscreen")
-              : t("room.live.watch.fullscreen")
-          }
-          title={
-            isFullscreen
-              ? t("room.live.watch.exitFullscreen")
-              : t("room.live.watch.fullscreen")
-          }
-          onClick={() => void toggleFullscreen()}
-          className={tileButtonClassName()}
-        >
-          {isFullscreen ? (
-            <Minimize className="size-4" aria-hidden />
-          ) : (
-            <Maximize className="size-4" aria-hidden />
-          )}
-        </button>
+        {!isStrip && (
+          <button
+            type="button"
+            aria-label={
+              isFullscreen
+                ? t("room.live.watch.exitFullscreen")
+                : t("room.live.watch.fullscreen")
+            }
+            title={
+              isFullscreen
+                ? t("room.live.watch.exitFullscreen")
+                : t("room.live.watch.fullscreen")
+            }
+            onClick={() => void toggleFullscreen()}
+            className={tileButtonClassName()}
+          >
+            {isFullscreen ? (
+              <Minimize className="size-4" aria-hidden />
+            ) : (
+              <Maximize className="size-4" aria-hidden />
+            )}
+          </button>
+        )}
 
         {canPip && (
           <button
@@ -216,7 +230,7 @@ export function ShareTile({
           </button>
         )}
 
-        {share.readStats && (
+        {share.readStats && !isStrip && (
           <button
             type="button"
             aria-label={t("room.live.watch.stats.toggle")}

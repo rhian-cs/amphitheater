@@ -146,6 +146,11 @@ describe("ShareTiles", () => {
     expect(stage.textContent).toContain("bold-lynx");
     expect(stage.textContent).toContain("swift-heron");
     expect(strip.textContent).toContain("eager-otter");
+
+    // Strip tiles carry the compact controls — no volume slider —
+    // while the stage keeps the full row.
+    expect(strip.querySelector("input[type=range]")).toBeNull();
+    expect(stage.querySelector("input[type=range]")).not.toBeNull();
   });
 
   it("unpinning one of several pins leaves the others staged", () => {

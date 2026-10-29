@@ -514,6 +514,70 @@ describe("ShareTile", () => {
     expect(labels).toEqual(["Mute", "Volume", "Pin", "Fullscreen"]);
   });
 
+  it("carries the compact control set as a strip tile", () => {
+    const share: WatchedShare = {
+      peerId: "bbbb",
+      video: fakeTrack(),
+      readStats: () => Promise.resolve({ video: fakeStatsReport() }),
+    };
+
+    Object.defineProperty(document, "pictureInPictureEnabled", {
+      configurable: true,
+      value: true,
+    });
+    HTMLVideoElement.prototype.requestPictureInPicture =
+      vi.fn().mockResolvedValue(
+        undefined,
+      ) as unknown as () => Promise<PictureInPictureWindow>;
+
+    try {
+      render(
+        <ShareTile
+          share={share}
+          name="bold-lynx"
+          isVisitor={false}
+          variant="strip"
+          pinned
+          onTogglePin={() => {}}
+        />,
+      );
+
+      // The essentials only: mute, pin, PiP. No slider (mute covers
+      // the rail's audio), no fullscreen button (double-click keeps
+      // the pointer path), no stats (pin it first).
+      expect(screen.getByRole("button", { name: "Mute" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Picture in picture" }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("slider", { name: "Volume" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Fullscreen" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Stream stats" }),
+      ).toBeNull();
+
+      // Overlay order, exact: mute, pin, PiP.
+      const overlay = screen.getByRole("button", {
+        name: "Picture in picture",
+      }).parentElement as HTMLElement;
+      const labels = Array.from(overlay.children).map(
+        (child) => child.getAttribute("aria-label") ?? "",
+      );
+
+      expect(labels).toEqual(["Mute", "Unpin", "Picture in picture"]);
+    } finally {
+      delete (
+        HTMLVideoElement.prototype as {
+          requestPictureInPicture?: () => Promise<PictureInPictureWindow>;
+        }
+      ).requestPictureInPicture;
+      delete (document as { pictureInPictureEnabled?: boolean })
+        .pictureInPictureEnabled;
+    }
+  });
+
   it("fullscreens the tile container", () => {
     const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
 
