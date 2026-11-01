@@ -4745,3 +4745,59 @@ refactor, typecheck is the test).
 
 Gates: client 372/372, server 196/196, desktop 70/70, typecheck +
 lint green (pre-existing warnings only).
+
+## 2026-11-01 · Task 12 AL2: the layer client — protocol, bridge,
+probe, connect UX
+
+The browser half of the Audio Layer, complete against a stub (no
+daemon exists yet; AL3 builds it). `@amphi/shared/layer` (new
+module + `./layer` export; shared gained the DOM lib for the frame
+codec's TextEncoder/TextDecoder — the emitted .d.ts stays DOM-free):
+port 58823 const, subprotocol `amphi-audio-v1`, URL builders, strict
+message parsers (unknown fields ignored, wrong shapes rejected),
+/health body parser, and the binary PCM codec — [u32 channels][u32
+sampleRate][u16 idLen][id, NUL-padded so the payload starts 4-aligned
+ABSOLUTE][f32 LE]. (The tests caught the classic alignment bug: padding
+the id to its own length lands "42" at offset 14.)
+
+`client/src/layer/`: `probe.ts` (permissions.query('loopback-network')
+→ granted/prompt/denied, TypeError → unsupported; /health fetch with
+targetAddressSpace:'loopback', every failure reads absent),
+`layerBridge.ts` (connection state machine idle→probing→connecting→
+connected | absent | denied | protocol-mismatch | failed; the daemon
+as an AppAudioBridge — sources grouped per-pid, refresh correlated to
+the next push, select mapping, frames-only-while-sharing enforced
+client-side too), `useLayerAudio.ts` (one connection per room mount;
+auto-connect ONLY on remembered intent (amphi.layer storage key) AND
+granted-or-exempt loopback — 'prompt' never fires from page load, the
+dialog's Connect button is the LNA gesture; first connect remembered).
+
+UI: useAppAudioChoice now takes the bridge (capability gate, not
+platform === "linux") — a layer connecting mid-room flips the picker
+on; ShareDialog gains the LayerConnect section (connect button /
+connecting / not-detected / blocked / outdated / retry copy) exactly
+when no bridge is live; threaded RoomLive → RoomStatus → JoinedRoom →
+RoomHeader → ShareDialog; shell keeps precedence (Linux shell bridge
+first, layer offer only when no shell audio). FakeWebSocket grew
+subprotocol + binary receive; +35 client tests (codec, parsers, probe
+states, full bridge flows incl. timeout/drop/mismatch/gating, hook
+policy, dialog copy). Settings row deferred to AL5 (pairs with the
+install UX).
+
+Gates: client 407/407 (+35), server 196/196, desktop 70/70,
+typecheck + lint green (pre-existing warnings only), e2e re-run with
+the dialog change: browser 10/10, desktop 3/3. AL1's commit:
+c56eeed.
+
+Review feedback same day: the one-file connection was too long and
+nested — split along its seams into `layerSocket.ts` (the wire:
+socket mechanics, hello/welcome/timeout, text/binary parsing →
+LayerSocketEvents; close() silent, drops always report — which let
+the connection drop its old "not-after-mismatch" state special
+case), `layerAppFeed.ts` (the picker's data side: per-pid grouping,
+subscriptions, refresh correlation), and `layerBridge.ts` reduced to
+the state machine + a dumb event dispatcher + the frame gate
+(380 → 254 lines, no nesting). shared/src/layer.ts parsers
+restructured the same way: one parser per message, the exported
+functions are dispatch tables. Public APIs unchanged — all 41 layer
+tests pass untouched.

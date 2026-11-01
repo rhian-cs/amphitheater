@@ -17,7 +17,7 @@ import { audioAppKey, type ShareAudioMode } from "../../media/shareAudio";
  * peer-* so the hidden input drives it all.
  */
 export type ShareAudioPickerProps = {
-  /** null = not a Linux desktop shell; the picker hides. */
+  /** null = no audio-capable bridge; the picker hides. */
   apps: DesktopAudioApp[] | null;
   mode: ShareAudioMode;
   /** Checked app keys (audioAppKey), resolved to taps at Share time. */

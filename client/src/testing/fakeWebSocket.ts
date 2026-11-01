@@ -20,6 +20,10 @@ export class FakeWebSocket {
   static readonly instances: FakeWebSocket[] = [];
 
   readonly url: string;
+  /** The negotiated subprotocol, when the caller asked for one. */
+  readonly protocol: string | undefined;
+  /** Settable no-op — the layer bridge switches to arraybuffers. */
+  binaryType = "blob";
   readonly sent: string[] = [];
   readyState: number = READY_STATE.CONNECTING;
   isClosed = false;
@@ -28,11 +32,12 @@ export class FakeWebSocket {
   closeCode: number | null = null;
 
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
   onclose: (() => void) | null = null;
 
-  constructor(url: string) {
+  constructor(url: string, protocol?: string) {
     this.url = url;
+    this.protocol = protocol;
     FakeWebSocket.instances.push(this);
   }
 
@@ -61,6 +66,11 @@ export class FakeWebSocket {
   }
 
   receiveRaw(data: string): void {
+    this.onmessage?.({ data });
+  }
+
+  /** Delivers a binary PCM frame, as the layer daemon would. */
+  receiveBinary(data: ArrayBuffer): void {
     this.onmessage?.({ data });
   }
 }

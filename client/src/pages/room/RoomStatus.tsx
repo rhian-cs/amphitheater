@@ -10,6 +10,8 @@ import { RoomHeader } from "./RoomHeader";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
+import type { LayerConnectProps } from "./LayerConnect";
+
 /** Ended reasons → copy keys: codes at the logic layer, prose at render.
  *
  * The four media codes are absent BY TYPE: since 4b they answer media
@@ -41,6 +43,7 @@ export function RoomStatus({
   onStopShare,
   onCancelShare,
   audio,
+  layer,
 }: {
   roomId: string;
   connection: RoomConnection;
@@ -56,8 +59,10 @@ export function RoomStatus({
   onStartShare: () => void;
   onStopShare: () => void;
   onCancelShare: () => void;
-  /** The desktop shell's per-app audio choice (5c). */
+  /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
+  /** The Audio Layer offer when no bridge is connected (Task 12). */
+  layer?: LayerConnectProps;
 }) {
   const { t } = useTranslation();
 
@@ -83,6 +88,7 @@ export function RoomStatus({
           onStopShare={onStopShare}
           onCancelShare={onCancelShare}
           audio={audio}
+          layer={layer}
         />
       );
     case "reconnecting":
@@ -110,6 +116,7 @@ export function RoomStatus({
                 onStopShare={onStopShare}
                 onCancelShare={onCancelShare}
                 audio={audio}
+                layer={layer}
               />
             </div>
           ) : (
@@ -175,6 +182,7 @@ function JoinedRoom({
   onStopShare,
   onCancelShare,
   audio,
+  layer,
 }: {
   roomId: string;
   you: string;
@@ -189,6 +197,7 @@ function JoinedRoom({
   onStopShare: () => void;
   onCancelShare: () => void;
   audio?: ShareAudioPickerProps;
+  layer?: LayerConnectProps;
 }) {
   const { t } = useTranslation();
 
@@ -223,6 +232,7 @@ function JoinedRoom({
         onStop={onStopShare}
         onCancel={onCancelShare}
         audio={audio}
+        layer={layer}
       />
 
       {/* The failed share's prose rides under the header — the

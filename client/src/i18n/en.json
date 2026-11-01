@@ -250,6 +250,15 @@
           "pick": "Choose apps",
           "empty": "No apps are playing audio right now."
         },
+        "layer": {
+          "connect": "Connect the Audio Layer",
+          "retry": "Try again",
+          "connecting": "Connecting the Audio Layer…",
+          "absent": "No Audio Layer detected on this computer — install it to share app audio.",
+          "denied": "This site can't reach the Audio Layer. Allow local network access in the browser's site settings, then reopen this dialog.",
+          "old": "The Audio Layer on this computer is outdated — update it to share app audio.",
+          "failed": "Couldn't connect to the Audio Layer."
+        },
         "errors": {
           "capture-failed": "Screen capture didn't start — pick a screen or window and try again.",
           "unknown-transport": "Sharing hit a problem — try again.",

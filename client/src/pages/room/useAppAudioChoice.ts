@@ -4,7 +4,6 @@ import type {
   DesktopAudioApp,
   DesktopAudioSelection,
 } from "@amphi/shared/desktop";
-import { desktopBridge } from "../../desktop";
 import { useStoredValue } from "../../useStoredValue";
 import {
   resolveAudioSelection,
@@ -13,14 +12,15 @@ import {
 } from "../../media/shareAudio";
 
 /**
- * The room's per-app audio choice (5c): the live app list off the
- * desktop bridge (Linux shell only — null means "no picker here"),
- * the persisted choice, and the Share-time tap selection derived
- * from both. RoomLive owns nothing but the wiring.
+ * The room's per-app audio choice (5c): the live app list off an
+ * audio-capable bridge (Task 12: the Linux shell or a connected
+ * Audio Layer — null means "no picker here"), the persisted choice,
+ * and the Share-time tap selection derived from both. RoomLive
+ * owns nothing but the wiring.
  */
 
 export type AppAudioChoice = {
-  /** Live app groups; null off the Linux desktop shell. */
+  /** Live app groups; null when no audio-capable bridge. */
   apps: DesktopAudioApp[] | null;
   mode: ShareAudioMode;
   picked: readonly string[];
@@ -32,30 +32,34 @@ export type AppAudioChoice = {
   selection: DesktopAudioSelection | undefined;
 };
 
-export function useAppAudioChoice(): AppAudioChoice {
-  const [apps, setApps] = useState<DesktopAudioApp[] | null>(
-    desktopBridge()?.platform === "linux" ? [] : null,
-  );
+export function useAppAudioChoice(
+  bridge: AppAudioBridge | null,
+): AppAudioChoice {
+  const [liveApps, setLiveApps] = useState<DesktopAudioApp[] | null>(null);
   const [choice, setChoice] = useStoredValue(shareAudioStorage);
 
   useEffect(() => {
-    const bridge = desktopBridge();
-    if (!bridge || bridge.platform !== "linux") return;
+    if (!bridge) return;
 
     let alive = true;
     // Entering the room re-enumerates (the predecessor's menu-open
-    // behavior): streams that existed before the shell booted are
+    // behavior): streams that existed before the bridge booted are
     // otherwise only caught by change events that never come.
     pull(bridge).then((fresh) => {
-      if (alive && fresh) setApps(fresh);
+      if (alive && fresh) setLiveApps(fresh);
     });
-    const off = bridge.onAudioApps(setApps);
+    const off = bridge.onAudioApps(setLiveApps);
 
     return () => {
       alive = false;
       off();
     };
-  }, []);
+  }, [bridge]);
+
+  // Presence derives from the bridge identity — a layer connecting
+  // mid-room flips the picker on without effect churn; the EMPTY
+  // list holds the "enumerating…" seat until the first push/pull.
+  const apps = bridge ? (liveApps ?? EMPTY_APPS) : null;
 
   const setMode = (mode: ShareAudioMode): void =>
     setChoice({ ...choice, mode });
@@ -69,13 +73,14 @@ export function useAppAudioChoice(): AppAudioChoice {
     });
 
   const refresh = (): void => {
-    pull(desktopBridge()).then((fresh) => {
-      if (fresh) setApps(fresh);
+    if (!bridge) return;
+    pull(bridge).then((fresh) => {
+      if (fresh) setLiveApps(fresh);
     });
   };
 
-  // Browsers share plain (tab/system audio via the browser picker,
-  // as ever) — no selection rides along.
+  // Without a bridge, browsers share plain (tab/system audio via
+  // the browser picker, as ever) — no selection rides along.
   const selection =
     apps !== null
       ? resolveAudioSelection(choice.mode, choice.picked, apps)
@@ -94,8 +99,10 @@ export function useAppAudioChoice(): AppAudioChoice {
 
 /** One snapshot request; null keeps whatever the push channel gave. */
 function pull(
-  bridge: AppAudioBridge | undefined,
+  bridge: AppAudioBridge,
 ): Promise<DesktopAudioApp[] | null> {
-  if (!bridge) return Promise.resolve(null);
   return bridge.refreshAudioApps().catch(() => null);
 }
+
+/** Stable empty seat while the first enumeration is in flight. */
+const EMPTY_APPS: DesktopAudioApp[] = [];

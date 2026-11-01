@@ -1,0 +1,254 @@
+/**
+ * The Audio Layer connection (Task 12 AL2): the browser-side half of
+ * the loopback tray daemon, surfaced as an AppAudioBridge — the same
+ * contract the Electron shell's preload bridge implements, so
+ * useAppAudioChoice and the feeder work unchanged in a plain browser.
+ *
+ * This module is the state machine and nothing else: the wire lives
+ * in layerSocket.ts (events in, messages out), the picker's data in
+ * layerAppFeed.ts. Failure policy mirrors the shell bridge: PCM
+ * frames flow only while a share is tapping, and any transport
+ * problem degrades to "no layer here" — never a broken share.
+ */
+
+import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/desktop";
+import { LAYER_DEFAULT_PORT } from "@amphi/shared/layer";
+import { createAppFeed } from "./layerAppFeed";
+import {
+  openLayerSocket,
+  type LayerSocket,
+  type LayerSocketEvent,
+} from "./layerSocket";
+import {
+  probeLayer,
+  queryLayerPermission,
+  type LayerPermission,
+  type LayerProbeResult,
+} from "./probe";
+
+export type LayerConnectionState =
+  | "idle"
+  | "probing"
+  | "connecting"
+  | "connected"
+  | "absent"
+  | "denied"
+  | "protocol-mismatch"
+  | "failed";
+
+export type LayerConnection = {
+  readonly state: LayerConnectionState;
+  /** The bridge once welcomed; null in every other state. */
+  readonly bridge: AppAudioBridge | null;
+  /** The full connect flow; resolves when the state settles. */
+  connect(): Promise<void>;
+  /** Intentional teardown (unmount); a drop later reads "failed". */
+  close(): void;
+  onState(cb: (state: LayerConnectionState) => void): () => void;
+  /** The permission source this connection was built with — the
+   *  room's connect policy asks the same source the flow uses. */
+  permission(): Promise<LayerPermission>;
+};
+
+export type LayerConnectionDeps = {
+  port?: number;
+  /** What hello reports as the page's origin. */
+  origin?: string;
+  clientVersion?: string;
+  webSocket?: typeof WebSocket;
+  probe?: () => Promise<LayerProbeResult>;
+  /** Permission source; defaults to the real query. */
+  permission?: () => Promise<LayerPermission>;
+  connectTimeoutMs?: number;
+  log?: (...args: unknown[]) => void;
+};
+
+export function createLayerConnection(
+  deps: LayerConnectionDeps = {},
+): LayerConnection {
+  const {
+    port = LAYER_DEFAULT_PORT,
+    origin = typeof location === "undefined" ? "unknown" : location.origin,
+    clientVersion = "web",
+    webSocket,
+    probe = () => probeLayer({ port }),
+    permission: permissionSource = queryLayerPermission,
+    connectTimeoutMs = 4000,
+    log = (...args: unknown[]) => console.info("[layer]", ...args),
+  } = deps;
+
+  let state: LayerConnectionState = "idle";
+  let bridge: AppAudioBridge | null = null;
+  let socket: LayerSocket | null = null;
+  let connecting: Promise<void> = Promise.resolve();
+
+  const stateSubs = new Set<(state: LayerConnectionState) => void>();
+  const feed = createAppFeed();
+  const gate = createFrameGate();
+
+  const setState = (next: LayerConnectionState): void => {
+    if (state === next) return;
+
+    state = next;
+    log("state:", next);
+    stateSubs.forEach((cb) => cb(next));
+  };
+
+  /* Socket events → state ----------------------------------------- */
+
+  const onSocketEvent = (event: LayerSocketEvent): void => {
+    switch (event.type) {
+      case "welcomed":
+        bridge = makeBridge();
+        log(`welcomed by daemon ${event.daemon}`);
+        setState("connected");
+        return;
+
+      case "protocol-mismatch":
+        socket = null;
+        setState("protocol-mismatch");
+        return;
+
+      case "sources":
+        feed.publish(event.sources);
+        return;
+
+      case "frame":
+        // Frames-only-while-sharing, the shell bridge's policy: the
+        // daemon enforces it too, the client doesn't trust that.
+        gate.deliver(event.frame);
+        return;
+
+      case "daemon-error":
+        // Logged, never fatal — the share degrades, not dies.
+        log("daemon error:", event.message);
+        return;
+
+      case "dropped":
+        socket = null;
+        teardownSession();
+        setState("failed");
+        return;
+    }
+  };
+
+  /** Everything a session held, released on drop or close. */
+  const teardownSession = (): void => {
+    bridge = null;
+    gate.clear();
+    feed.settle();
+  };
+
+  /* The connect flow ----------------------------------------------- */
+
+  const connect = async (): Promise<void> => {
+    // One flow at a time; a settled connect is a no-op.
+    if (state === "probing" || state === "connecting") return connecting;
+    if (state === "connected") return;
+
+    connecting = connectFlow();
+    return connecting;
+  };
+
+  const connectFlow = async (): Promise<void> => {
+    setState("probing");
+
+    const permissionState = await permissionSource();
+    if (permissionState === "denied") return setState("denied");
+
+    const probeResult = await probe();
+    if (probeResult.status === "absent") return setState("absent");
+
+    setState("connecting");
+
+    socket = openLayerSocket({
+      port,
+      origin,
+      clientVersion,
+      webSocket: webSocket ?? WebSocket,
+      connectTimeoutMs,
+      log,
+      onEvent: onSocketEvent,
+    });
+    await socket.settled;
+  };
+
+  const close = (): void => {
+    socket?.close(); // silent by design — no "dropped" follows
+    socket = null;
+    teardownSession();
+    setState("idle");
+  };
+
+  /* The bridge surface ---------------------------------------------- */
+
+  const makeBridge = (): AppAudioBridge => ({
+    getAudioApps: async () => feed.current(),
+
+    refreshAudioApps: () => {
+      const refreshing = feed.nextRefresh();
+      socket?.send({ type: "refresh" });
+      return refreshing;
+    },
+
+    onAudioApps: (cb) => feed.subscribe(cb),
+
+    startShareAudio: (selection) => {
+      gate.setSharing(selection.mode !== "none");
+      socket?.send({
+        type: "select",
+        mode: selection.mode,
+        ids: selection.ids,
+      });
+    },
+
+    stopShareAudio: () => {
+      // Contract: stop tapping AND drop the frame handler.
+      gate.clear();
+      socket?.send({ type: "select", mode: "none" });
+    },
+
+    setAudioDataHandler: (cb) => gate.setHandler(cb),
+  });
+
+  return {
+    get state() {
+      return state;
+    },
+    get bridge() {
+      return bridge;
+    },
+    connect,
+    close,
+    onState(cb) {
+      stateSubs.add(cb);
+      return () => {
+        stateSubs.delete(cb);
+      };
+    },
+    permission: permissionSource,
+  };
+}
+
+/** The frame gate: PCM reaches the handler only while a share is
+ *  tapping. Three knobs, one rule — the whole sharing policy. */
+function createFrameGate() {
+  let handler: ((frame: DesktopAudioFrame) => void) | null = null;
+  let isSharing = false;
+
+  return {
+    setHandler(cb: ((frame: DesktopAudioFrame) => void) | null): void {
+      handler = cb;
+    },
+    setSharing(sharing: boolean): void {
+      isSharing = sharing;
+    },
+    clear(): void {
+      handler = null;
+      isSharing = false;
+    },
+    deliver(frame: DesktopAudioFrame): void {
+      if (handler && isSharing) handler(frame);
+    },
+  };
+}

@@ -8,6 +8,7 @@ import { currentInstanceOrigin } from "../../instance";
 import { Roster } from "./Roster";
 import { ShareControls } from "./ShareControls";
 import { ShareDialog } from "./ShareDialog";
+import type { LayerConnectProps } from "./LayerConnect";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 
 /** How long the copy button stays a check. */
@@ -70,6 +71,7 @@ export function RoomHeader({
   onStop,
   onCancel,
   audio,
+  layer,
 }: {
   roomId: string;
   you: string;
@@ -82,8 +84,10 @@ export function RoomHeader({
   onStart: () => void;
   onStop: () => void;
   onCancel: () => void;
-  /** The desktop shell's per-app audio choice (5c); apps null hides it. */
+  /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
+  /** The Audio Layer offer when no bridge is connected (Task 12). */
+  layer?: LayerConnectProps;
 }) {
   const { t } = useTranslation();
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -111,6 +115,7 @@ export function RoomHeader({
           profileId={profileId}
           onProfileChange={onProfileChange}
           audio={audio}
+          layer={layer}
           onConfirm={() => {
             setShareDialogOpen(false);
             onStart();

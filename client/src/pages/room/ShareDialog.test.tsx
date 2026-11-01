@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ShareDialog } from "./ShareDialog";
+import type { LayerConnectProps } from "./LayerConnect";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { stubJsdomDialog } from "../../testing/jsdomDialog";
 import "../../i18n"; // initializes i18next for useTranslation
@@ -15,16 +16,31 @@ afterEach(cleanup);
 const ON_CONFIRM = vi.fn();
 const ON_CANCEL = vi.fn();
 
-function renderDialog(audio?: ShareAudioPickerProps): void {
+function renderDialog(
+  audio?: ShareAudioPickerProps,
+  layer?: LayerConnectProps,
+): void {
   render(
     <ShareDialog
       profileId="1080p30"
       onProfileChange={vi.fn()}
       audio={audio}
+      layer={layer}
       onConfirm={ON_CONFIRM}
       onCancel={ON_CANCEL}
     />,
   );
+}
+
+function layerOffer(
+  overrides: Partial<LayerConnectProps> = {},
+): LayerConnectProps {
+  return {
+    state: "idle",
+    permission: "unknown",
+    onConnect: vi.fn(),
+    ...overrides,
+  };
 }
 
 function desktopAudio(overrides: Partial<ShareAudioPickerProps> = {}) {
@@ -121,5 +137,73 @@ describe("ShareDialog", () => {
 
     expect(screen.queryByText("App audio")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("offers the layer's connect button in browsers (the LNA gesture)", () => {
+    const layer = layerOffer({ state: "idle", permission: "prompt" });
+    renderDialog(undefined, layer);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect the Audio Layer" }),
+    );
+
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("narrates every dead end instead of a button", () => {
+    renderDialog(
+      undefined,
+      layerOffer({ state: "probing", permission: "granted" }),
+    );
+    expect(screen.getByText("Connecting the Audio Layer…")).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Connect the Audio Layer" }),
+    ).toBeNull();
+
+    cleanup();
+    renderDialog(undefined, layerOffer({ state: "absent" }));
+    expect(
+      screen.getByText(
+        "No Audio Layer detected on this computer — install it to share app audio.",
+      ),
+    ).toBeDefined();
+
+    cleanup();
+    renderDialog(
+      undefined,
+      layerOffer({ state: "idle", permission: "denied" }),
+    );
+    expect(screen.getByText(/site settings/u)).toBeDefined();
+
+    cleanup();
+    renderDialog(undefined, layerOffer({ state: "protocol-mismatch" }));
+    expect(screen.getByText(/outdated/u)).toBeDefined();
+  });
+
+  it("retries from a failed connect, and hides the offer once connected", () => {
+    const layer = layerOffer({ state: "failed" });
+    renderDialog(undefined, layer);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    // Connected: the picker replaces the offer — nothing of the
+    // layer section remains (RoomLive swaps in audio apps).
+    renderDialog(
+      {
+        apps: [],
+        mode: "none",
+        picked: [],
+        onModeChange: vi.fn(),
+        onToggleApp: vi.fn(),
+        onRefresh: vi.fn(),
+      },
+      layerOffer({ state: "connected" }),
+    );
+    expect(screen.getByText("App audio")).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "Connect the Audio Layer" }),
+    ).toBeNull();
   });
 });

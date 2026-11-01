@@ -5,6 +5,8 @@ import { useScreenShare } from "../../media/useScreenShare";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
+import { desktopBridge } from "../../desktop";
+import { useLayerAudio } from "../../layer/useLayerAudio";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
 import { useRoomRenameSync } from "./useRoomRenameSync";
@@ -13,8 +15,9 @@ import { useShareSurvival } from "./useShareSurvival";
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
-  const { share, start, stop, cancel, republish } =
-    useScreenShare(session.media);
+  const { share, start, stop, cancel, republish } = useScreenShare(
+    session.media,
+  );
 
   // The navbar pencil owns renaming; while this page is live, a
   // rename must also reach the server or the roster goes stale.
@@ -25,8 +28,13 @@ export function RoomLive({ room }: { room: RoomView }) {
   const [profileId, setProfileId] = useStoredValue(shareProfileStorage);
 
   // Per-app audio choice (5c): live list + persisted pick + the
-  // Share-time selection — all owned by the hook, not this page.
-  const audio = useAppAudioChoice();
+  // Share-time selection — owned by the hook, not this page. The
+  // bridge is whichever audio provider is live: the Linux shell, or
+  // (browsers and non-Linux shells, Task 12) a connected Audio Layer.
+  const shell = desktopBridge();
+  const shellAudio = shell && shell.platform === "linux" ? shell : null;
+  const layer = useLayerAudio();
+  const audio = useAppAudioChoice(shellAudio ?? layer.bridge);
 
   // The peer id while it holds a seat — THROUGH a blip (ROOM4): a
   // reconnecting session keeps its frozen seat, the server-side
@@ -72,6 +80,15 @@ export function RoomLive({ room }: { room: RoomView }) {
           onToggleApp: audio.toggleApp,
           onRefresh: audio.refresh,
         }}
+        layer={
+          shellAudio
+            ? undefined
+            : {
+                state: layer.state,
+                permission: layer.permission,
+                onConnect: layer.connect,
+              }
+        }
       />
     </main>
   );

@@ -1,6 +1,10 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
+    // DOM lib for layer.ts's frame codec (TextEncoder/TextDecoder,
+    // available in browsers and Node alike); the emitted .d.ts stays
+    // DOM-free — the codec types are pure ES (ArrayBuffer/Float32Array).
+    "lib": ["ES2023", "DOM"],
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true

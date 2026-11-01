@@ -16,6 +16,10 @@
       "types": "./dist/health.d.ts",
       "default": "./dist/health.js"
     },
+    "./layer": {
+      "types": "./dist/layer.d.ts",
+      "default": "./dist/layer.js"
+    },
     "./names": {
       "types": "./dist/names.d.ts",
       "default": "./dist/names.js"

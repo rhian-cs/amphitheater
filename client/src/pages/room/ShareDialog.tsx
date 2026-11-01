@@ -2,33 +2,40 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ShareProfileId } from "../../media/shareProfile";
 import { ProfileSelect } from "./ProfileSelect";
+import { LayerConnect, type LayerConnectProps } from "./LayerConnect";
 import {
   ShareAudioPicker,
   type ShareAudioPickerProps,
 } from "./ShareAudioPicker";
 
 /**
- * The pre-share dialog: quality and (desktop shell) app audio chosen
- * at the moment of sharing, not ahead of time — the choices can't be
- * forgotten because they're the last thing before the capture. A
- * native <dialog> on the ConfirmDialog pattern: showModal() brings
+ * The pre-share dialog: quality and app audio chosen at the moment
+ * of sharing, not ahead of time — the choices can't be forgotten
+ * because they're the last thing before the capture. A native
+ * <dialog> on the ConfirmDialog pattern: showModal() brings
  * the modal focus trap, Escape (the "cancel" event) and the backdrop
  * for free; a click on the backdrop closes like Cancel. The picks
  * persist on change through the same hooks the old header popovers
  * used; confirm closes and hands off to the share start, cancel
  * closes quietly.
+ *
+ * App audio comes from whichever bridge is live — the shell's
+ * picker, or (browsers) the Audio Layer's connect offer (Task 12).
  */
 export function ShareDialog({
   profileId,
   onProfileChange,
   audio,
+  layer,
   onConfirm,
   onCancel,
 }: {
   profileId: ShareProfileId;
   onProfileChange: (id: ShareProfileId) => void;
-  /** The desktop shell's per-app audio choice (5c); apps null hides the section. */
+  /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
+  /** The Audio Layer offer when no bridge is connected (browsers). */
+  layer?: LayerConnectProps;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -72,7 +79,11 @@ export function ShareDialog({
         <div className="mt-4 flex flex-col gap-4">
           <ProfileSelect profileId={profileId} onChange={onProfileChange} />
 
-          {audio && audio.apps !== null && <ShareAudioPicker {...audio} />}
+          {audio && audio.apps !== null ? (
+            <ShareAudioPicker {...audio} />
+          ) : (
+            layer && <LayerConnect {...layer} />
+          )}
         </div>
 
         <div className="mt-5 flex justify-end gap-2">
