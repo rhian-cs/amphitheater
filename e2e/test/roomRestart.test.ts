@@ -165,6 +165,7 @@ test("a room, its people, and the stream ride out a server restart", async ({
     const roomUrl = sharer.url();
 
     await sharer.getByRole("button", { name: "Share your screen" }).click();
+    await sharer.getByRole("button", { name: "Start sharing" }).click();
     await expect(
       sharer.getByRole("button", { name: "Stop sharing" }),
     ).toBeVisible();

@@ -41,13 +41,15 @@ with **(you)** next to your own entry.
 
 ## Sharing your screen
 
-Hit **Share your screen**. Your browser (or system, on the desktop
-app) asks what to capture — a whole screen, a window, or a browser
-tab. Picking a **tab or screen with audio** is the whole trick to
-watch parties: viewers hear exactly what the shared surface is
-playing. A microphone is never part of the capture.
+Hit **Share your screen** and a small dialog appears with the two
+choices that used to be easy to forget — make them and hit **Start
+sharing**. Your browser (or system, on the desktop app) then asks
+what to capture — a whole screen, a window, or a browser tab.
+Picking a **tab or screen with audio** is the whole trick to watch
+parties: viewers hear exactly what the shared surface is playing. A
+microphone is never part of the capture.
 
-Before you start, pick a **quality** preset — it sets what the capture
+The first choice is a **quality** preset — it sets what the capture
 aims for and the upload it promises:
 
 | The picker says | Aims for | Upload | Reach for it when |
@@ -59,9 +61,13 @@ aims for and the upload it promises:
 | 720p · 60 fps | 1280×720 @ 60 | 2 Mbps | motion on a thinner uplink |
 | 720p · 30 fps (lowest bandwidth) | 1280×720 @ 30 | 1.2 Mbps | metered connections |
 
-Quality is chosen *before* sharing (and again before a retry — if a
-share fails, dropping a preset is the first thing to try). While the
-picker is up you can **Cancel** cleanly. To stop, use **Stop
+The second choice, on the desktop app, is which **apps** share their
+sound (see the tip below); browsers offer only the quality preset,
+and capture audio through the browser's own picker as ever.
+
+The dialog comes up before every share — retries included, where
+dropping a preset is the first thing to try — and **Cancel** (or a
+click outside the dialog) closes it cleanly. To stop, use **Stop
 sharing** — or the stop bar your browser shows; both do the same
 thing.
 
@@ -97,8 +103,8 @@ When nobody is sharing, the room says so, and anybody can start.
 
 Two things worth knowing: the **room id** (the short code, if you ever
 need to say it out loud) and **Copy room link** — the full URL, ready
-to paste into a chat. The roster and quality/app-audio controls also
-live in the header's popovers.
+to paste into a chat. The roster also lives in the header; the
+quality and app-audio choices live in the share dialog.
 
 ## When things end
 

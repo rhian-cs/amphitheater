@@ -216,6 +216,7 @@ test("a cancelled screen capture is swallowed and the room lives on", async ({
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
   await page.getByRole("button", { name: "Share your screen" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
 
   // Back to idle, quietly: the share action returns, no error shown.
   await expect(
@@ -242,6 +243,7 @@ test("a capture that cannot start shows honest copy, not a dead room", async ({
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
   await page.getByRole("button", { name: "Share your screen" }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
 
   await expect(page.getByRole("alert")).toContainText(
     "Screen capture didn't start",
@@ -304,12 +306,11 @@ test("a shared screen arrives as a live tile on another page", async ({
 
   // The quality picker rides the share flow too (the injected
   // capture ignores the constraints). A non-default pick proves the
-  // select is live end to end. D4: it lives behind the header
-  // popover now.
-  await page.getByRole("button", { name: "Quality" }).click();
-  await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
-
+  // select is live end to end. It lives in the pre-share dialog now:
+  // Share opens it, the pick rides, Start sharing confirms.
   await page.getByRole("button", { name: "Share your screen" }).click();
+  await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
+  await page.getByRole("button", { name: "Start sharing" }).click();
   // The button flipping to Stop sharing IS the sharing state now.
   await expect(
     page.getByRole("button", { name: "Stop sharing" }),

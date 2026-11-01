@@ -1,18 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, Headphones, SlidersHorizontal } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import { currentInstanceOrigin } from "../../instance";
-import { Popover } from "./Popover";
-import { ProfileSelect } from "./ProfileSelect";
 import { Roster } from "./Roster";
-import {
-  ShareAudioPicker,
-  type ShareAudioPickerProps,
-} from "./ShareAudioPicker";
 import { ShareControls } from "./ShareControls";
+import { ShareDialog } from "./ShareDialog";
+import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 
 /** How long the copy button stays a check. */
 const COPIED_MS = 1_500;
@@ -55,13 +51,12 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
 
 /**
  * The room's only chrome (D4): identity on the left (Room ID + copy),
- * one popover per set-once concern on the right, and THE share
- * button. The quality and app-audio popovers stay put mid-share —
- * they sit disabled instead of vanishing, so the header (and the
- * current picks) keep their place; the choices apply to the NEXT
- * share, and idle or failed is when changing them is the move
- * (lowering quality before a retry is exactly what a failed share
- * calls for).
+ * the roster and THE share button on the right. The share button
+ * opens the pre-share dialog (quality + desktop app audio) instead
+ * of starting cold — the choices ride along at confirm, so they
+ * can't be forgotten; mid-share there is no path back in (the
+ * button is Stop sharing by then), which is exactly the set-once
+ * rule the old header popovers enforced with disabled states.
  */
 export function RoomHeader({
   roomId,
@@ -91,7 +86,7 @@ export function RoomHeader({
   audio?: ShareAudioPickerProps;
 }) {
   const { t } = useTranslation();
-  const canPick = share.phase === "idle" || share.phase === "failed";
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -103,38 +98,26 @@ export function RoomHeader({
 
       <div className="flex items-center gap-2">
         <Roster you={you} isSelfVisitor={isSelfVisitor} peers={peers} />
-        <Popover
-          label={t("room.live.share.profileLabel")}
-          disabled={!canPick}
-          buttonContent={
-            <>
-              <SlidersHorizontal className="size-4" aria-hidden />
-              <span className="tabular-nums">
-                {profileId.replace("p", "·")}
-              </span>
-            </>
-          }
-          panelClassName="w-72"
-        >
-          <ProfileSelect profileId={profileId} onChange={onProfileChange} />
-        </Popover>
-        {audio && audio.apps !== null && (
-          <Popover
-            label={t("room.live.share.audio.legend")}
-            disabled={!canPick}
-            buttonContent={<Headphones className="size-4" aria-hidden />}
-            panelClassName="w-72"
-          >
-            <ShareAudioPicker {...audio} />
-          </Popover>
-        )}
         <ShareControls
           share={share}
-          onStart={onStart}
+          onStart={() => setShareDialogOpen(true)}
           onStop={onStop}
           onCancel={onCancel}
         />
       </div>
+
+      {shareDialogOpen && (
+        <ShareDialog
+          profileId={profileId}
+          onProfileChange={onProfileChange}
+          audio={audio}
+          onConfirm={() => {
+            setShareDialogOpen(false);
+            onStart();
+          }}
+          onCancel={() => setShareDialogOpen(false)}
+        />
+      )}
     </div>
   );
 }

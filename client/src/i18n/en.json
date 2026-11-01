@@ -238,6 +238,10 @@
         "cancel": "Cancel",
         "previewLabel": "Preview of your screen share",
         "retry": "Try again",
+        "dialog": {
+          "title": "Share your screen",
+          "confirm": "Start sharing"
+        },
         "audio": {
           "legend": "App audio",
           "refresh": "Refresh",

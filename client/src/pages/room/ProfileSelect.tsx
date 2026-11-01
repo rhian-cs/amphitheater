@@ -7,10 +7,11 @@ import {
 } from "../../media/shareProfile";
 
 /**
- * The quality picker, shown next to Share. Names live in i18n; preset
- * values live in media/shareProfile.ts. Every option is always
- * pickable (user call — no disabling); the screen facts only drive
- * the "best quality" annotation on 1080p60 for exactly-1080p screens.
+ * The quality picker, in the pre-share dialog. Names live in i18n;
+ * preset values live in media/shareProfile.ts. Every option is
+ * always pickable (user call — no disabling); the screen facts only
+ * drive the "best quality" annotation on 1080p60 for exactly-1080p
+ * screens.
  */
 export function ProfileSelect({
   profileId,

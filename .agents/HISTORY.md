@@ -4638,3 +4638,60 @@ Gates on the release tree before tagging: server 196/196, client
 warnings only); e2e not re-run — both slices are tile-layout
 branches in one component family, zero flow edits, and the e2e
 suite touches no tile controls (last green: v0.2.2 tree).
+
+## 2026-11-01 · UX: pre-share dialog replaces the header pickers
+
+Maintainer report, two forgettable steps in the old flow: quality
+and app audio lived in header popovers set BEFORE Share, so the
+default (1080p30, no audio choice revisit) silently rode along when
+you forgot them — switching to 1080p60 or remembering the audio
+pick required planning ahead of the moment you actually share.
+
+Fix: clicking **Share your screen** (or **Try again**) now opens a
+pre-share dialog (`ShareDialog.tsx`) — quality select plus, on the
+Linux desktop shell only (unchanged `apps !== null` gate), the
+app-audio picker — and the capture starts at **Start sharing**.
+Native `<dialog>` on the ConfirmDialog pattern (showModal, Escape
+= cancel event, backdrop; a backdrop click closes like Cancel — the
+panel visuals sit on an inner div so the dialog's own padding never
+masquerades as backdrop, and the dialog itself paints bg-transparent:
+the UA's canvas default is white and showed through the panel's
+rounded corners). The picks still persist on change
+through the same `useStoredValue` hooks (persist-on-change kept
+deliberately: state ownership doesn't move, cancel just doesn't
+start); the confirm calls the existing `onStart` closure, which
+reads the latest persisted picks. Set-once is now BY CONSTRUCTION:
+the dialog opens only from idle/failed (mid-share the button is
+Stop sharing), so the v0.2.1 disabled-not-hidden popover rule and
+its `canPick` logic are deleted with the popovers themselves. The
+header keeps roster + share button only; `Popover` stays for the
+roster (comment updated).
+
+Audio picker restyle (asked for): the mode radios and app-row
+checkboxes are native inputs (sr-only, still keyboard/AT live)
+driving sibling visuals — dark track (neutral-600/neutral-900),
+amber when checked (radio = 5px `border-primary` ring, fixed
+size + border-box so no layout shift; checkbox = filled primary
++ lucide Check), hover + focus ring via `peer-*`. Radio labels
+are `whitespace-nowrap` (one line, the ROW wraps whole labels);
+app names `truncate`. Quality stays a native select (already
+dark-styled; maintainer's call).
+
+New i18n keys: `room.live.share.dialog.title/confirm` ("Share
+your screen" / "Start sharing" — the confirm is deliberately NOT
+"Share your screen": the trigger stays visible behind the modal
+backdrop, same-name buttons would collide in AT/tests).
+
+Tests +6 client (ShareDialog: confirm/cancel/Escape/backdrop click,
+quality change, desktop section present/browser section absent), RoomStatus
+reworked for the dialog (opens from Share and Try again, starts on
+confirm, no picker path mid-share, audio section gating). e2e room
++ roomRestart: every Share-your-screen click gains the
+Start-sharing confirm; the quality pick moved into the dialog —
+re-run with the release: browser 10/10, desktop 3/3.
+docs/usage.md share section + header paragraph rewritten for the
+dialog; CONTEXT client row updated. No wire, protocol,
+server, or desktop changes.
+
+Gates: client 372 (+6), server/desktop untouched, typecheck +
+lint green (pre-existing warnings only).

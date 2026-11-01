@@ -36,8 +36,9 @@ export const ERROR_COPY_KEYS = {
  * sharing, plus Try again on failure. The starting button is a
  * working Cancel on purpose: portal flavors can strand a capture,
  * and the escape hatch must always be one click (the spinner says
- * "in flight", the label says what clicking does). Quality and
- * app-audio pickers moved to the header's popovers.
+ * "in flight", the label says what clicking does). Share screen and
+ * Try again open the pre-share dialog (quality + desktop app audio);
+ * the capture itself starts at the dialog's confirm.
  */
 export function ShareControls({
   share,

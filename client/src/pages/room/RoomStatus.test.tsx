@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
@@ -7,6 +7,10 @@ import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../roomState";
+import { stubJsdomDialog } from "../../testing/jsdomDialog";
+
+// jsdom implements neither showModal nor close on <dialog>.
+stubJsdomDialog();
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
@@ -21,6 +25,7 @@ function renderStatus(
   extra: {
     reconnect?: { secondsLeft: number } | null;
     onRetry?: () => void;
+    onStartShare?: () => void;
   } = {},
 ): HTMLElement {
   const { container } = render(
@@ -33,7 +38,7 @@ function renderStatus(
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
       watched={watched}
-      onStartShare={vi.fn()}
+      onStartShare={extra.onStartShare ?? vi.fn()}
       onStopShare={vi.fn()}
       onCancelShare={vi.fn()}
       audio={audio}
@@ -192,11 +197,10 @@ describe("RoomStatus", () => {
     ).toBeTruthy();
     expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
 
-    // Set-once concerns are pickable while idle.
-    const quality = screen.getByRole("button", {
-      name: "Quality",
-    }) as HTMLButtonElement;
-    expect(quality.disabled).toBe(false);
+    // Quality is picked in the pre-share dialog — one click away.
+    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+
+    expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
   });
 
   it("shows watched tiles instead of waiting copy while others share", () => {
@@ -215,7 +219,7 @@ describe("RoomStatus", () => {
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
-  it("swaps to Stop sharing with a preview while this peer shares — and disables the pickers", () => {
+  it("swaps to Stop sharing with a preview while this peer shares — no picker path mid-share", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
 
     renderStatus(JOINED, { phase: "sharing", stream }, [], {
@@ -238,16 +242,12 @@ describe("RoomStatus", () => {
       screen.getByRole("list", { name: "Live screen shares" }),
     ).toBeTruthy();
 
-    // Set-once concerns keep their place but sit disabled mid-share:
-    // the picks apply to the NEXT share, so mid-share they'd lie.
-    const quality = screen.getByRole("button", {
-      name: "Quality",
-    }) as HTMLButtonElement;
-    expect(quality.disabled).toBe(true);
-    const appAudio = screen.getByRole("button", {
-      name: "App audio",
-    }) as HTMLButtonElement;
-    expect(appAudio.disabled).toBe(true);
+    // Set-once by construction now: the pickers live in the pre-share
+    // dialog, and mid-share there is no path back in (the button IS
+    // Stop sharing) — nothing to disable, nothing that could lie.
+    expect(screen.queryByRole("button", { name: "Quality" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("rides the self tile alongside watched shares — veiled, unlabelled peers stay clean", () => {
@@ -264,12 +264,24 @@ describe("RoomStatus", () => {
     expect(screen.getByText("bold-lynx")).toBeTruthy();
   });
 
-  it("keeps the quality popover in idle and failed, reporting changes", () => {
-    renderStatus(JOINED);
+  it("opens the pre-share dialog from the share button and starts on confirm", () => {
+    const onStartShare = vi.fn();
 
-    fireEvent.click(screen.getByRole("button", { name: "Quality" }));
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, { onStartShare });
 
-    expect(screen.getByRole("dialog", { name: "Quality" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Share your screen" });
+
+    expect(
+      within(dialog).getByRole("combobox", { name: "Quality" }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Start sharing" }),
+    );
+
+    expect(onStartShare).toHaveBeenCalledTimes(1);
   });
 
   it("announces each ended reason with its own copy", () => {
@@ -300,11 +312,14 @@ describe("RoomStatus", () => {
       "Screen capture didn't start",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    // Lowering quality before the retry stays possible.
-    expect(screen.getByRole("button", { name: "Quality" })).toBeTruthy();
+
+    // Lowering quality before the retry stays possible — in the dialog.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
   });
 
-  it("carries the app-audio popover when the shell reports apps", () => {
+  it("carries the app-audio section in the dialog when the shell reports apps", () => {
     renderStatus(JOINED, { phase: "idle" }, [], {
       apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
       mode: "pick",
@@ -314,15 +329,17 @@ describe("RoomStatus", () => {
       onRefresh: vi.fn(),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "App audio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
 
-    expect(screen.getByRole("dialog", { name: "App audio" })).toBeTruthy();
+    expect(screen.getByText("App audio")).toBeTruthy();
     expect(screen.getByLabelText("firefox")).toBeTruthy();
   });
 
-  it("hides the app-audio popover for browsers", () => {
+  it("hides the app-audio section for browsers", () => {
     renderStatus(JOINED);
 
-    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+
+    expect(screen.queryByText("App audio")).toBeNull();
   });
 });

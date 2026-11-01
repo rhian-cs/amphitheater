@@ -44,9 +44,9 @@ function usePopoverDismiss(
  * A minimal non-modal popover (D4): a quiet toggle button and an
  * absolutely positioned panel below it. React owns the open state so
  * it is testable; the dismiss contract lives in usePopoverDismiss —
- * hand-rolled in ~40 lines because the three header panels (roster,
- * quality, app audio) need nothing more. If a fourth or a modal use
- * appears, promote to a dependency instead.
+ * hand-rolled in ~40 lines because the roster panel needs nothing
+ * more. If another use or a modal need appears, promote to a
+ * dependency instead.
  */
 export function Popover({
   label,
