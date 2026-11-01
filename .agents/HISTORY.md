@@ -4715,3 +4715,33 @@ the share flow the suites drive: browser 10/10, desktop 3/3 (the
 e2e updates themselves: every Share-your-screen click gains a
 Start-sharing confirm; the quality pick moved into the dialog).
 HISTORY slice entry + CONTEXT status/gate counts updated.
+
+## 2026-11-01 · Task 12 AL0+AL1: Audio Layer plan approved; the bridge contract split
+
+Third same-session investigation (Windows build → auto-update → "web
+app + tiny native tray daemon") accepted as Task 12; plan at
+`.scratch/AUDIO-LAYER.md` (AL series). AL0 rulings baked into the
+plan: pairing dialog is Deny/Allow only (Allow = allowlist, revocable);
+port 58823 (drawn from /dev/urandom — maintainer asked that the
+default NOT be an LLM-picked number — verified unregistered);
+auto-start off; binaries on GitHub Releases (license-gated like the
+AppImage); `amphi-layer://` scheme deferred; one WS client at a
+time; Rust approved as `layer/` (own Cargo workspace, outside pnpm);
+Task 7 stays deprioritized; AL4 ships `install:layer:linux`
+mirroring `install:desktop:linux`.
+
+AL1 (the slice): split the per-app audio surface out of
+`DesktopBridge` into `AppAudioBridge` (`shared/src/desktop.ts`) —
+getAudioApps/refreshAudioApps/onAudioApps/startShareAudio/
+stopShareAudio/setAudioDataHandler keep their docs; `DesktopBridge
+extends AppAudioBridge` now holds only shell-only identity, token
+vault, and notices. Client audio code takes the narrow type:
+`useAppAudioChoice`'s `pull()` and `desktopAudio`'s
+`DesktopAudioDeps.bridge` accept `AppAudioBridge` (a full
+DesktopBridge still satisfies them). Pure type-level, zero runtime
+change — this is the seam the Audio Layer's WS bridge (AL2)
+implements. Tests: unchanged suites are the gate (types-only
+refactor, typecheck is the test).
+
+Gates: client 372/372, server 196/196, desktop 70/70, typecheck +
+lint green (pre-existing warnings only).

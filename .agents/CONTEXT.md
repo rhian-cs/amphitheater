@@ -28,7 +28,13 @@ Task 7 (Windows portable) deprioritized; D-series design overhaul
 complete; DOC series (docs site + README + this lean-down) complete;
 Task 9b (admin vitals phase 1: memory/CPU/uptime) landed (`c2b0c34`; the memory section was later redesigned to one stacked system bar — node/mediasoup/other);
 Task 9c (network history: per-room in/out bytes + room sessions,
-persisted, graphed in the pane) implemented. v0.1.0 released: Linux
+persisted, graphed in the pane) implemented. Task 12 (Amphitheater
+Audio Layer: per-app audio for plain browsers via a tiny Rust
+loopback tray daemon implementing the AppAudioBridge contract; plan
+at `.scratch/AUDIO-LAYER.md`) approved at AL0 2026-11-01 — Rust
+approved as `layer/` (own Cargo workspace outside pnpm), Task 7
+stays deprioritized; AL1 (AppAudioBridge split out of DesktopBridge)
+in review. v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack

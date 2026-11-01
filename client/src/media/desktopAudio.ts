@@ -12,9 +12,9 @@
  */
 
 import type {
+  AppAudioBridge,
   DesktopAudioFrame,
   DesktopAudioSelection,
-  DesktopBridge,
 } from "@amphi/shared/desktop";
 import { desktopBridge } from "../desktop";
 
@@ -48,7 +48,7 @@ export interface WorkletNodeLike extends AudioNodeLike {
 
 export type DesktopAudioDeps = {
   /** Defaults to the live bridge; tests inject a fake. */
-  bridge?: DesktopBridge;
+  bridge?: AppAudioBridge;
   createAudioContext?: () => AudioContextLike;
   createWorkletNode?: (ctx: AudioContextLike) => WorkletNodeLike;
 };

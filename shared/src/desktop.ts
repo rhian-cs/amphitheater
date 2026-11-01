@@ -6,6 +6,11 @@
  *
  * Lives in shared (not client or desktop) because both sides compile
  * against it: the preload builds the object, the client consumes it.
+ *
+ * Task 12 split: the per-app audio surface moved to `AppAudioBridge`
+ * so the Amphitheater Audio Layer (loopback tray daemon, browsers)
+ * can implement the same contract; `DesktopBridge` adds the
+ * shell-only identity, vault, and notices on top.
  */
 
 /** One capturable application (5c): a process with its audio streams. */
@@ -33,8 +38,34 @@ export interface DesktopAudioFrame {
   sampleRate: number;
 }
 
-/** Capabilities the shell currently reports. Grows with 5b/5c. */
-export interface DesktopBridge {
+/**
+ * The per-app audio surface (5c), provider-agnostic (Task 12): the
+ * Electron shell implements it over IPC preload; the Amphitheater
+ * Audio Layer (browser tray daemon) implements it over loopback
+ * WebSocket. Audio-side client code takes this type — never a
+ * concrete provider.
+ */
+export interface AppAudioBridge {
+  /** Current per-app audio sources (empty when none found). */
+  getAudioApps(): Promise<DesktopAudioApp[]>;
+  /** Re-reads the audio world (reconnect + re-enumerate); snapshot
+   *  back, pushes follow. The picker's Refresh button. */
+  refreshAudioApps(): Promise<DesktopAudioApp[]>;
+  /** Live app list while the picker is open; returns an unsubscriber. */
+  onAudioApps(cb: (apps: DesktopAudioApp[]) => void): () => void;
+  /** Begin tapping per the selection (validates nothing — 5c). */
+  startShareAudio(selection: DesktopAudioSelection): void;
+  /** Stop tapping and drop the frame handler. */
+  stopShareAudio(): void;
+  /** The one frame sink; null detaches. Audio frames stop without it. */
+  setAudioDataHandler(
+    cb: ((frame: DesktopAudioFrame) => void) | null,
+  ): void;
+}
+
+/** What only the Electron shell provides; the audio surface is
+ *  inherited from AppAudioBridge. */
+export interface DesktopBridge extends AppAudioBridge {
   /** Present only in the desktop shell — the detection flag. */
   readonly isDesktop: true;
   /** The shell's `process.platform` ("linux", "win32", "darwin"). */
@@ -53,21 +84,6 @@ export interface DesktopBridge {
   /** The shell's THIRD_PARTY_NOTICES.txt (generated at build; empty
    *  string when absent — the About card explains). */
   getDesktopNotices(): Promise<string>;
-  /** Current per-app audio sources (empty off Linux / no addon). */
-  getAudioApps(): Promise<DesktopAudioApp[]>;
-  /** Re-reads the audio world (reconnect + re-enumerate); snapshot
-   *  back, pushes follow. The picker's Refresh button. */
-  refreshAudioApps(): Promise<DesktopAudioApp[]>;
-  /** Live app list while the picker is open; returns an unsubscriber. */
-  onAudioApps(cb: (apps: DesktopAudioApp[]) => void): () => void;
-  /** Begin tapping per the selection (validates nothing — 5c). */
-  startShareAudio(selection: DesktopAudioSelection): void;
-  /** Stop tapping and drop the frame handler. */
-  stopShareAudio(): void;
-  /** The one frame sink; null detaches. Audio frames stop without it. */
-  setAudioDataHandler(
-    cb: ((frame: DesktopAudioFrame) => void) | null,
-  ): void;
 }
 
 declare global {

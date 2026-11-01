@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type {
+  AppAudioBridge,
   DesktopAudioApp,
   DesktopAudioSelection,
-  DesktopBridge,
 } from "@amphi/shared/desktop";
 import { desktopBridge } from "../../desktop";
 import { useStoredValue } from "../../useStoredValue";
@@ -94,7 +94,7 @@ export function useAppAudioChoice(): AppAudioChoice {
 
 /** One snapshot request; null keeps whatever the push channel gave. */
 function pull(
-  bridge: DesktopBridge | undefined,
+  bridge: AppAudioBridge | undefined,
 ): Promise<DesktopAudioApp[] | null> {
   if (!bridge) return Promise.resolve(null);
   return bridge.refreshAudioApps().catch(() => null);
