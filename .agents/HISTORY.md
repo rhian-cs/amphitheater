@@ -4695,3 +4695,23 @@ server, or desktop changes.
 
 Gates: client 372 (+6), server/desktop untouched, typecheck +
 lint green (pre-existing warnings only).
+
+## 2026-11-01 · v0.2.6 released: pre-share dialog
+
+Single-slice client release carrying today's slice above
+(`600d679`). All seven package.jsons bumped together (root,
+server, client, desktop, shared, docs, e2e — the vendored
+relay-audio package keeps its own version); curated notes at
+`.github/release-notes/v0.2.6.md`; tag v0.2.6 on the release
+commit — the pipeline (checks → Docker Hub
+`rhianmoraes/amphitheater:0.2.6` + `:latest` → GitHub Release
+with the AppImage + checksum) does the publishing. No wire or
+protocol changes; the server image is version alignment only.
+
+Gates on the release tree before tagging: server 196/196, client
+372/372, desktop 70/70, typecheck PASS, lint PASS (pre-existing
+warnings only). E2e RE-RUN with this release — the slice edits
+the share flow the suites drive: browser 10/10, desktop 3/3 (the
+e2e updates themselves: every Share-your-screen click gains a
+Start-sharing confirm; the quality pick moved into the dialog).
+HISTORY slice entry + CONTEXT status/gate counts updated.

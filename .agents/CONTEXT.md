@@ -76,12 +76,21 @@ unpinned rest minimize to the strip) and compact strip controls
 (`ec7e97d` — strip tiles carry mute/pin/PiP only; the slider,
 fullscreen button, and stats wait for the stage); no wire or
 protocol changes; all packages at 0.2.5.**
-Gate counts at last full run (v0.2.5 release tree): server 196,
-client 366, desktop 70, typecheck + lint green, dependencies
-unchanged since the v0.2.3 audit-clean tree (browser/desktop e2e
-not re-run this release — tile-layout branches in one component
-family, zero flow edits, and the e2e suite touches no tile
-controls; last green on the v0.2.2 tree).
+v0.2.6 (2026-11-01) shipped the pre-share dialog (`600d679`):
+Share your screen / Try again opens a modal (native `<dialog>`,
+ConfirmDialog pattern — Escape, backdrop click, and Cancel all
+close) with the quality select and, Linux desktop shell only, the
+app-audio picker (custom-styled radios/checkboxes); the capture
+starts at Start sharing; the header quality/app-audio popovers and
+their disabled-mid-share rule are gone (set-once by construction —
+the dialog opens only from idle/failed); picks persist on change,
+confirm calls the existing onStart; no wire or protocol changes;
+all packages at 0.2.6.**
+Gate counts at last full run (v0.2.6 release tree): server 196,
+client 372, desktop 70, typecheck + lint green (pre-existing
+warnings only), browser e2e 10/10 and desktop e2e 3/3 re-run with
+this release (the share flow gained a confirm step), dependencies
+unchanged since the v0.2.3 audit-clean tree.
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
