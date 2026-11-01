@@ -1,0 +1,5 @@
+[toolchain]
+# Pinned per the AL plan (D10): one toolchain for fmt/clippy/test,
+# mirrored by the CI job.
+channel = "1.98.1"
+profile = "minimal"

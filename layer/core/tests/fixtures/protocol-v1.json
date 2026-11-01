@@ -1,0 +1,204 @@
+{
+  "comment": [
+    "Protocol v1 golden fixtures (Task 12 AL3). The values are lifted",
+    "from the client's protocol tests (client/src/layer/layerProtocol.test.ts)",
+    "and the shipped parser semantics (shared/src/layer.ts). The Rust",
+    "daemon must accept every 'accepts' entry and reject every 'rejects'",
+    "entry exactly like the TS parsers do \u2014 these fixtures are how the",
+    "two halves cannot drift."
+  ],
+  "client_accepts": [
+    {
+      "label": "refresh",
+      "json": {
+        "type": "refresh"
+      }
+    },
+    {
+      "label": "refresh with unknown future field",
+      "json": {
+        "type": "refresh",
+        "future": true
+      }
+    },
+    {
+      "label": "hello",
+      "json": {
+        "type": "hello",
+        "origin": "o",
+        "client": "c"
+      }
+    },
+    {
+      "label": "select ids",
+      "json": {
+        "type": "select",
+        "mode": "ids",
+        "ids": [
+          "1"
+        ]
+      }
+    },
+    {
+      "label": "select all without ids",
+      "json": {
+        "type": "select",
+        "mode": "all"
+      }
+    },
+    {
+      "label": "select ids empty list",
+      "json": {
+        "type": "select",
+        "mode": "ids",
+        "ids": []
+      }
+    }
+  ],
+  "client_rejects": [
+    {
+      "label": "select with unknown mode",
+      "json": {
+        "type": "select",
+        "mode": "maybe"
+      }
+    },
+    {
+      "label": "select with numeric ids",
+      "json": {
+        "type": "select",
+        "ids": [
+          1
+        ]
+      }
+    },
+    {
+      "label": "select ids null",
+      "json": {
+        "type": "select",
+        "mode": "all",
+        "ids": null
+      }
+    },
+    {
+      "label": "hello with numeric origin",
+      "json": {
+        "type": "hello",
+        "origin": 4
+      }
+    },
+    {
+      "label": "bare string",
+      "json": "hello"
+    },
+    {
+      "label": "unknown type",
+      "json": {
+        "type": "goodbye"
+      }
+    },
+    {
+      "label": "hello missing client",
+      "json": {
+        "type": "hello",
+        "origin": "o"
+      }
+    }
+  ],
+  "daemon_accepts": [
+    {
+      "label": "welcome",
+      "json": {
+        "type": "welcome",
+        "daemon": "0.1",
+        "protocol": 1
+      }
+    },
+    {
+      "label": "sources",
+      "json": {
+        "type": "sources",
+        "sources": [
+          {
+            "id": "5",
+            "name": "firefox",
+            "pid": 5
+          }
+        ]
+      }
+    },
+    {
+      "label": "error",
+      "json": {
+        "type": "error",
+        "message": "boom"
+      }
+    }
+  ],
+  "daemon_rejects": [
+    {
+      "label": "sources not an array",
+      "json": {
+        "type": "sources",
+        "sources": "none"
+      }
+    },
+    {
+      "label": "source with negative pid",
+      "json": {
+        "type": "sources",
+        "sources": [
+          {
+            "id": "5",
+            "name": "x",
+            "pid": -1
+          }
+        ]
+      }
+    },
+    {
+      "label": "source with fractional pid",
+      "json": {
+        "type": "sources",
+        "sources": [
+          {
+            "id": "5",
+            "name": "x",
+            "pid": 1.5
+          }
+        ]
+      }
+    },
+    {
+      "label": "source with numeric id",
+      "json": {
+        "type": "sources",
+        "sources": [
+          {
+            "id": 5,
+            "name": "x",
+            "pid": 5
+          }
+        ]
+      }
+    },
+    {
+      "label": "welcome missing protocol",
+      "json": {
+        "type": "welcome",
+        "daemon": "0.1"
+      }
+    },
+    {
+      "label": "error missing message",
+      "json": {
+        "type": "error"
+      }
+    }
+  ],
+  "health_body": {
+    "name": "amphitheater-audio-layer",
+    "version": "0.1.0",
+    "protocol": 1
+  }
+}

@@ -34,7 +34,16 @@ loopback tray daemon implementing the AppAudioBridge contract; plan
 at `.scratch/AUDIO-LAYER.md`) approved at AL0 2026-11-01 — Rust
 approved as `layer/` (own Cargo workspace outside pnpm), Task 7
 stays deprioritized; AL1 (AppAudioBridge split out of DesktopBridge)
-in review. v0.1.0 released: Linux
+landed (`c56eeed`), AL2 (protocol + full browser client: probe,
+layerSocket/layerAppFeed/layerBridge, useLayerAudio, dialog connect
+UX) landed (`d58547b`), AL3 (the daemon core: `layer/` Cargo
+workspace — protocol parity goldens, mock engine, allowlist +
+pairing seam, session, loopback server with `/health` CORS gate;
+headless binary + clap CLI (`--engine auto|mock`, mock default
+without the feature); real engines vendored at
+`layer/vendor/relay-engines/` behind the `engine` cargo feature —
+built and live-verified on this Fedora machine via pipewire-devel).
+Implemented, review pending. v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack

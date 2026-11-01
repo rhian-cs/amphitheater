@@ -4801,3 +4801,85 @@ the state machine + a dumb event dispatcher + the frame gate
 restructured the same way: one parser per message, the exported
 functions are dispatch tables. Public APIs unchanged — all 41 layer
 tests pass untouched.
+
+## Task 12 AL3 — the daemon core (Rust) — implemented 2026-11-01
+
+`layer/` Cargo workspace (rust-toolchain.toml pins 1.98.1; clippy
+unwrap/expect denied outside tests; fmt clean), no pnpm involvement:
+
+- `layer/core` (library): `protocol.rs` mirrors shared/src/layer.ts
+  constants + messages + the binary PCM codec (encode in production,
+  decode shipped beside it so the pair can't drift);
+  `tests/fixtures/protocol-v1.json` + `tests/protocol_golden.rs` pin
+  parity with the AL2 parser tests (accepts/rejects lifted verbatim —
+  serde strictness matches the TS parsers, incl. rejecting
+  `ids: null`); `engine.rs` (Engine trait mirroring engine.h, mock
+  engine with a test-side handle); `allowlist.rs` (origin normalize +
+  JSON file persistence, atomic tmp+rename); `pairing.rs` (the
+  decision seam — AL3 ships DenyNewOrigins, the headless policy;
+  AL4's tray dialog plugs in here); `audio.rs` (AudioCore: engine
+  lifetime, selection normalization — wire strings → engine u32s,
+  "all" resolved against the live snapshot, tap flag); `session.rs`
+  (one client's protocol loop; hello cross-checked against the gated
+  origin; Drop guard = untap + free the registry slot, whichever way
+  the session ends); `server.rs` (axum: one loopback listener,
+  /health with CORS only for allowlisted origins, WS endpoint with
+  subprotocol check + origin gate + single-client rule — a second
+  tab completes the upgrade, gets the busy error, and closes).
+  `tests/layer_server.rs`: 14 integration tests over a real server
+  and a real WS client — pairing decisions, origin/subprotocol
+  refusal, spoofed-hello refusal, CORS gate, busy, idle-frames
+  policy, select all/ids/bad, engine pushes + refresh, garbage
+  dropped without dying, revoke-kills-capture, session-end-untaps.
+- `layer/app` (binary): headless wiring — stdout logging (tracing),
+  XDG state dir, `--port/--allow-origin/--state-dir/--engine mock`,
+  SIGTERM/Ctrl-C graceful stop. `engine_ffi.rs`: the `extern "C"`
+  shim over the vendored engines (panic-free trampolines calling the
+  sink directly — no marshalling thread), Linux /proc/<pid>/comm
+  name resolution (the same grouping instinct as the shell wrapper).
+  `build.rs` compiles vendor C++ behind the `engine` cargo feature
+  (pkg-config libpipewire-0.3 on Linux) — the default build needs no
+  system deps and runs the mock engine.
+- `layer/vendor/relay-engines/`: upstream engines copied verbatim +
+  our engine_ffi.{h,cpp} + ATTRIBUTION.md (rule 5: binaries inherit
+  the publication gate).
+- `layer/dev-client.mjs`: browser stand-in for manual smoke — raw WS
+  handshake with a real Origin header (Node's undici WebSocket sends
+  none, which the origin gate correctly refuses) + masked text
+  frames. Smoke vs the release binary: health CORS both ways,
+  hello/welcome/sources/select/refresh/close, refusal logs.
+
+Test-caught issues along the way: a double-await harness bug
+(consumed snapshot twice) masquerading as a daemon bug; Node's
+`writeUInt8` defaulting offset to 0 (both header bytes on byte 0 —
+tungstenite read an unmasked empty binary frame). Also axum over
+hand-rolled HTTP: the plan named tokio-tungstenite (still the WS
+layer under axum); axum owns /health + upgrade sharing one listener
+without handmade HTTP parsing (rule 3).
+
+Maintainer review note: CLI parsing moved from the hand-rolled
+parse loop to clap 4 derive (with its `env` feature absorbing
+AMPHI_LAYER_PORT) — rule 3's standard tool; --engine became a
+validated enum (auto|mock).
+
+Gates: cargo test 28/28 (10 unit + 14 integration + 4 goldens),
+clippy 0 warnings across the workspace (with and without the engine
+feature), rustfmt clean, release binary builds + smoke OK. Real
+engine verified same day (maintainer installed pipewire-devel):
+build.rs needed manifest-relative vendor paths (build.rs CWD is the
+crate dir, not the workspace root); trampolines moved to edition-2024
+explicit unsafe blocks + let-else (never panic across "C" — a daemon
+degrades, it doesn't die); dev-client learned RFC 6455 extended
+lengths (real source lists exceed 125 bytes). Smoke vs the real
+PipeWire stack on Fedora 44: live sources enumerated (Spotify, wine
+apps, Discord's VoiceEngine), select-all → tapping=true (real taps),
+refresh, untap on deselect, clean close. Pipewire dependency
+documented in layer/README.md (Fedora pipewire-devel, Debian
+libpipewire-0.3-dev, Arch pipewire).
+
+Known gap observed in the real-engine smoke, for the AL4 review:
+the daemon lists the host app's own streams (the server's
+"amphitheater" node shows up as a tappable app) — protocol v1 has
+no exclusions field and the daemon has no tagOwnStreams equivalent;
+the client picker will offer the instance's own audio back to users
+until filtered (daemon-side skip-by-own-pid is the cheap fix).
