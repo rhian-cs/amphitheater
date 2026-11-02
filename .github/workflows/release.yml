@@ -199,7 +199,11 @@ jobs:
           linux="amphitheater-layer-${version}-x86_64-linux.tar.gz"
           windows="amphitheater-layer-${version}-x86_64-windows.zip"
           tar -C dist/linux -czf "$linux" .
-          (cd dist/windows && zip -qr "../$windows" .)
+          # zip -j keeps the archive flat and in CWD like the tar —
+          # the subshell cd version wrote dist/<name>.zip and the
+          # CWD sha256sum failed (v0.3.1's second layer-job lesson:
+          # this block had never run until the builds went green).
+          zip -qjr "$windows" dist/windows
           sha256sum "$linux" > "${linux}.sha256"
           sha256sum "$windows" > "${windows}.sha256"
 

@@ -5330,3 +5330,29 @@ both engine builds green, the .exe verified GUI-subsystem with a
 populated .rsrc. The Docker image is required for layer users
 this time (CSP fix); no npm dependency changes since the v0.2.3
 audit-clean tree.
+
+## 2026-11-02 · v0.3.1 addendum: the packaging lesson; assets completed manually
+
+The v0.3.1 tag run (`41497391896`): the clang-19 fix held —
+gates, both engine builds green — but the job died one step later,
+in Package and upload: `(cd dist/windows && zip -qr "../$windows"
+.)` wrote the zip into dist/ while the tarball lands in CWD, so
+the CWD sha256sum on the zip failed under bash -e. That block had
+never executed before — the layer job's first-ever run (v0.3.0)
+died at the build step — and the ubuntu:24.04 container
+pre-flight replicated the builds, not the packaging. Fixed on
+main: `zip -qjr "$windows" dist/windows` (flat archive, written
+in CWD, matching the tarball; the full packaging block verified
+verbatim locally with dummy payloads before trusting it).
+
+Completion (maintainer call, Route B — no tag surgery): both
+targets built on the maintainer's Fedora machine from the tag's
+tree (layer/ identical to `630fbfa`), packaged with the fixed
+block, exe re-verified (GUI subsystem, populated .rsrc), and the
+four layer assets uploaded into the existing v0.3.1 release via
+`gh release upload`. The v0.3.1 tag keeps the broken line as
+history; main carries the fix. Release complete: AppImage + sha,
+layer tar.gz/zip + shas.
+
+Pre-flight lesson recorded: replicate the whole job script —
+compile steps and packaging alike — not just the compiles.
