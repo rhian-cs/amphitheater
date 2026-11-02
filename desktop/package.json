@@ -1,6 +1,6 @@
 {
   "name": "@amphi/desktop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Amphitheater desktop shell \u2014 self-hosted screensharing",
   "desktopName": "amphitheater",

@@ -5301,3 +5301,32 @@ Verified: `file` on the xwin-built exe flips `(console)` → `(GUI)`
 layer fmt --check, clippy --workspace --all-targets -D warnings,
 cargo test --workspace (1 app + 13 core + 19 integration + 4
 goldens). No wire or protocol changes; layer stays 0.1.0.
+
+## 2026-11-02 · v0.3.1 released: the Audio Layer, working
+
+Maintainer-directed release of everything since the v0.3.0 tag
+(`b803985`, `1f7ab6f`, `c20a1d5`, `60547a8`, `1652698`): Windows
+first-run fixes (static CRT — no VC++ redistributable; MessageBoxW
+pairing), the server CSP loopback allowance (without it the
+release's own server blocked the layer probe), exe hygiene
+(VERSIONINFO/brand icon/manifest via winresource), the GUI
+subsystem (no console window), and the layer-job clang-19 CI fix.
+v0.3.0 left untouched (maintainer call) — it stands as the
+AppImage-only release; layer users go to 0.3.1.
+
+All seven package.jsons at 0.3.1; layer Cargo stays its own 0.1.0
+(the protocol number governs); curated notes at
+`.github/release-notes/v0.3.1.md`; tag v0.3.1 on the release
+commit — the pipeline runs its full four jobs, the layer job on
+the fixed ubuntu-24.04/clang-19 combo, first time it carries the
+layer binaries for real.
+
+Gates on the release tree: server 198/198, client 417/417,
+desktop 70/70, typecheck + lint PASS (pre-existing warnings
+only), layer cargo fmt/clippy/test green, browser e2e 10/10 and
+desktop e2e 3/3 re-run (the CSP header rides every page the
+suites load). Full CI pre-flight in an ubuntu:24.04 container:
+both engine builds green, the .exe verified GUI-subsystem with a
+populated .rsrc. The Docker image is required for layer users
+this time (CSP fix); no npm dependency changes since the v0.2.3
+audit-clean tree.

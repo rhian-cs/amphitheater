@@ -126,18 +126,24 @@ signal). No main-wire or server changes in the tag itself; all
 packages at 0.3.0 (layer Cargo stays its own 0.1.0).** The tag
 run's layer job failed (MSVC STL clang floor — fix validated,
 riding 0.3.1) and the tag predates the same-day server CSP
-loopback allowance + Windows first-run fixes, so **0.3.1 (pending)
-is the release layer users want: it carries the pipeline fix
-(layer job pinned `ubuntu-24.04`; `clang-tools-19`/`llvm-19`
-symlinked to the plain `clang-cl`/`llvm-lib`/`llvm-rc` names),
-`b803985` + `1f7ab6f`, and the maintainer's follow-up changes.**
-Gate counts at last full run (main tree, post-0.3.0): server 198
-(with the csp suite),
+loopback allowance + Windows first-run fixes, so **v0.3.1
+(2026-11-02, maintainer-directed) shipped all of it — `b803985`
+static CRT + MessageBoxW pairing, `1f7ab6f` server CSP loopback
+allowance (layer users must update the server image; default
+port only), `c20a1d5` exe hygiene (VERSIONINFO/brand
+icon/manifest via winresource), `1652698` GUI subsystem (no
+console window), and the layer-job clang-19 CI fix (`60547a8`).
+v0.3.0 left untouched, standing as the AppImage-only release;
+all packages at 0.3.1 (layer Cargo its own 0.1.0).**
+Gate counts at last full run (v0.3.1 release tree): server 198,
 client 417, desktop 70, typecheck + lint green (pre-existing
 warnings only), layer cargo suites green (13 core + 19 integration
-+ 1 app + 4 goldens; fmt + clippy clean), browser e2e 10/10 and
-desktop e2e 3/3 re-run with this release, dependencies unchanged
-since the v0.2.3 audit-clean tree.
++ 1 app + 4 goldens; fmt + clippy clean) plus a full ubuntu:24.04
+container pre-flight (both engine builds; the .exe verified
+GUI-subsystem with a populated .rsrc), browser e2e 10/10 and
+desktop e2e 3/3 re-run with this release (the CSP header rides
+every page the suites load), dependencies unchanged since the
+v0.2.3 audit-clean tree.
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
