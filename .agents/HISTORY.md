@@ -5563,3 +5563,31 @@ the log via stderr) vs. a dialog opening unseen (now impossible:
 TopMost) vs. dispatch (now proven/refuted by the first log line).
 
 Gates: fmt/clippy/test green, x86_64-pc-windows-msvc check green.
+
+## 2026-11-02 · v0.3.2 released: the Audio Layer's behavior pass
+
+Maintainer-directed release of everything since the v0.3.1 tag:
+`cae3c97` (CI layer-packaging fix — the v0.3.1 addendum lesson,
+now on the first tag run that will actually execute the block),
+`7c4e3c3` (install-linux.sh root resolution), `8b4a7aa` (layer
+shares were video-only — the audio bridge threads to the feeder,
+the client fix), `3c5dfe0` (share-flow-only connect; the busy
+refusal named, with retry), and `ed69424` (pairing redesigned:
+hand-added tray origins, network pairing deleted) with the
+Windows tray fixes that redesign's click-test surfaced (pump
+dispatch, `dirs` state dir, add-site.ps1 TopMost + full info
+logging).
+
+All seven package.jsons at 0.3.2; layer Cargo stays its own
+0.1.0 (protocol still 1, byte-identical wire). Curated notes at
+`.github/release-notes/v0.3.2.md`; tag v0.3.2 on the release
+commit — the pipeline's four jobs run, the layer packaging block
+for real for the first time.
+
+Gates on the release tree: server 198/198, client 428/428,
+desktop 70/70, typecheck + lint PASS (pre-existing warnings
+only), layer cargo fmt/clippy/test green (1 app + 15 core + 18
+integration + 6 goldens), browser e2e 10/10 and desktop e2e 3/3
+re-run (the share-flow suites exercise the bridged feeder path).
+No server changes — the Docker image is version alignment only;
+dependencies unchanged since the v0.2.3 audit-clean tree.

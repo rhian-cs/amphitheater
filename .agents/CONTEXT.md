@@ -159,13 +159,26 @@ icon/manifest via winresource), `1652698` GUI subsystem (no
 console window), and the layer-job clang-19 CI fix (`60547a8`).
 v0.3.0 left untouched, standing as the AppImage-only release;
 all packages at 0.3.1 (layer Cargo its own 0.1.0).**
-Gate counts at last full run (v0.3.1 release tree): server 198,
-client 417, desktop 70, typecheck + lint green (pre-existing
-warnings only), layer cargo suites green (13 core + 19 integration
-+ 1 app + 4 goldens; fmt + clippy clean) plus a full ubuntu:24.04
-container pre-flight (both engine builds; the .exe verified
-GUI-subsystem with a populated .rsrc), browser e2e 10/10 and
-desktop e2e 3/3 re-run with this release (the CSP header rides
+**v0.3.2 (2026-11-02, maintainer-directed) shipped the Audio
+Layer's behavior pass — everything since the v0.3.1 tag:
+`cae3c97` the CI layer-packaging fix, `7c4e3c3` the
+install-linux.sh root fix, `8b4a7aa` layer shares were video-only
+(the feeder never got the bridge — client fix), `3c5dfe0`
+share-flow-only connect + the named busy refusal with retry,
+and `ed69424` the pairing redesign (origins hand-added from the
+tray's Add site…, network pairing machinery deleted) plus the
+Windows tray fixes it surfaced (pump dispatch, %APPDATA% state
+dir, logged TopMost add-site dialog). No server changes — the
+server image is version alignment only; wire and layer protocol
+unchanged (still 1). All packages at 0.3.2 (layer Cargo its own
+0.1.0).**
+Gate counts at last full run (v0.3.2 release tree): server 198,
+client 428, desktop 70, typecheck + lint green (pre-existing
+warnings only), layer cargo suites green (15 core + 18 integration
++ 1 app + 6 goldens; fmt + clippy clean; the Windows target was
+cross-checked clean on the redesign slices, no container
+pre-flight this time — the layer job's build/packaging steps are
+unchanged since `cae3c97`), browser e2e 10/10 and desktop e2e 3/3 re-run with this release (the CSP header rides
 every page the suites load), dependencies unchanged since the
 v0.2.3 audit-clean tree.
 (lint warnings pre-existing or mirroring the sanctioned
