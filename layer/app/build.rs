@@ -27,6 +27,41 @@ fn main() {
     if env_feature("engine") {
         build_engines(&vendor);
     }
+
+    if target_os() == "windows" {
+        embed_windows_resources();
+    }
+}
+
+fn target_os() -> String {
+    // The target, not the host — cfg attributes in build.rs describe
+    // this machine, cross-compile or not.
+    std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default()
+}
+
+// Version info + icon + manifest so the unsigned Windows exe isn't a
+// blank slate for SmartScreen/AV heuristics (which key on missing
+// CompanyName/ProductDescription in unsigned, cross-compiled Rust
+// binaries) and so file Properties / Task Manager say what it is.
+// Signing (the actual reputation fix) is a separate, pending decision.
+fn embed_windows_resources() {
+    println!("cargo:rerun-if-changed=icons/app.ico");
+    println!("cargo:rerun-if-changed=app.manifest");
+
+    let mut resource = winresource::WindowsResource::new();
+    resource.set("CompanyName", "rhian-cs");
+    resource.set("FileDescription", "Amphitheater Audio Layer");
+    resource.set("ProductName", "Amphitheater Audio Layer");
+    resource.set("LegalCopyright", "© 2026 rhian-cs");
+    // FileVersion/ProductVersion default to CARGO_PKG_VERSION (the
+    // layer's own 0.1.0 — the protocol number is the only
+    // compatibility signal; this is display metadata).
+    resource.set_icon("icons/app.ico");
+    resource.set_manifest_file("app.manifest");
+
+    if let Err(err) = resource.compile() {
+        panic!("windows resource compile failed: {err}");
+    }
 }
 
 fn env_feature(name: &str) -> bool {
@@ -36,9 +71,7 @@ fn env_feature(name: &str) -> bool {
 fn build_engines(vendor: &PathBuf) {
     let shim = vendor.join("engine_ffi.cpp");
 
-    // The target, not the host: build.rs cfgs would pick this
-    // machine's engines, cross-compile or not.
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_os = target_os();
 
     let (sources, pipewire) = match target_os.as_str() {
         "linux" => (vec![shim, vendor.join("pipewire_engine.cpp")], true),

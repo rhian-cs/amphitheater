@@ -19,6 +19,10 @@ engine = []
 
 [build-dependencies]
 cc = "1"
+# Windows VERSIONINFO/icon/manifest embedding (maintained winres
+# fork; speaks llvm-rc for the msvc cross-build). Host-compiled like
+# cc — a build tool, never target-gated.
+winresource = "0.1"
 
 [lints]
 workspace = true

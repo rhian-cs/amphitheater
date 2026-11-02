@@ -12,6 +12,9 @@ file), box-averages it down, and emits:
                          scale down for their own sizes)
   - app/icons/app-32.png — the .desktop / menu icon the installer
                          stages
+  - app/icons/app.ico    — the multi-size exe icon (16→256, PNG
+                         entries) the Windows build embeds as its
+                         VERSIONINFO icon via winresource
 
 Pure stdlib (zlib + struct): no build-time imaging dependency.
 Run:  python3 tools/gen-tray-icons.py   (from layer/)
@@ -25,9 +28,16 @@ LAYER = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = LAYER.parent / "desktop" / "build" / "icon.png"
 OUT_RS = LAYER / "app" / "src" / "icons.rs"
 OUT_PNG = LAYER / "app" / "icons" / "app-32.png"
+OUT_ICO = LAYER / "app" / "icons" / "app.ico"
 
 EMBED_SIZE = 64
 PNG_SIZE = 32
+# Explorer/taskbar picks: 16 (title bar/small), 24 (taskbar on some
+# DPI), 32 (medium icons/taskbar), 48 (large icons), 64, 128, 256
+# (extra-large / .ico default). PNG-compressed entries load on
+# Vista+ — the resource loader and Explorer both accept them at
+# every size (PIL emits all-PNG icos too).
+ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
 def decode_rgba(path: pathlib.Path) -> tuple[int, int, list[bytes]]:
@@ -92,32 +102,45 @@ def decode_rgba(path: pathlib.Path) -> tuple[int, int, list[bytes]]:
     return width, height, b"".join(rows)
 
 
-def box_average(rgba: list[bytes], width: int, height: int, size: int) -> tuple[int, int, list[bytes]]:
-    """Average each size×size source block into one output pixel.
+def area_average(rgba: list[bytes], width: int, height: int, size: int) -> tuple[int, int, list[bytes]]:
+    """Area-weighted downscale to size×size, integer math only.
 
-    512→64 and 512→32 are exact power-of-two folds; no sampling
-    artifacts, and the math stays integer.
+    Fixed-point coverage (1<<16 units per source pixel): each output
+    pixel averages the source rectangle it covers, including partial
+    edge rows/columns. Exact power-of-two folds reduce to the plain
+    box average — regenerating on an unchanged source must leave
+    icons.rs and app-32.png byte-identical.
     """
-    if width % size or height % size:
-        raise SystemExit(f"source {width}x{height} doesn't fold evenly into {size}px blocks")
 
-    block = width // size
+    SCALE = 1 << 16
+    sx, sy = width * SCALE // size, height * SCALE // size
     out = []
+
     for oy in range(size):
+        y0, y1 = oy * sy, (oy + 1) * sy
         for ox in range(size):
-            r = g = b = a = 0
-            for y in range(oy * block, (oy + 1) * block):
-                base = (y * width + ox * block) * 4
-                for x in range(block):
-                    px = rgba[base + x * 4 : base + x * 4 + 4]
-                    r, g, b, a = r + px[0], g + px[1], b + px[2], a + px[3]
-            n = block * block
-            out.append(bytes((r // n, g // n, b // n, a // n)))
+            x0, x1 = ox * sx, (ox + 1) * sx
+            r = g = b = a = weight = 0
+
+            for y in range(y0 >> 16, (y1 + SCALE - 1) >> 16):
+                wy = min(y1, (y + 1) << 16) - max(y0, y << 16)
+                base = y * width * 4
+                for x in range(x0 >> 16, (x1 + SCALE - 1) >> 16):
+                    wx = min(x1, (x + 1) << 16) - max(x0, x << 16)
+                    w = wx * wy >> 16
+                    i = base + x * 4
+                    r += rgba[i] * w
+                    g += rgba[i + 1] * w
+                    b += rgba[i + 2] * w
+                    a += rgba[i + 3] * w
+                    weight += w
+
+            out.append(bytes((r // weight, g // weight, b // weight, a // weight)))
 
     return size, size, out
 
 
-def write_png(path: pathlib.Path, size: int, pixels: list[bytes]) -> None:
+def encode_png(size: int, pixels: list[bytes]) -> bytes:
     def chunk(ctype: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + ctype + body + struct.pack(">I", zlib.crc32(ctype + body))
 
@@ -128,7 +151,7 @@ def write_png(path: pathlib.Path, size: int, pixels: list[bytes]) -> None:
         row = b"".join(pixels[y * size + x] for x in range(size))
         raw += row
 
-    png = b"".join(
+    return b"".join(
         [
             b"\x89PNG\r\n\x1a\n",
             chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)),
@@ -136,7 +159,32 @@ def write_png(path: pathlib.Path, size: int, pixels: list[bytes]) -> None:
             chunk(b"IEND", b""),
         ]
     )
-    path.write_bytes(png)
+
+
+def write_png(path: pathlib.Path, size: int, pixels: list[bytes]) -> None:
+    path.write_bytes(encode_png(size, pixels))
+
+
+def write_ico(path: pathlib.Path, frames: list[tuple[int, bytes]]) -> None:
+    """Assemble PNG frames into an .ico (ICONDIR + entries + blobs)."""
+    header = struct.pack("<HHH", 0, 1, len(frames))
+    entries, offset = b"", 6 + 16 * len(frames)
+
+    for size, png in frames:
+        entries += struct.pack(
+            "<BBBBHHII",
+            size % 256,  # width byte; 256 encodes as 0
+            size % 256,
+            0,          # palette colors
+            0,          # reserved
+            1,          # color planes
+            32,         # bits per pixel
+            len(png),
+            offset,
+        )
+        offset += len(png)
+
+    path.write_bytes(header + entries + b"".join(png for _, png in frames))
 
 
 def write_icons_rs(path: pathlib.Path, size: int, pixels: list[bytes]) -> None:
@@ -167,13 +215,21 @@ def main() -> None:
 
     OUT_PNG.parent.mkdir(parents=True, exist_ok=True)
 
-    _, _, png_px = box_average(rgba, width, height, PNG_SIZE)
+    _, _, png_px = area_average(rgba, width, height, PNG_SIZE)
     write_png(OUT_PNG, PNG_SIZE, png_px)
     print(f"{OUT_PNG.relative_to(LAYER)}: {PNG_SIZE}x{PNG_SIZE}")
 
-    _, _, embed_px = box_average(rgba, width, height, EMBED_SIZE)
+    _, _, embed_px = area_average(rgba, width, height, EMBED_SIZE)
     write_icons_rs(OUT_RS, EMBED_SIZE, embed_px)
     print(f"{OUT_RS.relative_to(LAYER)}: {EMBED_SIZE}x{EMBED_SIZE} ({EMBED_SIZE * EMBED_SIZE * 4} bytes)")
+
+    frames = []
+    for size in ICO_SIZES:
+        _, _, px = area_average(rgba, width, height, size)
+        frames.append((size, encode_png(size, px)))
+
+    write_ico(OUT_ICO, frames)
+    print(f"{OUT_ICO.relative_to(LAYER)}: {'/'.join(str(s) for s in ICO_SIZES)} px")
 
 
 if __name__ == "__main__":

@@ -33,6 +33,22 @@ A C++17 toolchain (g++/clang++) is required for the engine build
 only; everything else is Rust. Manual smoke against a running
 daemon: `node dev-client.mjs <port>`.
 
+## Windows exe resources
+
+The Windows build embeds version info, the brand icon, and a
+manifest (`.rsrc`) via `winresource` in `app/build.rs` — an
+unsigned, metadata-less cross-compiled exe is exactly what
+SmartScreen/AV heuristics flag hardest. The exe is still unsigned
+(reputation stays per-hash); Authenticode signing is a separate,
+pending decision. The manifest carries the comctl32-v6 dependency
+`dialogs.rs` documents as the prerequisite for ever restoring
+TaskDialog. The icon source is the same `desktop/build/icon.png`
+as the tray icon: regenerate with `python3 tools/gen-tray-icons.py`
+(then `cargo fmt` — rustfmt wraps the generated array), which also
+re-emits `icons.rs` and `app-32.png`. Cross-compiling needs
+`llvm-rc` on PATH for the resource step (Fedora: comes with
+`clang`; CI symlinks `llvm-rc-19`).
+
 ## The tray (AL4)
 
 The daemon ships a tray icon by default: state overlays (idle /

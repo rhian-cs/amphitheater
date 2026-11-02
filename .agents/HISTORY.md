@@ -5169,3 +5169,65 @@ deployments only, documented here.
 Implication for the test pass: the fix must be DEPLOYED wherever
 the page is served before the browser probe can pass; the daemon
 zip needs no rebuild.
+## 2026-11-02 — Windows exe hygiene: VERSIONINFO + icon + manifest embedded (unsigned-smart slice)
+
+Report: Defender/Chrome unhappy on download/extract/run of the
+layer's Windows zip. Diagnosis against the shipped artifact: the exe
+was maximally anonymous — no Authenticode signature (every release a
+brand-new zero-reputation hash), no `.rsrc` at all (no version info,
+no manifest, no icon — objdump confirmed), console-subsystem Rust
+binary cross-compiled from CI that opens a WebSocket listener and
+captures WASAPI audio: the canonical unsigned-Rust false-positive
+profile (rust-lang#88297, Wacatac.B!ml and friends; Chrome Safe
+Browsing flags the zip on the same zero reputation). Fix menu agreed
+with the maintainer: B (this slice — embed resources, free) now,
+A (Authenticode signing; Azure Artifact Signing ~$9.99/mo
+recommended — Trusted Signing's GA rename, works from Linux CI via
+REST) pending decision, C (docs/audio-layer.md Windows-warning
+paragraph) still available as its own slice.
+
+B, maintainer-approved field values: CompanyName `rhian-cs` (handle,
+not product name — trademark search pending), FileDescription /
+ProductName `Amphitheater Audio Layer`, LegalCopyright `© 2026
+rhian-cs`, FileVersion/ProductVersion from layer Cargo (0.1.0 —
+protocol number stays the only compatibility signal; display
+metadata only), icon = brand logo, manifest = standard boilerplate.
+
+Implementation: one new build-dependency, `winresource` 0.1
+(maintained winres fork; standard tool for the job, speaks llvm-rc
+for the msvc cross — host-compiled like cc, deliberately NOT
+target-gated). `app/build.rs` gains `embed_windows_resources()`:
+VERSIONINFO fields + `icons/app.ico` + `app.manifest`, target-gated
+on CARGO_CFG_TARGET_OS. `app.manifest`: asInvoker (never elevates),
+PerMonitorV2, supportedOS Win7→11, and the comctl32-v6 dependency —
+which dialogs.rs documents as the exact reason TaskDialog was cut in
+AL4 ("the fallback was unreachable… Labeled Allow/Deny buttons
+return with an embedded manifest slice"): with this manifest a
+TaskDialog restore becomes possible (NOT done in this slice; pairing
+dialog still MessageBoxW). Icon: `tools/gen-tray-icons.py` extended
+— box_average generalized to fixed-point area averaging (non-
+power-of-two sizes 24/48; byte-identical on exact folds, proven by
+regenerating: icons.rs identical after cargo fmt — rustfmt re-wraps
+the array, the generator emits raw rows — and app-32.png untouched),
+plus an ICO writer (PNG-compressed entries, 16/24/32/48/64/128/256;
+PIL-style all-PNG, Vista+ loader-legal, validated with icotool).
+
+CI (release.yml layer job): llvm-rc provisioning. llvm-rc ships in
+the `llvm-19` package (verified via Debian's llvm-19 filelist,
+Ubuntu inherits); this slice's commit carries a self-contained
+step (install llvm-19, symlink `llvm-rc-19` →
+`/usr/local/bin/llvm-rc`), and the in-flight engine-deps block
+symlinks it alongside clang-cl/llvm-lib — idempotent together,
+order-independent. Local Fedora cross build needs nothing new
+(clang provides /usr/bin/llvm-rc).
+
+Verified end to end on this machine (cargo xwin build, engine
+feature): exe grows ~40 KB, `.rsrc` present and structurally parsed
+— 7 × RT_ICON (ascending PNG frames), RT_GROUP_ICON (104 B = 6 +
+7×14), VERSION (608 B), MANIFEST (1 967 B); `© 2026 rhian-cs`
+survives llvm-rc in UTF-16; asInvoker/PerMonitorV2/supportedOS
+strings embedded. Gates: layer fmt --check, clippy -D warnings,
+cargo test all green (13 core + 19 integration + 1 app + 4 goldens);
+icons.rs/app-32.png byte-identical (area-average faithfulness
+proof). No main-wire/server/client changes; layer stays 0.1.0,
+packages stay 0.3.0.

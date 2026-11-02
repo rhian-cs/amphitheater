@@ -404,7 +404,18 @@ This section keeps the internal notes.
   the image carries no Relay-derived code), `appimage` builds via
   `pnpm dist:linux` and opens the GitHub Release with the AppImage +
   sha256 (release notes: curated `.github/release-notes/<tag>.md`
-  wins, `--generate-notes` falls back). Versions move in all seven
+  wins, `--generate-notes` falls back). The Windows exe carries
+  embedded resources — build.rs via `winresource`, compiled by
+  `llvm-rc` (own workflow step installing `llvm-19`): VERSIONINFO
+  (CompanyName `rhian-cs`, FileDescription/ProductName
+  `Amphitheater Audio Layer`, versions from layer Cargo), the brand
+  `.ico` (regen: `tools/gen-tray-icons.py`, then `cargo fmt`), and
+  the asInvoker/PerMonitorV2 manifest incl. the comctl32-v6
+  dependency that re-enables a future TaskDialog (dialogs.rs). This
+  is unsigned-exe hygiene — SmartScreen/AV heuristics key on
+  missing metadata; the exe remains UNSIGNED, reputation stays
+  per-hash, and Authenticode signing is a pending maintainer
+  decision. Versions move in all seven
   package.jsons together; root drives `/api/health` + About, desktop
   drives the artifact name. amd64-only for now. Prerequisites
   (maintainer, one-time): Docker Hub repo + access token, secrets
