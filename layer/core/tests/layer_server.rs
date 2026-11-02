@@ -13,7 +13,7 @@ use std::time::Duration;
 use amphitheater_layer_core::{
     AudioSource, Decision, PairingPolicy, ServerConfig, ServerHandle, ServerState, StatusSink,
     mock_engine,
-    protocol::{AudioFrame, LAYER_SUBPROTOCOL, decode_frame},
+    protocol::{AudioFrame, LAYER_PROTOCOL_VERSION, decode_frame, layer_subprotocol},
     serve,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -116,6 +116,33 @@ async fn connect(
     daemon: &TestDaemon,
     origin: &str,
 ) -> Result<Client, tokio_tungstenite::tungstenite::Error> {
+    let (client, response) = connect_raw(daemon, origin, layer_subprotocol()).await?;
+
+    // The daemon must echo the subprotocol — the version handshake.
+    assert_eq!(
+        response
+            .headers()
+            .get("sec-websocket-protocol")
+            .and_then(|v| v.to_str().ok()),
+        Some(layer_subprotocol().as_str())
+    );
+
+    Ok(client)
+}
+
+/// The socket-level connect: any subprotocol, any outcome — the
+/// mismatch tests need to see refusals and odd versions alike.
+async fn connect_raw(
+    daemon: &TestDaemon,
+    origin: &str,
+    subprotocol: String,
+) -> Result<
+    (
+        Client,
+        tokio_tungstenite::tungstenite::http::Response<Option<Vec<u8>>>,
+    ),
+    tokio_tungstenite::tungstenite::Error,
+> {
     let url = format!("ws://{}/", daemon.server.local_addr);
 
     let mut request = url.into_client_request().expect("request builds");
@@ -124,21 +151,11 @@ async fn connect(
         .insert("origin", HeaderValue::from_str(origin).expect("origin"));
     request.headers_mut().insert(
         "sec-websocket-protocol",
-        HeaderValue::from_static(LAYER_SUBPROTOCOL),
+        // Owned: HeaderValue is not 'static over a runtime string.
+        HeaderValue::from_str(&subprotocol).expect("subprotocol"),
     );
 
-    let (client, response) = tokio_tungstenite::connect_async(request).await?;
-
-    // The daemon must echo the subprotocol — the version handshake.
-    assert_eq!(
-        response
-            .headers()
-            .get("sec-websocket-protocol")
-            .and_then(|v| v.to_str().ok()),
-        Some(LAYER_SUBPROTOCOL)
-    );
-
-    Ok(client)
+    tokio_tungstenite::connect_async(request).await
 }
 
 /// The origin-gated connect: pre-allows the origin first.
@@ -767,4 +784,44 @@ async fn hello_from(client: &mut Client, origin: &str) {
     let welcome = next_message(client).await;
     assert_eq!(welcome["type"], "welcome", "hello must lead to welcome");
     let _ = next_message(client).await; // sources snapshot follows
+}
+
+/* The one version number: mismatch is reported, not hidden ------- */
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_newer_client_gets_the_daemons_number_not_a_refusal() {
+    let daemon = spawn(Arc::new(AllowAll)).await;
+
+    // A v99 client (us, after a bump, talking to an old daemon):
+    // the upgrade completes, the daemon names its number, closes.
+    let (mut client, response) =
+        connect_raw(&daemon, ALLOWED_ORIGIN, "amphitheater-audio-v99".to_owned())
+            .await
+            .expect("mismatched family still upgrades");
+
+    // Their subprotocol is echoed back — the browser needs the echo
+    // to open at all.
+    assert_eq!(
+        response
+            .headers()
+            .get("sec-websocket-protocol")
+            .and_then(|v| v.to_str().ok()),
+        Some("amphitheater-audio-v99")
+    );
+
+    let first = next_message(&mut client).await;
+    assert_eq!(first["type"], "unsupported-protocol");
+    assert_eq!(first["protocol"], LAYER_PROTOCOL_VERSION);
+
+    let _ = daemon.server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_foreign_subprotocol_is_refused_before_upgrade() {
+    let daemon = spawn(Arc::new(AllowAll)).await;
+
+    let refused = connect_raw(&daemon, ALLOWED_ORIGIN, "not-our-protocol".to_owned()).await;
+    assert!(refused.is_err(), "not our tenant: no upgrade at all");
+
+    let _ = daemon.server.shutdown().await;
 }

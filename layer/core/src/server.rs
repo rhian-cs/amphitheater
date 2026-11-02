@@ -23,7 +23,10 @@ use crate::allowlist::Allowlist;
 use crate::audio::AudioCore;
 use crate::engine::{Engine, EngineEvent};
 use crate::pairing::PairingPolicy;
-use crate::protocol::{LAYER_DAEMON_NAME, LAYER_SUBPROTOCOL, LayerHealth};
+use crate::protocol::{
+    DaemonMessage, LAYER_DAEMON_NAME, LAYER_PROTOCOL_VERSION, LayerHealth, layer_subprotocol,
+    parse_subprotocol,
+};
 use crate::session::{Registry, SessionCtx, ToClient, run_session};
 use crate::status::{ServerState, StatusSink};
 
@@ -256,14 +259,27 @@ async fn session_endpoint(
     headers: HeaderMap,
     upgrade: WsUpgrade,
 ) -> Response {
-    // The subprotocol is the version handshake's first half — a
-    // client not speaking v1 is refused before anything else.
+    // The subprotocol names the client's protocol number (the one
+    // version the system has). Not ours at all → not our tenant. Ours
+    // but a different number → complete the upgrade and say which
+    // number we speak, so the client can tell which side is stale.
     let offered = headers
         .get(header::SEC_WEBSOCKET_PROTOCOL)
-        .and_then(|value| value.to_str().ok());
-    if offered != Some(LAYER_SUBPROTOCOL) {
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let offered_version = parse_subprotocol(offered);
+    let Some(client_version) = offered_version else {
         tracing::warn!("session: refused — wrong subprotocol ({offered:?})");
         return error_page(StatusCode::BAD_REQUEST, "wrong subprotocol");
+    };
+    if client_version != LAYER_PROTOCOL_VERSION {
+        tracing::warn!(
+            "session: protocol mismatch — client v{client_version}, daemon v{LAYER_PROTOCOL_VERSION}"
+        );
+        // Echo THEIR subprotocol so the browser opens the socket;
+        // the first frame carries our number, then we close.
+        let echo = offered.to_owned();
+        return upgrade.protocols([echo]).on_upgrade(refuse_protocol);
     }
 
     // The origin gate: the browser always sends Origin on WS. The
@@ -295,7 +311,7 @@ async fn session_endpoint(
     };
 
     upgrade
-        .protocols([LAYER_SUBPROTOCOL])
+        .protocols([layer_subprotocol()])
         .on_upgrade(move |socket| async move {
             // The single-client rule (plan §10.6): the upgrade costs
             // nothing; the slot is taken here, first come first held.
@@ -339,6 +355,20 @@ async fn decide_pairing(state: &AppState, origin: &str) -> bool {
 
 fn error_page(status: StatusCode, reason: &str) -> Response {
     (status, reason.to_owned()).into_response()
+}
+
+// The version-mismatch client's answer: our protocol number, then
+// close. No origin gate first — pairing a client we'll immediately
+// drop would only confuse the user with a dialog.
+async fn refuse_protocol(mut socket: WebSocket) {
+    let _ = socket
+        .send(Message::Text(
+            serde_json::to_string(&DaemonMessage::unsupported_protocol())
+                .unwrap_or_default()
+                .into(),
+        ))
+        .await;
+    let _ = socket.send(Message::Close(None)).await;
 }
 
 // The loser's message: sent on its own socket, then closed. The

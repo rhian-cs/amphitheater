@@ -64,6 +64,18 @@
     "title": "Settings",
     "changeInstance": "Change instance",
     "back": "Back",
+    "layer": {
+      "heading": "Audio Layer",
+      "checking": "Looking for the Audio Layer on this computer…",
+      "missing": "Not installed or not running — start the Audio Layer, or install it to share app audio.",
+      "ready": "The Audio Layer is running.",
+      "connecting": "Testing the connection — if the daemon shows a pairing prompt, choose Allow or Deny there.",
+      "denied": "The browser is blocking local network access — allow it in the site settings, then test again.",
+      "failed": "Couldn't connect — the daemon may be busy with another tab, or this site isn't allowed. The tray menu shows allowed sites.",
+      "ok": "Connected — the Audio Layer works with this site.",
+      "recheck": "Check again",
+      "test": "Test connection"
+    },
     "instancesHeading": "Instances",
     "aboutLink": "About Amphitheater →"
   },
@@ -257,7 +269,8 @@
           "cancel": "Stop connecting",
           "absent": "No Audio Layer detected on this computer — install it to share app audio.",
           "denied": "This site can't reach the Audio Layer. Allow local network access in the browser's site settings, then reopen this dialog.",
-          "old": "The Audio Layer on this computer is outdated — update it to share app audio.",
+          "daemonOld": "The Audio Layer on this computer is too old for this page — download the latest version.",
+          "clientOld": "This page is older than the Audio Layer — reload it.",
           "failed": "Couldn't connect to the Audio Layer."
         },
         "errors": {

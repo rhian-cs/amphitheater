@@ -1,0 +1,79 @@
+# The Audio Layer
+
+The Audio Layer is a small tray daemon that gives the **browser** the
+one power it doesn't have on its own: capturing the audio of
+*individual applications* — one app's sound in a share, without the
+rest of the desktop. It is the browser-side twin of the desktop
+app's per-app audio, built on the same captured-audio path, and it
+never touches the microphone (screen audio only, same rule as
+everywhere in Amphitheater).
+
+It talks only to pages you allow, on one loopback port, and only
+while a share is active.
+
+## How it works
+
+```
+┌────────────┐  WebSocket (loopback, port 58823)  ┌──────────────┐
+│  browser    │ ◄──────────────────────────────► │  the daemon   │
+│  (a room)   │   PCM frames, app list, pairing   │  (tray icon)  │
+└────────────┘                                    └──────┬───────┘
+                                                  PipeWire / WASAPI
+                                                  per-app taps
+```
+
+- The page probes `http://127.0.0.1:58823/health` (Chrome's
+  local-network-access prompt appears the first time).
+- The first connect from a site pops a **pairing dialog** — Allow or
+  Deny. Allow is remembered per site and revocable from the tray.
+- Once paired, the share dialog's *App audio* section lists which
+  apps are playing sound; pick some, and only they are shared.
+- Audio flows **only while a share is active**. No session, no taps.
+
+The tray shows the brand icon at all times; its menu's status line
+says what's happening — *sharing: Firefox → your-site, for 3 min* —
+and carries the gate: allowed sites (each removable), start-with-
+system, open logs, quit.
+
+## Getting it
+
+Ready-made binaries live on [the project's GitHub
+Releases](https://github.com/rhian-cs/amphitheater/releases) (while
+the repository is private, sign in to download): a Linux tar and a
+Windows zip, each with checksums.
+
+From a source checkout, build and install on Linux:
+
+```sh
+cd layer
+cargo build --release -p amphitheater-layer-app --features engine
+```
+
+or install it the managed way from the repository root:
+
+```sh
+pnpm install:layer:linux
+```
+
+Build requirements are one package: `pipewire-devel` (Fedora) /
+`libpipewire-0.3-dev` (Debian). Building for Windows from Linux is
+documented in `layer/README.md`.
+
+## Compatibility
+
+One version number governs the wire: the **protocol version**,
+carried by the WebSocket subprotocol and the welcome message. If the
+daemon and a page ever disagree, the daemon says which number it
+speaks and the page tells you which side to update — "the Audio
+Layer is too old" or "reload this page". Nothing breaks silently.
+
+## Privacy notes
+
+- The daemon **refuses** origins you haven't allowed; Deny is always
+  available and never remembered as a grant.
+- The tray's status line makes an active capture visible at a
+  glance, with the site it flows to.
+- Stopping the share (or quitting the daemon) stops all taps
+  immediately — there is no background capture.
+- The daemon's own streams never appear in the app list, and the
+  microphone is never offered, by design.

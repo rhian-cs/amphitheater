@@ -62,6 +62,16 @@ Installing the Linux build the way the AppImage installs:
 (builds with the real engine, then `install/install-linux.sh`:
 ~/.local/opt payload, ~/.local/bin link, menu entry + icon).
 
+## Protocol compatibility
+
+One number governs the wire: the protocol version (the WS
+subprotocol is derived from it). A client offering a different
+number still completes the handshake — the daemon sends one
+`unsupported-protocol` frame naming its own number and closes, so
+the page can say which side is stale ("update the layer" vs "reload
+the page"). A subprotocol outside the `amphitheater-audio-v*`
+family is a plain 400: not our tenant.
+
 ## Windows cross-build
 
 From Linux, no wine (plan §5.4). The Rust-only build (mock engine)

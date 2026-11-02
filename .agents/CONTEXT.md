@@ -46,8 +46,13 @@ pairing dialog (zenity/kdialog/TaskDialog), autostart toggles,
 log file; real engines vendored at `layer/vendor/relay-engines/`
 behind the `engine` cargo feature — built and live-verified on this
 Fedora machine via pipewire-devel; Windows xwin .exe builds (engine
-cross needs clang). `install:layer:linux` root script). AL4
-implemented, review pending. v0.1.0 released: Linux
+cross needs clang). `install:layer:linux` root script). AL4 landed (`5839fd2`).
+AL5 (release pipeline `layer` job, one-number version handshake —
+the protocol number is the ONLY compatibility signal, mismatches
+are reported (`unsupported-protocol`) rather than silently refused;
+Settings Audio Layer diagnostic card that hangs up on welcome so it
+never holds the single-client slot; docs/audio-layer.md) implemented
+2026-11-02, review pending. v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack

@@ -12,7 +12,7 @@
  */
 
 import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/desktop";
-import { LAYER_DEFAULT_PORT } from "@amphi/shared/layer";
+import { LAYER_DEFAULT_PORT, protocolVerdict } from "@amphi/shared/layer";
 import { createAppFeed } from "./layerAppFeed";
 import {
   openLayerSocket,
@@ -33,7 +33,9 @@ export type LayerConnectionState =
   | "connected"
   | "absent"
   | "denied"
-  | "protocol-mismatch"
+  /** The one version number (protocol), by direction. */
+  | "daemon-outdated"
+  | "client-outdated"
   | "failed";
 
 export type LayerConnection = {
@@ -108,10 +110,17 @@ export function createLayerConnection(
         setState("connected");
         return;
 
-      case "protocol-mismatch":
+      case "protocol-mismatch": {
         socket = null;
-        setState("protocol-mismatch");
+        // daemon-old → "update the layer"; client-old → the page
+        // itself is stale (a tab from before a deploy).
+        setState(
+          protocolVerdict(event.daemonProtocol) === "daemon-old"
+            ? "daemon-outdated"
+            : "client-outdated",
+        );
         return;
+      }
 
       case "sources":
         feed.publish(event.sources);

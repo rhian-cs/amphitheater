@@ -18,8 +18,28 @@ import type { DesktopAudioFrame } from "./desktop.js";
 /** Bumped on any breaking wire change; the welcome carries it. */
 export const LAYER_PROTOCOL_VERSION = 1;
 
-/** The WS subprotocol; a mismatch refuses the handshake by itself. */
-export const LAYER_SUBPROTOCOL = "amphitheater-audio-v1";
+/**
+ * The WS subprotocol is derived from the protocol number — the one
+ * version this system has. A daemon with a different number still
+ * completes the upgrade and names its number in an
+ * `unsupported-protocol` frame, so the client can tell which side
+ * is old (see protocolVerdict).
+ */
+export function layerSubprotocol(version: number = LAYER_PROTOCOL_VERSION): string {
+  return `amphitheater-audio-v${version}`;
+}
+
+/** Which side of a protocol disagreement is stale — the number the
+ *  daemon reports against the number this page speaks. */
+export type ProtocolVerdict = "ok" | "daemon-old" | "client-old";
+
+export function protocolVerdict(
+  daemonProtocol: number,
+  mine: number = LAYER_PROTOCOL_VERSION,
+): ProtocolVerdict {
+  if (daemonProtocol === mine) return "ok";
+  return daemonProtocol < mine ? "daemon-old" : "client-old";
+}
 
 /**
  * The daemon's fixed loopback port (AL0: drawn from /dev/urandom,
@@ -68,6 +88,9 @@ export type LayerClientMessage =
 
 export type LayerDaemonMessage =
   | { type: "welcome"; daemon: string; protocol: number }
+  /** Instead of a welcome when the numbers disagree: this names the
+   *  daemon's number so the client can tell which side is stale. */
+  | { type: "unsupported-protocol"; protocol: number }
   | { type: "sources"; sources: LayerSource[] }
   | { type: "error"; message: string };
 
@@ -166,6 +189,15 @@ function parseSources(
   return { type: "sources", sources };
 }
 
+function parseUnsupportedProtocol(
+  record: Record<string, unknown>,
+): LayerDaemonMessage | null {
+  const protocol = record.protocol;
+  return typeof protocol === "number" && Number.isInteger(protocol)
+    ? { type: "unsupported-protocol", protocol }
+    : null;
+}
+
 function parseDaemonError(
   record: Record<string, unknown>,
 ): LayerDaemonMessage | null {
@@ -203,6 +235,8 @@ export function parseLayerDaemonMessage(
       return parseWelcome(record);
     case "sources":
       return parseSources(record);
+    case "unsupported-protocol":
+      return parseUnsupportedProtocol(record);
     case "error":
       return parseDaemonError(record);
     default:

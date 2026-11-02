@@ -192,8 +192,12 @@ describe("ShareDialog", () => {
     expect(screen.getByText(/site settings/u)).toBeDefined();
 
     cleanup();
-    renderDialog(undefined, layerOffer({ state: "protocol-mismatch" }));
-    expect(screen.getByText(/outdated/u)).toBeDefined();
+    renderDialog(undefined, layerOffer({ state: "daemon-outdated" }));
+    expect(screen.getByText(/too old/u)).toBeDefined();
+
+    cleanup();
+    renderDialog(undefined, layerOffer({ state: "client-outdated" }));
+    expect(screen.getByText(/reload it/u)).toBeDefined();
   });
 
   it("retries from a failed connect, and hides the offer once connected", () => {

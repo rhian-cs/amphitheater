@@ -15,11 +15,23 @@ use serde::{Deserialize, Serialize};
 /// `/dev/urandom`, deliberately not a human-picked number).
 pub const LAYER_DEFAULT_PORT: u16 = 58823;
 
-/// The WS subprotocol; a mismatch refuses the handshake by itself.
-pub const LAYER_SUBPROTOCOL: &str = "amphitheater-audio-v1";
-
-/// Bumped on any breaking wire change; the welcome carries it.
+/// Bumped on any breaking wire change; the welcome carries it. This
+/// is the ONE version the system has (maintainer ruling, AL5): the
+/// subprotocol is derived from it, and a disagreement is reported,
+/// not just refused — see [`layer_subprotocol`] and
+/// [`parse_subprotocol`].
 pub const LAYER_PROTOCOL_VERSION: u32 = 1;
+
+/// The subprotocol string for this daemon's protocol number.
+pub fn layer_subprotocol() -> String {
+    format!("amphitheater-audio-v{LAYER_PROTOCOL_VERSION}")
+}
+
+/// The version inside an `amphitheater-audio-v<N>` offer, or None
+/// when the offer isn't ours at all (wrong tenant on the port).
+pub fn parse_subprotocol(offered: &str) -> Option<u32> {
+    offered.strip_prefix("amphitheater-audio-v")?.parse().ok()
+}
 
 /// What `/health` must report as `name` — the port's proof of tenant.
 pub const LAYER_DAEMON_NAME: &str = "amphitheater-audio-layer";
@@ -69,15 +81,35 @@ pub enum ClientMessage {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum DaemonMessage {
-    Welcome { daemon: String, protocol: u32 },
-    Sources { sources: Vec<LayerSource> },
-    Error { message: String },
+    Welcome {
+        daemon: String,
+        protocol: u32,
+    },
+    /// Sent instead of a welcome when the client speaks another
+    /// protocol number: this names OURS so the client can tell
+    /// which side is stale, then we close.
+    #[serde(rename = "unsupported-protocol")]
+    UnsupportedProtocol {
+        protocol: u32,
+    },
+    Sources {
+        sources: Vec<LayerSource>,
+    },
+    Error {
+        message: String,
+    },
 }
 
 impl DaemonMessage {
     pub fn welcome(daemon: &str) -> Self {
         DaemonMessage::Welcome {
             daemon: daemon.to_owned(),
+            protocol: LAYER_PROTOCOL_VERSION,
+        }
+    }
+
+    pub fn unsupported_protocol() -> Self {
+        DaemonMessage::UnsupportedProtocol {
             protocol: LAYER_PROTOCOL_VERSION,
         }
     }

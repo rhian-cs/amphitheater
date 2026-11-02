@@ -79,8 +79,11 @@ function LayerConnectBody({
     case "denied":
       return <LayerNote>{t("room.live.share.layer.denied")}</LayerNote>;
 
-    case "protocol-mismatch":
-      return <LayerNote>{t("room.live.share.layer.old")}</LayerNote>;
+    case "daemon-outdated":
+      return <LayerNote>{t("room.live.share.layer.daemonOld")}</LayerNote>;
+
+    case "client-outdated":
+      return <LayerNote>{t("room.live.share.layer.clientOld")}</LayerNote>;
 
     case "failed":
       return (

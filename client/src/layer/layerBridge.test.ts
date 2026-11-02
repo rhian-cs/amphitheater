@@ -3,7 +3,7 @@ import type { DesktopAudioApp } from "@amphi/shared/desktop";
 import {
   LAYER_DEFAULT_PORT,
   LAYER_PROTOCOL_VERSION,
-  LAYER_SUBPROTOCOL,
+  layerSubprotocol,
   encodeLayerFrame,
 } from "@amphi/shared/layer";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
@@ -55,7 +55,7 @@ describe("layer connection flow", () => {
     const ws = await connectWelcomed();
 
     expect(ws.url).toBe(`ws://127.0.0.1:${LAYER_DEFAULT_PORT}`);
-    expect(ws.protocol).toBe(LAYER_SUBPROTOCOL);
+    expect(ws.protocol).toBe(layerSubprotocol());
     expect(ws.binaryType).toBe("arraybuffer");
     expect(JSON.parse(ws.sent[0] ?? "")).toEqual({
       type: "hello",
@@ -89,18 +89,31 @@ describe("layer connection flow", () => {
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
-  it("refuses an older daemon protocol without inventing a bridge", async () => {
+  it("reads an older daemon as daemon-outdated, no bridge", async () => {
     const connection = createLayerConnection(daemonUp);
     const pending = connection.connect();
 
     const ws = await nextSocket();
     ws.open();
-    ws.receive({ type: "welcome", daemon: "0.0.1", protocol: 0 });
+    ws.receive({ type: "unsupported-protocol", protocol: 0 });
     await pending;
 
-    expect(connection.state).toBe("protocol-mismatch");
+    expect(connection.state).toBe("daemon-outdated");
     expect(connection.bridge).toBeNull();
     expect(ws.isClosed).toBe(true);
+  });
+
+  it("reads a newer daemon as client-outdated", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const pending = connection.connect();
+
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "unsupported-protocol", protocol: 2 });
+    await pending;
+
+    expect(connection.state).toBe("client-outdated");
+    expect(connection.bridge).toBeNull();
   });
 
   it("times out a daemon that never welcomes", async () => {

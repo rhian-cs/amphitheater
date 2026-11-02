@@ -115,6 +115,13 @@
       }
     },
     {
+      "label": "unsupported-protocol",
+      "json": {
+        "type": "unsupported-protocol",
+        "protocol": 1
+      }
+    },
+    {
       "label": "sources",
       "json": {
         "type": "sources",

@@ -86,6 +86,19 @@ function onServerData(chunk) {
     const message = JSON.parse(payload.toString("utf8"));
     received.push(message);
 
+    // A daemon with a different protocol number names it and closes
+    // (the one-version rule) — report that instead of a generic fail.
+    if (message.type === "unsupported-protocol") {
+      clearTimeout(guard);
+      isClosed = true;
+      socket.end();
+      finish(
+        false,
+        `daemon speaks protocol v${message.protocol}, this tool speaks v1`,
+      );
+      return;
+    }
+
     // The dance runs once: the initial push answers, then one
     // refresh round-trip, then stop and close.
     if (message.type === "sources" && !didSelect) {

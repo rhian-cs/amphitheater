@@ -50,7 +50,10 @@ export default withMermaid({
       },
       {
         text: "Desktop",
-        items: [{ text: "The desktop app (Linux)", link: "/desktop" }],
+        items: [
+          { text: "The desktop app (Linux)", link: "/desktop" },
+          { text: "The Audio Layer", link: "/audio-layer" },
+        ],
       },
     ],
 

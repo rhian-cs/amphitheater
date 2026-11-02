@@ -3,7 +3,7 @@ import {
   LAYER_DAEMON_NAME,
   LAYER_DEFAULT_PORT,
   LAYER_PROTOCOL_VERSION,
-  LAYER_SUBPROTOCOL,
+  layerSubprotocol,
   decodeLayerFrame,
   encodeLayerFrame,
   layerHealthUrl,
@@ -23,7 +23,8 @@ describe("layer urls + constants", () => {
 
   it("pins the protocol identity", () => {
     expect(LAYER_DEFAULT_PORT).toBe(58823);
-    expect(LAYER_SUBPROTOCOL).toBe("amphitheater-audio-v1");
+    expect(layerSubprotocol()).toBe("amphitheater-audio-v1");
+    expect(layerSubprotocol()).toBe(`amphitheater-audio-v${LAYER_PROTOCOL_VERSION}`);
     expect(LAYER_PROTOCOL_VERSION).toBe(1);
     expect(LAYER_DAEMON_NAME).toBe("amphitheater-audio-layer");
   });
@@ -123,10 +124,14 @@ describe("parseLayerClientMessage", () => {
 });
 
 describe("parseLayerDaemonMessage", () => {
-  it("accepts the three messages", () => {
+  it("accepts the four messages", () => {
     expect(
       parseLayerDaemonMessage({ type: "welcome", daemon: "0.1", protocol: 1 }),
     ).toEqual({ type: "welcome", daemon: "0.1", protocol: 1 });
+    expect(
+      parseLayerDaemonMessage({ type: "unsupported-protocol", protocol: 2 }),
+    ).toEqual({ type: "unsupported-protocol", protocol: 2 });
+    expect(parseLayerDaemonMessage({ type: "unsupported-protocol" })).toBeNull();
     expect(
       parseLayerDaemonMessage({
         type: "sources",

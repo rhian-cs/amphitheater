@@ -11,8 +11,8 @@
 import type { DesktopAudioFrame } from "@amphi/shared/desktop";
 import {
   LAYER_PROTOCOL_VERSION,
-  LAYER_SUBPROTOCOL,
   decodeLayerFrame,
+  layerSubprotocol,
   layerWsUrl,
   parseLayerDaemonMessage,
   type LayerClientMessage,
@@ -21,7 +21,9 @@ import {
 
 export type LayerSocketEvent =
   | { type: "welcomed"; daemon: string }
-  | { type: "protocol-mismatch" }
+  /** The daemon's protocol number came back with the disagreement —
+   *  the connection turns it into daemon-old/client-old states. */
+  | { type: "protocol-mismatch"; daemonProtocol: number }
   | { type: "sources"; sources: LayerSource[] }
   | { type: "frame"; frame: DesktopAudioFrame }
   | { type: "daemon-error"; message: string }
@@ -66,7 +68,7 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
     onEvent,
   } = options;
 
-  const ws = new webSocket(layerWsUrl(port), LAYER_SUBPROTOCOL);
+  const ws = new webSocket(layerWsUrl(port), layerSubprotocol());
   // Binary PCM arrives as ArrayBuffers, not Blobs.
   ws.binaryType = "arraybuffer";
 
@@ -166,6 +168,9 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
       case "welcome":
         onWelcome(message.daemon, message.protocol);
         return;
+      case "unsupported-protocol":
+        onUnsupported(message.protocol);
+        return;
       case "sources":
         onEvent({ type: "sources", sources: message.sources });
         return;
@@ -184,12 +189,23 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
       );
       detach();
       ws.close();
-      onEvent({ type: "protocol-mismatch" });
+      onEvent({ type: "protocol-mismatch", daemonProtocol: protocol });
       settle();
       return;
     }
 
     onEvent({ type: "welcomed", daemon });
+    settle();
+  };
+
+  /** The daemon's structured refusal — it names its number, then
+   *  closes; we report and follow. */
+  const onUnsupported = (protocol: number): void => {
+    clearWelcomeTimer();
+    log(`daemon speaks protocol v${protocol}, page v${LAYER_PROTOCOL_VERSION}`);
+    detach();
+    ws.close();
+    onEvent({ type: "protocol-mismatch", daemonProtocol: protocol });
     settle();
   };
 

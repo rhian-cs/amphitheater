@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { isDesktopClient } from "../desktop";
 import { BackLink } from "../components/BackLink";
 import { InstanceChooser } from "./InstanceChooser";
+import { LayerStatusCard } from "./LayerStatusCard";
 
 /**
  * Settings, D3 shape — the page is deliberately small: which instance
@@ -36,6 +37,10 @@ export function SettingsPage() {
           </div>
         </section>
       )}
+
+      {/* The layer is a browser feature; the desktop shell has its
+          own audio path and no daemon to diagnose. */}
+      {!desktop && <LayerStatusCard />}
 
       <p className="mt-10">
         <Link to="/about" className="text-primary-strong underline">

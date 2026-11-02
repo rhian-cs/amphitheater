@@ -5014,3 +5014,56 @@ Worth noting: the decoder script's first two bugs were found by
 its own round-trip run — chunk type sliced 1 byte vs 4-byte
 comparison, and one mangled expression in the PNG writer. The
 generated 32px PNG re-decodes correctly.
+
+## 2026-11-02 — Task 12 AL5: one version number, Settings row, release pipeline, docs
+
+**The one-version ruling (maintainer, mid-slice):** compatibility is
+the protocol number — nothing else. The planned welcome-vs-min-daemon
+semver advisory was built for an hour and then deleted; a second
+number that can drift against the first is a design bug. What the
+number now does:
+
+- The WS subprotocol is *derived* from it
+  (`layerSubprotocol()` / `layer_subprotocol()`), not a second
+  constant.
+- A version-mismatched client still gets its upgrade completed — the
+  daemon echoes the client's own subprotocol (browsers refuse an
+  un-echoed one), sends one `unsupported-protocol` frame naming the
+  daemon's number, closes. No origin gate first: pairing a client
+  we're about to drop would just confuse the user with a dialog.
+- The client turns the numbers into states:
+  `daemon-outdated` ("download the latest version") and
+  `client-outdated` ("reload this page") — the share dialog
+  narrates both. A foreign subprotocol is still a plain 400.
+- Golden fixtures + parser tests grew the fourth daemon message;
+  two new integration tests pin the mismatch round-trip (echo,
+  frame, close) and the foreign-protocol refusal. Core's
+  dev-dependencies now own `rt-multi-thread` — the AL4 tests had
+  silently borrowed the feature from the app crate via workspace
+  feature unification, and a `-p core` run fell over.
+- Copy ruling (maintainer): **no releases link** in the client —
+  "download the latest version" as text, nothing clickable.
+
+**Settings gets its Audio Layer row** (browser only — the desktop
+shell has its own audio path): a diagnostic card, probe on mount
+(running / not installed or not running + re-check) and a Test
+connection button that connects, reads the welcome, and **hangs up
+immediately** — the single-client rule means a Settings page must
+never hold the slot a room needs. Refused origins land on failed
+with tray-menu guidance; the LNA-denied and both outdated states
+carry their own lines. 5 tests, fake-probe + fake-socket seams,
+creation-only deps per the useLayerAudio pattern.
+
+**Release pipeline:** a fourth `layer` job (needs checks + appimage
+— the appimage job creates the release, layer uploads into it):
+pinned rust-toolchain@v1 SHA, apt pipewire headers + clang + llvm,
+pinned cargo-xwin 0.23.1, full rust gates, both engine builds
+(Linux native, Windows cross), tar + zip + sha256s uploaded as
+sign-in-only assets — same rule-5 license posture as the AppImage.
+
+**Docs:** `docs/audio-layer.md` (what/why, diagram, pairing,
+privacy notes, one-version paragraph) + sidebar under Desktop.
+
+Gates: cargo 36+4 (two new mismatch tests), clippy 0 both targets,
+fmt clean, client 417 + typecheck + oxlint at baseline, docs build
+clean, live dev-client smoke OK, both engine release builds.

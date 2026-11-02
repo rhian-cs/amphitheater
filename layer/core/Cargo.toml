@@ -12,6 +12,9 @@ tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 
 [dev-dependencies]
+# rt-multi-thread: the integration tests' flavor — a package-scoped
+# run (-p core) must not borrow the feature from the app crate.
+tokio = { version = "1", features = ["rt-multi-thread"] }
 futures-util = "0.3"
 tokio-tungstenite = "0.28"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
