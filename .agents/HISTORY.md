@@ -5137,3 +5137,35 @@ binds comctl32 only for muda's v5-era subclass helpers
 polish is wanted: embed an application manifest (and the exe icon)
 via the `winresource` crate — standard tool, works from Linux —
 then TaskDialog's labeled Allow/Deny buttons can return.
+
+## 2026-11-02 — Server CSP was blocking the layer probe entirely
+
+Third Windows-test finding, and the first cross-cutting one: the
+page's own CSP refused the daemon probe before it left the browser
+("Connecting to http://127.0.0.1:58823/health violates
+default-src 'self'"). Helmet's defaults ship no connect-src, so
+`default-src 'self'` caught the loopback fetch — and would have
+caught the WebSocket next. Not Windows-specific: this is the first
+time the probe ran from a real served page at all (Node dev-client
+smokes never see CSP; vitest fakes bypass it) — Linux Chrome would
+fail identically. The whole browser half of the layer had only ever
+been proven under test seams.
+
+Fix (server/src/app.ts): helmet registered with explicit
+directives — helmet's real defaults spread via
+`contentSecurityPolicy.getDefaultDirectives()` (the @fastify/helmet
+types don't re-export the helper; one commented cast), then
+`connect-src 'self' http://127.0.0.1:58823 ws://127.0.0.1:58823`
+(built from LAYER_DEFAULT_PORT — no drift), and
+`upgrade-insecure-requests` REMOVED: it rewrites plain-HTTP
+subresource URLs to https before connect-src matches, and the
+daemon is HTTP-only on loopback with no spec carve-out. The app
+ships no http subresources, so the removal costs nothing.
+`server/test/csp.test.ts` pins both properties (2 tests, live
+header verified by curl). Note: a daemon on a custom
+AMPHI_LAYER_PORT won't match the CSP entry — default-port
+deployments only, documented here.
+
+Implication for the test pass: the fix must be DEPLOYED wherever
+the page is served before the browser probe can pass; the daemon
+zip needs no rebuild.

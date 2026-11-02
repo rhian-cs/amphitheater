@@ -2,6 +2,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import websocket from "@fastify/websocket";
 import Fastify, { type FastifyInstance } from "fastify";
+import { LAYER_DEFAULT_PORT } from "@amphi/shared/layer";
 import { MAX_MESSAGE_BYTES } from "@amphi/shared/protocol";
 import type { TransportListenIp } from "mediasoup/types";
 import { type Auth } from "./auth.js";
@@ -133,7 +134,41 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     media.close();
   });
 
-  await app.register(helmet);
+  // Helmet's defaults carry `default-src 'self'` with no connect-src —
+  // which CSP-blocks the Audio Layer's loopback probe and WebSocket
+  // before they leave the page (found in the first real browser
+  // pass; the dev-client smokes never see CSP). Two directives:
+  //  - connect-src gains the daemon's fixed loopback port, http for
+  //    the /health fetch, ws for the session;
+  //  - upgrade-insecure-requests is REMOVED — it rewrites http(s)
+  //    subresource URLs to https before connect-src matches, and the
+  //    daemon is plain HTTP on loopback (no spec carve-out). The
+  //    app ships no http subresources, so removing it costs nothing.
+  const layerLoopback = [
+    `http://127.0.0.1:${LAYER_DEFAULT_PORT}`,
+    `ws://127.0.0.1:${LAYER_DEFAULT_PORT}`,
+  ];
+
+  // @fastify/helmet's types don't re-export helmet's helpers; the
+  // runtime attaches them. Spreading the real defaults beats
+  // copying them (helmet can evolve; a copy can't).
+  const cspHelpers = (
+    helmet as unknown as {
+      contentSecurityPolicy: {
+        getDefaultDirectives(): Record<string, string[]>;
+      };
+    }
+  ).contentSecurityPolicy;
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        ...cspHelpers.getDefaultDirectives(),
+        "connect-src": ["'self'", ...layerLoopback],
+        "upgrade-insecure-requests": null,
+      },
+    },
+  });
 
   // Cross-origin REST for the desktop shell (5b): the app://shell
   // origin — plus the dev Vite origins and any env extras — gets real
