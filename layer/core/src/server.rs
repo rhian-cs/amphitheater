@@ -25,6 +25,7 @@ use crate::engine::{Engine, EngineEvent};
 use crate::pairing::PairingPolicy;
 use crate::protocol::{LAYER_DAEMON_NAME, LAYER_SUBPROTOCOL, LayerHealth};
 use crate::session::{Registry, SessionCtx, ToClient, run_session};
+use crate::status::{ServerState, StatusSink};
 
 pub struct ServerConfig {
     /// The port from the plan constant, or an override
@@ -34,10 +35,29 @@ pub struct ServerConfig {
     pub daemon_version: String,
     /// Where the allowlist persists; None = in-memory (tests).
     pub allowlist_path: Option<PathBuf>,
-    /// How unknown origins get their yes/no (AL3: headless deny).
+    /// How unknown origins get their yes/no (AL3: headless deny;
+    /// AL4: the tray's dialog policy).
     pub pairing: Arc<dyn PairingPolicy>,
     /// The capture engine (mock in tests and --engine mock).
     pub engine: Box<dyn Engine + Send>,
+    /// Where tray/test-visible state transitions go. The pairing
+    /// policy may hold the same sink (it sets [`ServerState::Pending`]).
+    pub status: StatusSink,
+}
+
+impl Default for ServerConfig {
+    /// A configuration with no persistence and a deny-everything
+    /// policy — the pieces tests override piecewise.
+    fn default() -> Self {
+        Self {
+            port: 0,
+            daemon_version: String::new(),
+            allowlist_path: None,
+            pairing: Arc::new(crate::pairing::DenyNewOrigins),
+            engine: Box::new(crate::engine::mock_engine().0),
+            status: StatusSink::channel(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -47,6 +67,7 @@ struct AppState {
     pairing: Arc<dyn PairingPolicy>,
     core: Arc<AudioCore>,
     registry: Arc<Registry>,
+    status: StatusSink,
 }
 
 /// What the operator (tests, later the tray) holds: the bound
@@ -79,6 +100,17 @@ impl ServerHandle {
         self.state.allowlist.is_allowed(origin).await
     }
 
+    /// The allowlist snapshot (the tray's Allowed-sites menu).
+    pub async fn allowed_origins(&self) -> Vec<String> {
+        self.state.allowlist.origins().await
+    }
+
+    /// The tray/tests observe the daemon: Idle → (Pending) →
+    /// Connected → Capturing → …
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<ServerState> {
+        self.state.status.subscribe()
+    }
+
     /// Graceful stop: sessions drain, the engine is torn down and
     /// joined (no callbacks after this returns).
     pub async fn shutdown(self) {
@@ -107,6 +139,7 @@ pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
         pairing: config.pairing,
         registry: Arc::new(Registry::new()),
         core: Arc::clone(&core),
+        status: config.status,
     };
 
     // The dispatcher: engine events → the live session, with the
@@ -156,7 +189,11 @@ pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
 fn dispatch_event(state: &AppState, event: EngineEvent) {
     match event {
         EngineEvent::Sources(sources) => {
-            let sources: Vec<_> = sources.iter().map(|s| s.into()).collect();
+            let sources: Vec<_> = sources
+                .iter()
+                .filter(|s| !crate::audio::is_own_process(s.pid))
+                .map(|s| s.into())
+                .collect();
             state
                 .registry
                 .send(ToClient::Message(crate::protocol::DaemonMessage::Sources {
@@ -172,6 +209,9 @@ fn dispatch_event(state: &AppState, event: EngineEvent) {
 
         EngineEvent::Error(message) => {
             tracing::warn!("engine error: {message}");
+            state.status.set(ServerState::Faulted {
+                reason: message.clone(),
+            });
             state
                 .registry
                 .send(ToClient::Message(crate::protocol::DaemonMessage::error(
@@ -242,6 +282,7 @@ async fn session_endpoint(
 
     if !allowed {
         tracing::warn!("session: refused — origin {origin} not allowed");
+        state.status.set(ServerState::Idle);
         return error_page(StatusCode::FORBIDDEN, "origin not allowed");
     }
 
@@ -250,6 +291,7 @@ async fn session_endpoint(
         daemon_version: (*state.daemon_version).clone(),
         core: Arc::clone(&state.core),
         registry: Arc::clone(&state.registry),
+        status: state.status.clone(),
     };
 
     upgrade
@@ -266,6 +308,9 @@ async fn session_endpoint(
                 return;
             }
 
+            state.status.set(ServerState::Connected {
+                origin: origin.clone(),
+            });
             run_session(socket, ctx, rx).await;
         })
 }
@@ -286,6 +331,7 @@ async fn decide_pairing(state: &AppState, origin: &str) -> bool {
         }
         crate::pairing::Decision::Deny => {
             tracing::warn!("pairing: denied {origin}");
+            state.status.set(ServerState::Idle);
             false
         }
     }

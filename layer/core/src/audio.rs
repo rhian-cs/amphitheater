@@ -84,8 +84,33 @@ impl AudioCore {
         cell.engine
             .list_sources()
             .iter()
+            .filter(|source| !is_own_process(source.pid))
             .map(|source| source.into())
             .collect()
+    }
+
+    /// The tray tooltip's names for a selection: what a share would
+    /// tap, resolved against the visible (own-excluded) snapshot.
+    pub fn selection_names(&self, mode: SelectionMode, ids: &[String]) -> Vec<String> {
+        let sources = self.list_sources();
+
+        let names: Vec<String> = match mode {
+            SelectionMode::None => return vec![],
+            SelectionMode::All => sources.into_iter().map(|s| s.name).collect(),
+            SelectionMode::Ids => sources
+                .into_iter()
+                .filter(|s| ids.iter().any(|id| id == &s.id))
+                .map(|s| s.name)
+                .collect(),
+        };
+
+        const MAX_NAMES: usize = 4;
+        if names.len() > MAX_NAMES {
+            let mut capped = names[..MAX_NAMES].to_vec();
+            capped.push("…".to_owned());
+            return capped;
+        }
+        names
     }
 
     /// Applies a client selection. Err carries a client-facing error
@@ -95,7 +120,12 @@ impl AudioCore {
             SelectionMode::None => vec![],
             SelectionMode::All => {
                 let cell = lock_engine(&self.engine);
-                cell.engine.list_sources().iter().map(|s| s.id).collect()
+                cell.engine
+                    .list_sources()
+                    .iter()
+                    .filter(|s| !is_own_process(s.pid))
+                    .map(|s| s.id)
+                    .collect()
             }
             SelectionMode::Ids => parse_ids(ids)?,
         };
@@ -126,6 +156,16 @@ impl AudioCore {
     pub fn shutdown(&self) {
         lock_engine(&self.engine).engine.stop();
     }
+}
+
+/// The daemon's own tap streams appear as sources the moment a
+/// selection goes up (they are pipewire nodes like any other).
+/// Feeding them back would offer the layer its own audio as an
+/// app — the AL3 real-engine smoke caught exactly that. Own
+/// streams (by pid) are invisible everywhere: snapshot, pushes,
+/// select-all.
+pub fn is_own_process(pid: u32) -> bool {
+    pid == std::process::id()
 }
 
 fn parse_ids(ids: &[String]) -> Result<Vec<u32>, String> {

@@ -15,12 +15,15 @@ export type LayerConnectProps = {
   state: LayerConnectionState;
   permission: LayerPermission | "unknown";
   onConnect: () => void;
+  /** The pairing window's exit (only meaningful while connecting). */
+  onDisconnect?: () => void;
 };
 
 export function LayerConnect({
   state,
   permission,
   onConnect,
+  onDisconnect,
 }: LayerConnectProps) {
   const { t } = useTranslation();
 
@@ -33,12 +36,18 @@ export function LayerConnect({
         state={state}
         permission={permission}
         onConnect={onConnect}
+        onDisconnect={onDisconnect}
       />
     </fieldset>
   );
 }
 
-function LayerConnectBody({ state, permission, onConnect }: LayerConnectProps) {
+function LayerConnectBody({
+  state,
+  permission,
+  onConnect,
+  onDisconnect,
+}: LayerConnectProps) {
   const { t } = useTranslation();
 
   // Permission denied up front (no auto-connect happened): the fix
@@ -50,7 +59,19 @@ function LayerConnectBody({ state, permission, onConnect }: LayerConnectProps) {
   switch (state) {
     case "probing":
     case "connecting":
-      return <LayerNote>{t("room.live.share.layer.connecting")}</LayerNote>;
+      // The daemon may be holding the handshake for its pairing
+      // dialog — the copy says where to look, the button is the way
+      // out of the (minutes-long) pairing window.
+      return (
+        <div className="flex flex-col gap-2">
+          <LayerNote>{t("room.live.share.layer.connecting")}</LayerNote>
+          {onDisconnect ? (
+            <LayerButton onConnect={onDisconnect}>
+              {t("room.live.share.layer.cancel")}
+            </LayerButton>
+          ) : null}
+        </div>
+      );
 
     case "absent":
       return <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>;

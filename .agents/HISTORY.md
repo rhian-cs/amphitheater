@@ -4883,3 +4883,134 @@ the daemon lists the host app's own streams (the server's
 no exclusions field and the daemon has no tagOwnStreams equivalent;
 the client picker will offer the instance's own audio back to users
 until filtered (daemon-side skip-by-own-pid is the cheap fix).
+
+## 2026-11-02 — Task 12 AL4: tray, pairing dialog, autostart, Windows cross-build
+
+Slice 4 of the Audio Layer plan (`.scratch/AUDIO-LAYER.md` §8.4):
+the daemon grows its face — the §5.4 tray — and its Windows build.
+
+**Core (layer/core):**
+- `status.rs`: `ServerState` (Idle/Pending/Connected/Capturing/
+  Faulted) + `StatusSink` — one tokio watch channel fed at every
+  transition; the tray subscribes, tests assert. Gotcha caught by
+  tests: a watch channel with **zero receivers is closed** and
+  silently drops sends — the sink keeps a receiver alive internally
+  (`set_works_before_anyone_subscribes` pins it).
+- Session lifecycle sets the states: Connected on register,
+  Capturing (with selected app names, capped at 4) on select,
+  Connected on deselect, Idle on session end (CaptureGuard drop);
+  pairing denial restores Idle; engine errors → Faulted.
+- Own-stream filtering (the AL3 review gap): sources whose pid is
+  the daemon's are invisible everywhere — snapshot, pushes,
+  select-all (`is_own_process`). The daemon no longer offers its
+  own tap nodes back as tappable apps.
+- `ServerHandle::allowed_origins()` + `subscribe()` for the tray.
+
+**App (layer/app):**
+- Tray backends, chosen per plan §9 "whichever builds cleanest":
+  **ksni (StatusNotifier over D-Bus, pure Rust) on Linux — no GTK
+  build deps at all** — and tray-icon/muda (Win32) on Windows with
+  a PeekMessage pump thread. One shared model: `tray.rs` (snapshot,
+  menu spec, tooltip, sharing row with live duration), platform
+  files only render it. Menu per §5.4: header, sharing row, Allowed
+  sites ▸ per-site Remove, Start with system (checkable), Open
+  logs…, About, Quit. `--no-tray` runs headless. ksni spawn failure
+  (no SNI host — stock GNOME) logs and degrades; watcher-offline
+  keeps waiting for re-registration.
+- `dialogs.rs`: the pairing policy is now `DialogPolicy` — sets
+  Pending, then asks: zenity (GNOME) / kdialog (KDE) on Linux
+  (exec'd, origin as argv — no shell), TaskDialogIndirect with real
+  Allow/Deny buttons on Windows (MessageBoxW fallback without the
+  comctl32 v6 context; clippy caught a dangling-pointer bug in the
+  first version — wide strings must outlive the pointers into
+  them). No dialog tool → deny + log (AL3 headless behavior). Also
+  About (carries the rule-5 "unreleased, don't distribute" notice)
+  and Open logs (xdg-open/notepad on state-dir/layer.log).
+- Logging: stdout + file tee (`layer.log` beside the allowlist) —
+  rule 6 unchanged, but an autostarted daemon now leaves a trail
+  and Open logs has something to open.
+- `autostart.rs`: XDG autostart .desktop (Linux) / HKCU Run key
+  (windows-registry crate) — idempotent, default off (AL0 ruling 3).
+- Icons: `tools/gen-tray-icons.py` (pure stdlib) generates
+  `icons.rs` (5 RGBA states: dim/full/live-dot/?/!) + the menu PNG.
+
+**Client:** two-phase connect timeout — the pairing window (socket
+held pre-open while a human reads the dialog) defaults to 120s; the
+welcome timeout stays 4s once open. `useLayerAudio` exposes
+`disconnect`, the connecting note says where to look for the prompt
+and offers Stop connecting. (One i18n casualty repaired: the
+en.json rebuild briefly ate room.admin.confirm.cancel — restored,
+diff is now the two layer keys only.)
+
+**Packaging:** `install/install-linux.sh` mirrors install-appimage.sh
+(~/.local/opt payload, ~/.local/bin link, menu entry + icon);
+root script `install:layer:linux` builds with the real engine then
+installs. README documents tray behavior + the Windows cross-build.
+
+**Windows cross-build:** cargo-xwin (`x86_64-pc-windows-msvc`)
+builds the full binary incl. the Win32 tray — 3.9 MB .exe, clippy
+clean for the target. The real WASAPI engine cross still needs
+clang-cl (`dnf install clang`) — the one remaining manual step,
+documented.
+
+**Gates:** cargo 33 tests (13 core-lib, 17 integration incl. state
+lifecycle / pending-knock visibility / own-stream invisibility,
+3 app) + 4 goldens; clippy 0 on linux and windows targets; rustfmt
+clean; client 411/411 + typecheck + oxlint clean. Live smoke on the
+maintainer's machine (SNI host present — tray registered): pairing
+dialog with exact §5.4 copy; dismissed → Deny + 403; human Allow →
+persisted allowlist + full real-engine session (live PipeWire
+sources, select-all tapping, clean close).
+
+Post-slice addendum (same day, maintainer installed clang): the
+WASAPI engine cross attempt caught a real build.rs bug — cfg
+attributes there describe the HOST, not the cargo target, so a
+Linux→Windows build was compiling pipewire_engine.cpp; engine
+selection now reads CARGO_CFG_TARGET_OS. The cross compiler
+(clang-cl) and archiver (llvm-lib) are set by build.rs when host ≠
+target — no env vars. With `dnf install llvm` in place the chain is verified end to end:
+3.8 MB PE32+ .exe, WASAPI engine + FFI linked, clippy clean for the
+target. Runtime (tray, WASAPI capture, LNA prompt) stays a
+CAPTURE-CHECKLIST VM row; packaging note for AL5: the .exe is a
+console-subsystem binary — autostart will flash a console window
+until it gets the windows-subsystem treatment in the release pass.
+
+Simplifications noted for review: "not seen today" info on allowed
+sites (we don't track last-seen — connected-now marker only); the
+sharing row's duration updates on transitions, not on a timer
+(Windows menu is static between refreshes); no CI job — the repo has
+no push CI (docs.yml self-notes it rides the publishing decision);
+layer artifacts join release.yml at AL5 as planned.
+
+## 2026-11-02 — Task 12 AL4 revision: one brand icon, status as text
+
+Maintainer direction after the first tray pass: the tray icon is
+the Amphitheater logo, always — no state variants. State is one
+text line (menu row under the header + tooltip tail): "Not
+sharing — waiting for a site" / "Asking about origin …" /
+"Connected to origin — nothing playing" / "Sharing: apps → origin,
+for N min" / "Audio engine problem: …". The old separate sharing
+row is gone — its duration folded into the status line. Pending
+still pulses ksni NeedsAttention (host-rendered, our glyph
+untouched) so a pairing ask is noticeable.
+
+- `tools/gen-tray-icons.py` rewritten: decodes the canonical
+  `desktop/build/icon.png` (512px RGBA, electron-builder's own
+  source — so tray = favicon = desktop app) with a pure-stdlib PNG
+  decoder (zlib + unfilter), box-averages to 64px for the Rust
+  embed (HiDPI Windows areas) and 32px for the installer's
+  .desktop icon. The 5 hand-drawn glyphs are gone; `icons.rs` is
+  pure data (`APP_ICON`), the `TrayImage` type lives in tray.rs.
+- linux.rs: `icon_pixmap` is the constant logo; windows.rs builds
+  the icon once and never swaps it (refresh diffs now touch only
+  tooltip + menu).
+- Both menu builders show the status line as a disabled row.
+
+Gates re-run: cargo 5/5 suites, clippy 0 (linux + windows
+targets), fmt clean, engine-feature release builds on both
+targets, tray registers live.
+
+Worth noting: the decoder script's first two bugs were found by
+its own round-trip run — chunk type sliced 1 byte vs 4-byte
+comparison, and one mangled expression in the PNG writer. The
+generated 32px PNG re-decodes correctly.

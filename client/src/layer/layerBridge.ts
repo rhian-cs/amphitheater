@@ -59,6 +59,9 @@ export type LayerConnectionDeps = {
   probe?: () => Promise<LayerProbeResult>;
   /** Permission source; defaults to the real query. */
   permission?: () => Promise<LayerPermission>;
+  /** The pairing window (pre-open): minutes, a human reads a
+   * dialog. Default 120s. */
+  pairingTimeoutMs?: number;
   connectTimeoutMs?: number;
   log?: (...args: unknown[]) => void;
 };
@@ -73,6 +76,7 @@ export function createLayerConnection(
     webSocket,
     probe = () => probeLayer({ port }),
     permission: permissionSource = queryLayerPermission,
+    pairingTimeoutMs = 120_000,
     connectTimeoutMs = 4000,
     log = (...args: unknown[]) => console.info("[layer]", ...args),
   } = deps;
@@ -166,6 +170,7 @@ export function createLayerConnection(
       origin,
       clientVersion,
       webSocket: webSocket ?? WebSocket,
+      pairingTimeoutMs,
       connectTimeoutMs,
       log,
       onEvent: onSocketEvent,

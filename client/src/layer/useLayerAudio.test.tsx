@@ -91,6 +91,25 @@ describe("useLayerAudio connect policy", () => {
     expect(FakeWebSocket.instances).toHaveLength(0);
   });
 
+  it("disconnect bails out of the pairing window back to idle", async () => {
+    const { result } = renderHook(() => useLayerAudio(daemonUp));
+
+    act(() => result.current.connect());
+
+    // Mid-pairing: the socket exists but the daemon has not opened it.
+    const ws = await waitFor(() => {
+      const latest = FakeWebSocket.instances.at(-1);
+      expect(latest).toBeDefined();
+      return latest as FakeWebSocket;
+    });
+
+    act(() => result.current.disconnect());
+
+    expect(result.current.state).toBe("idle");
+    expect(result.current.bridge).toBeNull();
+    expect(ws.isClosed).toBe(true);
+  });
+
   it("remembers the first successful connect", async () => {
     const { result } = renderHook(() =>
       useLayerAudio({

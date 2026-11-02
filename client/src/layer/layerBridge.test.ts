@@ -124,6 +124,44 @@ describe("layer connection flow", () => {
     }
   });
 
+  it("holds an un-opened socket for the pairing window, not the welcome timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const connection = createLayerConnection({
+        ...daemonUp,
+        pairingTimeoutMs: 60_000,
+        connectTimeoutMs: 5,
+      });
+      const pending = connection.connect();
+
+      const ws = await nextSocket();
+      // The welcome timeout must NOT fire pre-open: the daemon may
+      // be holding the handshake for its pairing dialog.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(connection.state).toBe("connecting");
+
+      // The pairing window itself eventually gives up.
+      await vi.advanceTimersByTimeAsync(60_000);
+      await pending;
+
+      expect(connection.state).toBe("failed");
+      expect(ws.isClosed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("close() during the pairing window returns to idle, silently", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const pending = connection.connect();
+
+    await nextSocket();
+    connection.close();
+    await pending;
+
+    expect(connection.state).toBe("idle");
+  });
+
   it("reads an unexpected drop after welcome as failed", async () => {
     const connection = createLayerConnection(daemonUp);
     const states: string[] = [];

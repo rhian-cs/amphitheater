@@ -11,6 +11,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::audio::AudioCore;
 use crate::protocol::{AudioFrame, ClientMessage, DaemonMessage, encode_frame};
+use crate::status::{ServerState, StatusSink};
 
 /// What the dispatcher (engine events) and the server (control) push
 /// at the session; the loop turns these into WS frames.
@@ -100,6 +101,8 @@ pub struct SessionCtx {
     pub daemon_version: String,
     pub core: Arc<AudioCore>,
     pub registry: Arc<Registry>,
+    /// Tray/tests observe Idle/Connected/Capturing transitions.
+    pub status: StatusSink,
 }
 
 /// Runs one session to completion. Guarantees on the way out: the
@@ -113,6 +116,7 @@ pub async fn run_session(
     let _capture_on_exit = CaptureGuard {
         core: Arc::clone(&ctx.core),
         registry: Arc::clone(&ctx.registry),
+        status: ctx.status.clone(),
     };
 
     tracing::info!("session: hello expected from {}", ctx.origin);
@@ -232,9 +236,27 @@ async fn handle_client_text(socket: &mut WebSocket, ctx: &SessionCtx, text: &str
         }
 
         ClientMessage::Select { mode, ids } => {
-            if let Err(reason) = ctx.core.select(mode, &ids) {
-                tracing::warn!("session: select failed: {reason}");
-                let _ = send_text(socket, DaemonMessage::error(reason)).await;
+            match ctx.core.select(mode, &ids) {
+                Ok(()) => {
+                    // The tray's capturing affordance rides the
+                    // selection: taps up → Capturing, cleared →
+                    // still connected.
+                    let state = if ctx.core.is_tapping() {
+                        ServerState::Capturing {
+                            origin: ctx.origin.clone(),
+                            apps: ctx.core.selection_names(mode, &ids),
+                        }
+                    } else {
+                        ServerState::Connected {
+                            origin: ctx.origin.clone(),
+                        }
+                    };
+                    ctx.status.set(state);
+                }
+                Err(reason) => {
+                    tracing::warn!("session: select failed: {reason}");
+                    let _ = send_text(socket, DaemonMessage::error(reason)).await;
+                }
             }
         }
 
@@ -265,11 +287,13 @@ async fn send_text(socket: &mut WebSocket, message: DaemonMessage) -> Result<(),
 struct CaptureGuard {
     core: Arc<AudioCore>,
     registry: Arc<Registry>,
+    status: StatusSink,
 }
 
 impl Drop for CaptureGuard {
     fn drop(&mut self) {
         self.core.stop_capture();
         self.registry.release();
+        self.status.set(ServerState::Idle);
     }
 }

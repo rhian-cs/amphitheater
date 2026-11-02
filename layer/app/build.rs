@@ -9,7 +9,11 @@
 //!
 //! Linux: PipeWire via pkg-config (libpipewire-0.3 — Fedora package
 //! `pipewire-devel`, Debian `libpipewire-0.3-dev`). Windows: the
-//! WASAPI engine needs only the SDK (verified in AL4's cross-build).
+//! WASAPI engine needs only the SDK headers (cargo-xwin provides
+//! them; the C++ side needs clang-cl — Fedora `dnf install clang`).
+//!
+//! NOTE: cfg attributes here describe the HOST, not the target —
+//! engine selection must read CARGO_CFG_TARGET_OS.
 
 use std::path::PathBuf;
 
@@ -32,23 +36,24 @@ fn env_feature(name: &str) -> bool {
 fn build_engines(vendor: &PathBuf) {
     let shim = vendor.join("engine_ffi.cpp");
 
-    #[cfg(target_os = "linux")]
-    let (sources, pipewire) = {
-        let engine = vendor.join("pipewire_engine.cpp");
-        (vec![shim, engine], true)
+    // The target, not the host: build.rs cfgs would pick this
+    // machine's engines, cross-compile or not.
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+
+    let (sources, pipewire) = match target_os.as_str() {
+        "linux" => (vec![shim, vendor.join("pipewire_engine.cpp")], true),
+        "windows" => (vec![shim, vendor.join("wasapi_engine.cpp")], false),
+        other => {
+            println!(
+                "cargo:warning=unsupported target {other} for real engines; use --engine mock"
+            );
+            return;
+        }
     };
 
-    #[cfg(target_os = "windows")]
-    let (sources, pipewire) = {
-        let engine = vendor.join("wasapi_engine.cpp");
-        (vec![shim, engine], false)
-    };
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    {
-        println!("cargo:warning=unsupported target for real engines; use --engine mock");
-        return;
-    }
+    // cfg!() here describes the HOST (build.rs compiles for the
+    // host); CARGO_CFG_TARGET_OS names the target. Both needed.
+    let is_cross = target_os == "windows" && !cfg!(target_os = "windows");
 
     let mut build = cc::Build::new();
     build
@@ -60,6 +65,15 @@ fn build_engines(vendor: &PathBuf) {
         // missing-field-initializers noise of designated initializers.
         .warnings(false)
         .files(&sources);
+
+    // Cross-compiling the engine from Linux: clang-cl speaks MSVC
+    // C++ and finds cargo-xwin's CRT/SDK headers; llvm-lib makes the
+    // COFF archive (Fedora: `dnf install clang llvm`). Native Windows
+    // builds keep cc's defaults (cl.exe / lib.exe).
+    if is_cross {
+        build.compiler("clang-cl");
+        build.archiver("llvm-lib");
+    }
 
     if pipewire {
         // The engines are the pkg-config-using kind; probe the same

@@ -1,21 +1,30 @@
-//! The headless Amphitheater Audio Layer binary (Task 12 AL3).
-//!
-//! Everything interesting lives in `amphitheater-layer-core`; this
-//! file only decides the wiring: where state lives, which engine to
-//! use, and how to stop. The tray, pairing dialog, and install
-//! polish are AL4.
+//! The Amphitheater Audio Layer daemon (Task 12; tray + pairing as
+//! of AL4). Everything interesting lives in `amphitheater-layer-core`
+//! and the sibling modules here: this file is the wiring and the
+//! dispatcher — sockets and signals in, one loop of small decisions
+//! out.
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use amphitheater_layer_core::{ServerConfig, ServerHandle, StatusSink, serve};
+use clap::Parser;
 
 #[cfg(feature = "engine")]
 mod engine_ffi;
 
-use amphitheater_layer_core::{DenyNewOrigins, Engine, ServerConfig, serve};
-use clap::Parser;
+mod autostart;
+mod dialogs;
+mod icons;
+mod tray;
 
-/// XDG data home → the daemon's state (the allowlist). Per-user, no
-/// root anywhere.
+use dialogs::DialogPolicy;
+
+/// XDG data home → the daemon's state (allowlist, log). Per-user,
+/// no root anywhere.
 fn default_state_dir() -> PathBuf {
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -44,8 +53,8 @@ struct Cli {
     #[arg(long, env = "AMPHI_LAYER_PORT", default_value_t = amphitheater_layer_core::LAYER_DEFAULT_PORT)]
     port: u16,
 
-    /// Pre-allow an origin — the headless stand-in for AL4's pairing
-    /// dialog; repeatable
+    /// Pre-allow an origin — pairing without the dialog (headless
+    /// servers); repeatable
     #[arg(long = "allow-origin", value_name = "ORIGIN")]
     allow_origins: Vec<String>,
 
@@ -57,23 +66,26 @@ struct Cli {
     /// Which engine to run
     #[arg(long, value_enum, default_value_t = EngineArg::Auto)]
     engine: EngineArg,
+
+    /// Run without the tray icon (the pairing dialog still works)
+    #[arg(long)]
+    no_tray: bool,
 }
 
 fn main() {
-    // Rule 6: everything logs to stdout; a state change that isn't
-    // logged didn't happen.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .with_target(false)
-        .compact()
-        .init();
-
     let cli = Cli::parse();
 
     let state_dir = cli.state_dir.unwrap_or_else(default_state_dir);
-    let allowlist_path = state_dir.join("allowlist.json");
+    if let Err(err) = std::fs::create_dir_all(&state_dir) {
+        eprintln!(
+            "fatal: cannot create state dir {}: {err}",
+            state_dir.display()
+        );
+        std::process::exit(1);
+    }
+    let log_path = state_dir.join("layer.log");
+
+    init_logging(&log_path);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -91,15 +103,17 @@ fn main() {
             "amphitheater-audio-layer {} starting (port {}, state {})",
             env!("CARGO_PKG_VERSION"),
             cli.port,
-            allowlist_path.display()
+            state_dir.display()
         );
 
+        let status = StatusSink::channel();
         let config = ServerConfig {
             port: cli.port,
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
-            allowlist_path: Some(allowlist_path),
-            pairing: Arc::new(DenyNewOrigins),
+            allowlist_path: Some(state_dir.join("allowlist.json")),
+            pairing: Arc::new(DialogPolicy::new(status.clone())),
             engine: pick_engine(cli.engine),
+            status: status.clone(),
         };
 
         let server = match serve(config).await {
@@ -115,13 +129,205 @@ fn main() {
             tracing::info!("pairing: pre-allowed {origin}");
         }
 
-        wait_for_shutdown().await;
+        if cli.no_tray {
+            tracing::info!("tray disabled (--no-tray)");
+            run_headless(&server).await;
+        } else {
+            run_with_tray(&server, status.subscribe(), &log_path).await;
+        }
+
         tracing::info!("shutting down");
         server.shutdown().await;
     });
 }
 
-fn pick_engine(engine: EngineArg) -> Box<dyn Engine + Send> {
+/// The tray loop: main as a dumb dispatcher (rule 10) — signals,
+/// state changes, and menu commands in; one small handler each.
+async fn run_with_tray(
+    server: &ServerHandle,
+    mut status: tokio::sync::watch::Receiver<amphitheater_layer_core::ServerState>,
+    log_path: &std::path::Path,
+) {
+    let (tray, mut commands) = tray::spawn(env!("CARGO_PKG_VERSION")).await;
+
+    let mut snapshot = tray::Snapshot::idle();
+    let mut capturing_since: Option<Instant> = None;
+    let mut ticker = tokio::time::interval(Duration::from_secs(30));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    refresh_snapshot(server, &status, &tray, &mut snapshot, &mut capturing_since).await;
+
+    loop {
+        tokio::select! {
+            signal = wait_for_shutdown_signal() => {
+                if signal {
+                    break;
+                }
+            }
+
+            Some(command) = commands.recv() => {
+                match command {
+                    tray::TrayCommand::Quit => {
+                        tracing::info!("quit: tray menu");
+                        break;
+                    }
+                    tray::TrayCommand::Revoke { origin } => {
+                        tracing::info!("gate: revoked {origin} (tray menu)");
+                        server.revoke(&origin).await;
+                    }
+                    tray::TrayCommand::ToggleAutostart => {
+                        let next = !autostart::is_enabled();
+                        match autostart::set(next) {
+                            Ok(()) => tracing::info!("autostart: {}", if next { "enabled" } else { "disabled" }),
+                            Err(err) => tracing::warn!("autostart change failed: {err}"),
+                        }
+                    }
+                    tray::TrayCommand::OpenLogs => dialogs::open_logs(log_path),
+                    tray::TrayCommand::About => dialogs::about(env!("CARGO_PKG_VERSION")),
+                }
+            }
+
+            _ = status.changed() => {}
+
+            _ = ticker.tick() => {
+                // Only the live row's duration changes between real
+                // transitions; skip the churn otherwise.
+                if !matches!(
+                    *status.borrow(),
+                    amphitheater_layer_core::ServerState::Capturing { .. }
+                ) {
+                    continue;
+                }
+            }
+        }
+
+        refresh_snapshot(server, &status, &tray, &mut snapshot, &mut capturing_since).await;
+    }
+}
+
+async fn refresh_snapshot(
+    server: &ServerHandle,
+    status: &tokio::sync::watch::Receiver<amphitheater_layer_core::ServerState>,
+    tray: &tray::TrayHandle,
+    snapshot: &mut tray::Snapshot,
+    capturing_since: &mut Option<Instant>,
+) {
+    let state = status.borrow().clone();
+
+    if matches!(
+        state,
+        amphitheater_layer_core::ServerState::Capturing { .. }
+    ) && capturing_since.is_none()
+    {
+        *capturing_since = Some(Instant::now());
+    }
+    if !matches!(
+        state,
+        amphitheater_layer_core::ServerState::Capturing { .. }
+    ) {
+        *capturing_since = None;
+    }
+
+    let connected_origin = state.origin().map(str::to_owned);
+    let allowed = server
+        .allowed_origins()
+        .await
+        .into_iter()
+        .map(|origin| tray::AllowedSite {
+            connected: Some(origin.clone()) == connected_origin,
+            origin,
+        })
+        .collect();
+
+    *snapshot = tray::Snapshot {
+        state,
+        allowed,
+        autostart: autostart::is_enabled(),
+        capturing_since: *capturing_since,
+    };
+
+    tray.refresh(snapshot.clone()).await;
+}
+
+async fn run_headless(server: &ServerHandle) {
+    let mut status = server.subscribe();
+
+    loop {
+        tokio::select! {
+            signal = wait_for_shutdown_signal() => {
+                if signal {
+                    break;
+                }
+            }
+            // Watched even headless: transitions still hit the log
+            // (rule 6) and pairing still holds the handshake.
+            _ = status.changed() => {
+                tracing::info!("state: {:?}", status.borrow());
+            }
+        }
+    }
+}
+
+/// Logging: stdout always (rule 6), plus the state dir's layer.log
+/// so "Open logs…" has something to open and an autostarted daemon
+/// (no terminal) still leaves a trail.
+fn init_logging(log_path: &std::path::Path) {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .map(|file| Arc::new(Mutex::new(file)))
+        .map_err(|err| {
+            eprintln!(
+                "warning: cannot open {} for logging: {err}",
+                log_path.display()
+            );
+            err
+        })
+        .ok();
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .with_target(false)
+        .compact()
+        .with_writer(move || Tee {
+            stdout: std::io::stdout(),
+            file: file.clone(),
+        })
+        .init();
+}
+
+struct Tee {
+    stdout: std::io::Stdout,
+    file: Option<Arc<Mutex<std::fs::File>>>,
+}
+
+impl Write for Tee {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        // Stdout failures (no terminal) must not kill logging.
+        let _ = self.stdout.write_all(buf);
+        if let Some(file) = &self.file
+            && let Ok(mut file) = file.lock()
+        {
+            let _ = file.write_all(buf);
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.stdout.flush()?;
+        if let Some(file) = &self.file
+            && let Ok(mut file) = file.lock()
+        {
+            let _ = file.flush();
+        }
+        Ok(())
+    }
+}
+
+fn pick_engine(engine: EngineArg) -> Box<dyn amphitheater_layer_core::Engine + Send> {
     #[cfg(feature = "engine")]
     if engine == EngineArg::Auto {
         return Box::new(engine_ffi::RelayEngine::new());
@@ -139,8 +345,9 @@ fn pick_engine(engine: EngineArg) -> Box<dyn Engine + Send> {
     Box::new(engine)
 }
 
-async fn wait_for_shutdown() {
-    // SIGTERM on unix (systemd stop), Ctrl-C everywhere else.
+/// Ctrl-C everywhere; SIGTERM too on unix (systemd stop, tray quit
+/// already arrives as a command).
+async fn wait_for_shutdown_signal() -> bool {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
@@ -149,17 +356,17 @@ async fn wait_for_shutdown() {
             Ok(term) => term,
             Err(err) => {
                 tracing::error!("SIGTERM handler failed: {err}");
-                return;
+                return false;
             }
         };
         tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
+            _ = tokio::signal::ctrl_c() => true,
+            _ = term.recv() => true,
         }
     }
 
     #[cfg(not(unix))]
     {
-        let _ = tokio::signal::ctrl_c().await;
+        tokio::signal::ctrl_c().await.is_ok()
     }
 }

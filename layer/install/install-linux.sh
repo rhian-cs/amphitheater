@@ -1,0 +1,60 @@
+#!/bin/sh
+# Install the locally built Amphitheater Audio Layer under ~/.local:
+# binary + menu entry + icon, mirroring install-appimage.sh's
+# conventions (one version on disk, ~/.local/opt payload, ~/.local/bin
+# link). Run via the root workspace script
+#   pnpm install:layer:linux
+# which rebuilds the binary first (with the real capture engine).
+# Autostart stays off — the tray's "Start with system" owns it.
+
+set -eu
+
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+
+bin="$root/app/target/release/amphitheater-layer-app"
+[ -x "$bin" ] || bin="$root/target/release/amphitheater-layer-app"
+[ -x "$bin" ] || { echo "error: no release binary under layer/target/ — run: pnpm install:layer:linux" >&2; exit 1; }
+
+OPT_DIR="$HOME/.local/opt/amphitheater-audio-layer"
+BIN_LINK="$HOME/.local/bin/amphitheater-audio-layer"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPS_DIR="$DATA_DIR/applications"
+ICONS_DIR="$DATA_DIR/icons/hicolor/32x32/apps"
+
+say() { printf '%s\n' "$1"; }
+
+mkdir -p "$OPT_DIR" "${BIN_LINK%/*}" "$APPS_DIR" "$ICONS_DIR"
+cp -f "$bin" "$OPT_DIR/amphitheater-layer"
+chmod 0755 "$OPT_DIR/amphitheater-layer"
+ln -sfn "$OPT_DIR/amphitheater-layer" "$BIN_LINK"
+
+icon="$root/app/icons/app-32.png"
+if [ -f "$icon" ]; then
+    cp -f "$icon" "$ICONS_DIR/amphitheater-audio-layer.png"
+else
+    say "warning: app icon missing (layer/app/icons/app-32.png) — regenerate with tools/gen-tray-icons.py"
+fi
+
+cat > "$APPS_DIR/amphitheater-audio-layer.desktop" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Amphitheater Audio Layer
+Exec="$BIN_LINK"
+Icon=amphitheater-audio-layer
+Terminal=false
+Categories=Audio;AudioVideo;
+ENTRY
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$APPS_DIR" || true
+fi
+
+say "Installed Amphitheater Audio Layer:"
+say "  run from menu:  Amphitheater Audio Layer"
+say "  run from shell: $BIN_LINK"
+say "  logs + allowlist: \${XDG_DATA_HOME:-\$HOME/.local/share}/amphitheater-audio-layer/"
+say "  autostart: off by default — the tray's 'Start with system' toggles it."
+case ":$PATH:" in
+  *":${BIN_LINK%/*}:"*) ;;
+  *) say "  note: ${BIN_LINK%/*} is not on your PATH" ;;
+esac

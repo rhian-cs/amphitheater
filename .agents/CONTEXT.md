@@ -39,11 +39,15 @@ layerSocket/layerAppFeed/layerBridge, useLayerAudio, dialog connect
 UX) landed (`d58547b`), AL3 (the daemon core: `layer/` Cargo
 workspace — protocol parity goldens, mock engine, allowlist +
 pairing seam, session, loopback server with `/health` CORS gate;
-headless binary + clap CLI (`--engine auto|mock`, mock default
-without the feature); real engines vendored at
-`layer/vendor/relay-engines/` behind the `engine` cargo feature —
-built and live-verified on this Fedora machine via pipewire-devel).
-Implemented, review pending. v0.1.0 released: Linux
+headless-capable binary + clap CLI (`--engine auto|mock`,
+`--no-tray`); tray — the brand logo, constant, with status as a
+text line (ksni SNI on Linux, tray-icon/Win32 on Windows) — with
+pairing dialog (zenity/kdialog/TaskDialog), autostart toggles,
+log file; real engines vendored at `layer/vendor/relay-engines/`
+behind the `engine` cargo feature — built and live-verified on this
+Fedora machine via pipewire-devel; Windows xwin .exe builds (engine
+cross needs clang). `install:layer:linux` root script). AL4
+implemented, review pending. v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack

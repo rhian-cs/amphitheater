@@ -55,6 +55,19 @@ function desktopAudio(overrides: Partial<ShareAudioPickerProps> = {}) {
   } satisfies ShareAudioPickerProps;
 }
 
+describe("ShareDialog layer section", () => {
+  it("offers a way out of the pairing window while connecting", () => {
+    const onDisconnect = vi.fn();
+
+    renderDialog(undefined, layerOffer({ state: "connecting", onDisconnect }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop connecting" }));
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
+    // The dialog's own cancel is a different button — untouched here.
+    expect(ON_CANCEL).not.toHaveBeenCalled();
+  });
+});
+
 describe("ShareDialog", () => {
   it("carries the quality picker and reports changes", () => {
     const onProfileChange = vi.fn();
@@ -155,7 +168,10 @@ describe("ShareDialog", () => {
       undefined,
       layerOffer({ state: "probing", permission: "granted" }),
     );
-    expect(screen.getByText("Connecting the Audio Layer…")).toBeDefined();
+    expect(
+      screen.getByText(/Connecting the Audio Layer…/),
+      "the connecting note leads with the base status"
+    ).toBeDefined();
     expect(
       screen.queryByRole("button", { name: "Connect the Audio Layer" }),
     ).toBeNull();

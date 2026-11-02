@@ -22,6 +22,7 @@ pub mod pairing;
 pub mod protocol;
 pub mod server;
 pub mod session;
+pub mod status;
 
 pub use allowlist::{Allowlist, normalize_origin};
 pub use audio::AudioCore;
@@ -34,3 +35,4 @@ pub use protocol::{
 };
 pub use server::{ServerConfig, ServerHandle, serve};
 pub use session::{Registry, SessionCtx, ToClient, run_session};
+pub use status::{ServerState, StatusSink};

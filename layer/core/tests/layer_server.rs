@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use amphitheater_layer_core::{
-    AudioSource, Decision, PairingPolicy, ServerConfig, ServerHandle, mock_engine,
+    AudioSource, Decision, PairingPolicy, ServerConfig, ServerHandle, ServerState, StatusSink,
+    mock_engine,
     protocol::{AudioFrame, LAYER_SUBPROTOCOL, decode_frame},
     serve,
 };
@@ -48,6 +49,15 @@ fn sources() -> Vec<AudioSource> {
 }
 
 async fn spawn(pairing: Arc<dyn PairingPolicy>) -> TestDaemon {
+    spawn_with(|_| pairing).await
+}
+
+/// Like [`spawn`], but the policy builder sees the server's status
+/// sink — how the AL4 dialog policy sets `Pending` from inside
+/// `decide`.
+async fn spawn_with(
+    policy_for: impl FnOnce(amphitheater_layer_core::StatusSink) -> Arc<dyn PairingPolicy>,
+) -> TestDaemon {
     // Rule 6 works both ways: a test that can't see the logs can't
     // debug the daemon. RUST_LOG=info to see them.
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -67,12 +77,14 @@ async fn spawn(pairing: Arc<dyn PairingPolicy>) -> TestDaemon {
     let (engine, handle) = mock_engine();
     handle.set_sources(sources());
 
+    let status = StatusSink::channel();
     let server = serve(ServerConfig {
         port: 0,
         daemon_version: VERSION.to_owned(),
         allowlist_path: Some(dir.path().join("allowlist.json")),
-        pairing,
+        pairing: policy_for(status.clone()),
         engine: Box::new(engine),
+        status,
     })
     .await
     .expect("server starts");
@@ -572,13 +584,182 @@ async fn a_session_ending_untaps_the_engine() {
     until_engine(&daemon, &[]).await;
 }
 
+/* AL4: tray-visible state ---------------------------------------------- */
+
+/// The next state a subscriber sees (a watch coalesces, so callers
+/// await between transitions — the session's own pacing).
+async fn next_state(states: &mut tokio::sync::watch::Receiver<ServerState>) -> ServerState {
+    tokio::time::timeout(Duration::from_secs(2), states.changed())
+        .await
+        .expect("state change within timeout")
+        .expect("status channel open");
+
+    states.borrow().clone()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tray_states_track_the_session_lifecycle() {
+    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut states = daemon.server.subscribe();
+
+    let mut client = connect_allowed(&mut daemon).await;
+    hello(&mut client).await;
+    assert_eq!(
+        next_state(&mut states).await,
+        ServerState::Connected {
+            origin: ALLOWED_ORIGIN.to_owned(),
+        },
+        "the session starts connected"
+    );
+
+    send_json(
+        &mut client,
+        serde_json::json!({"type": "select", "mode": "all"}),
+    )
+    .await;
+    until_engine(&daemon, &[5, 9]).await;
+    assert_eq!(
+        next_state(&mut states).await,
+        ServerState::Capturing {
+            origin: ALLOWED_ORIGIN.to_owned(),
+            apps: vec!["firefox".to_owned(), "chromium".to_owned()],
+        },
+        "a live selection is the privacy affordance"
+    );
+
+    send_json(
+        &mut client,
+        serde_json::json!({"type": "select", "mode": "none"}),
+    )
+    .await;
+    until_engine(&daemon, &[]).await;
+    assert_eq!(
+        next_state(&mut states).await,
+        ServerState::Connected {
+            origin: ALLOWED_ORIGIN.to_owned(),
+        },
+        "deselect lands back on connected, not idle"
+    );
+
+    client.close(None).await.expect("close");
+    closed_eventually(&mut client).await;
+    assert_eq!(
+        next_state(&mut states).await,
+        ServerState::Idle,
+        "session end returns to idle"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pending_knock_is_visible_then_connected() {
+    // The AL4 dialog policy's shape: Pending from inside decide(),
+    // then Allow. The handshake is held while the human reads.
+    struct KnockPolicy {
+        status: StatusSink,
+    }
+
+    impl PairingPolicy for KnockPolicy {
+        fn decide(
+            &self,
+            origin: &str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Decision> + Send>> {
+            let status = self.status.clone();
+            let origin = origin.to_owned();
+
+            Box::pin(async move {
+                status.set(ServerState::Pending {
+                    origin: origin.clone(),
+                });
+
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Decision::Allow
+            })
+        }
+    }
+
+    let daemon = spawn_with(|status| Arc::new(KnockPolicy { status })).await;
+    let mut states = daemon.server.subscribe();
+
+    // The knock's connect runs concurrently with the assertion —
+    // the whole point is the daemon is visible mid-handshake.
+    let (client, pending) = tokio::join!(connect(&daemon, OTHER_ORIGIN), async {
+        next_state(&mut states).await
+    },);
+
+    assert_eq!(
+        pending,
+        ServerState::Pending {
+            origin: OTHER_ORIGIN.to_owned(),
+        },
+        "the knock is visible while the policy decides"
+    );
+    assert!(client.is_ok(), "the held handshake completes on allow");
+
+    let mut client = client.expect("client");
+    hello_from(&mut client, OTHER_ORIGIN).await;
+    assert_eq!(
+        next_state(&mut states).await,
+        ServerState::Connected {
+            origin: OTHER_ORIGIN.to_owned(),
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_daemons_own_streams_stay_invisible() {
+    // The AL3 real-engine smoke: the layer's own tap nodes come back
+    // as tappable "apps". Own-pid sources must never reach the wire.
+    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    daemon.engine.set_sources(vec![
+        AudioSource {
+            id: 5,
+            name: "firefox".to_owned(),
+            pid: 5,
+        },
+        AudioSource {
+            id: 77,
+            name: "amphitheater-audio-layer".to_owned(),
+            pid: std::process::id(),
+        },
+    ]);
+
+    let mut client = connect_allowed(&mut daemon).await;
+    hello(&mut client).await;
+
+    // Two on-demand snapshots (the set_sources push predates the
+    // session and is dropped — snapshots are the contract that
+    // matters): the daemon's own stream must never appear.
+    for _ in 0..2 {
+        send_json(&mut client, serde_json::json!({"type": "refresh"})).await;
+        let message = next_message(&mut client).await;
+        assert_eq!(message["type"], "sources");
+        let sources = message["sources"].as_array().expect("sources array");
+        assert!(
+            sources.iter().all(|s| s["id"] != serde_json::json!(77)),
+            "own stream must stay off the wire: {sources:?}"
+        );
+    }
+
+    // And select-all must not tap the daemon's own audio either.
+    send_json(
+        &mut client,
+        serde_json::json!({"type": "select", "mode": "all"}),
+    )
+    .await;
+    until_engine(&daemon, &[5]).await;
+}
+
 /* Harness detail -------------------------------------------------------- */
 
 async fn hello(client: &mut Client) {
+    hello_from(client, ALLOWED_ORIGIN).await;
+}
+
+async fn hello_from(client: &mut Client, origin: &str) {
     send_json(
         client,
         serde_json::json!({
-            "type": "hello", "origin": ALLOWED_ORIGIN, "client": "vitest"
+            "type": "hello", "origin": origin, "client": "vitest"
         }),
     )
     .await;

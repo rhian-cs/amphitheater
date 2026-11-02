@@ -87,6 +87,7 @@ export function RoomLive({ room }: { room: RoomView }) {
                 state: layer.state,
                 permission: layer.permission,
                 onConnect: layer.connect,
+                onDisconnect: layer.disconnect,
               }
         }
       />

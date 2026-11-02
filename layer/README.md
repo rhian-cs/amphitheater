@@ -32,3 +32,56 @@ PipeWire 1.x):
 A C++17 toolchain (g++/clang++) is required for the engine build
 only; everything else is Rust. Manual smoke against a running
 daemon: `node dev-client.mjs <port>`.
+
+## The tray (AL4)
+
+The daemon ships a tray icon by default: state overlays (idle /
+connected / capturing-with-a-live-dot / pending-with-`?` / error),
+the Allowed-sites submenu (revoke per site — revoking kills that
+origin's live capture), Start-with-system (XDG autostart /
+registry Run key, off by default), Open logs…, and Quit.
+`--no-tray` runs headless.
+
+- Linux: StatusNotifierItem over D-Bus (ksni, pure Rust — no GTK
+  build dependencies). Native on KDE; GNOME needs the AppIndicator
+  extension, and without any SNI host the daemon logs it and runs
+  headless.
+- The pairing dialog is the DE's own: zenity (GNOME) or kdialog
+  (KDE) on Linux; a native TaskDialog (MessageBoxW fallback) on
+  Windows. No dialog tool available → deny + log, exactly the AL3
+  headless behavior.
+- Logs: stdout plus `$XDG_DATA_HOME/amphitheater-audio-layer/
+  layer.log` ("Open logs…" opens it). The allowlist persists beside
+  it as `allowlist.json`.
+- Tray strings are EN-only v1 (plan ruling D11).
+
+Installing the Linux build the way the AppImage installs:
+
+    pnpm install:layer:linux
+
+(builds with the real engine, then `install/install-linux.sh`:
+~/.local/opt payload, ~/.local/bin link, menu entry + icon).
+
+## Windows cross-build
+
+From Linux, no wine (plan §5.4). The Rust-only build (mock engine)
+needs just the toolchain:
+
+    rustup target add x86_64-pc-windows-msvc
+    cargo install cargo-xwin
+    cd layer && cargo xwin build --release -p amphitheater-layer-app --target x86_64-pc-windows-msvc
+
+The real WASAPI engine adds a C++ cross toolchain — build.rs picks
+clang-cl (compiler) and llvm-lib (archiver) automatically when the
+target is Windows and the host isn't; cargo-xwin supplies the
+MSVC CRT/SDK headers:
+
+    # Fedora (clang compiles, llvm provides llvm-lib)
+    sudo dnf install clang llvm
+
+    cargo xwin build --release -p amphitheater-layer-app \
+        --features engine --target x86_64-pc-windows-msvc
+
+No environment variables needed (verified on Fedora 44: a 3.8 MB
+.exe with the WASAPI engine linked). Binaries inherit the rule-5
+publication gate.
