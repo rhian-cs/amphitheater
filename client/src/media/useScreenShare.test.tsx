@@ -9,6 +9,7 @@ import {
   type ShareTransport,
 } from "./shareClient";
 import { useScreenShare } from "./useScreenShare";
+import type { AppAudioBridge, DesktopAudioSelection } from "@amphi/shared/desktop";
 
 const TRANSPORT: ShareTransport = {
   request: () => Promise.reject(new Error("not used here")),
@@ -36,6 +37,17 @@ function renderShareHook(
   return renderHook(() => useScreenShare(TRANSPORT, starter));
 }
 
+function fakeAudioBridge(): AppAudioBridge {
+  return {
+    getAudioApps: async () => [],
+    refreshAudioApps: async () => [],
+    onAudioApps: () => () => {},
+    startShareAudio: () => {},
+    stopShareAudio: () => {},
+    setAudioDataHandler: () => {},
+  };
+}
+
 describe("useScreenShare", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -51,8 +63,24 @@ describe("useScreenShare", () => {
     expect(starter).toHaveBeenCalledWith(
       TRANSPORT,
       SHARE_PROFILES["1440p30"],
-      undefined, // no audio deps ride along (desktop-only, 5c)
+      undefined, // no audio deps ride along
     );
+  });
+
+  it("rides the per-app audio deps through to the starter — bridge included", async () => {
+    const starter = vi.fn().mockResolvedValue(fakeShare());
+    const { result } = renderShareHook(starter);
+    const bridge = fakeAudioBridge();
+    const audio: DesktopAudioSelection = { mode: "ids", ids: ["80"] };
+
+    act(() =>
+      result.current.start(SHARE_PROFILES["1440p30"], { audio, bridge }),
+    );
+
+    expect(starter).toHaveBeenCalledWith(TRANSPORT, SHARE_PROFILES["1440p30"], {
+      audio,
+      bridge,
+    });
   });
 
   it("walks idle → starting → sharing with the live stream", async () => {

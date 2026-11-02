@@ -78,10 +78,18 @@ describe("createDesktopAudioTrack", () => {
     const { bridge } = fakeBridge();
 
     expect(
+      await createDesktopAudioTrack({ mode: "none" }, { bridge }),
+    ).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+
+    // A real selection with no bridge behind it is a wiring bug —
+    // loud, never a silent video-only share.
+    expect(
       await createDesktopAudioTrack(SELECTION, { bridge: undefined }),
     ).toBeNull();
-    expect(await createDesktopAudioTrack({ mode: "none" }, { bridge })).toBeNull();
-    expect(warn).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("no audio bridge"),
+    );
   });
 
   it("builds the graph, taps, and returns the live track", async () => {

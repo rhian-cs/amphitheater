@@ -6,7 +6,10 @@ import type {
   ServerMessage,
 } from "@amphi/shared/protocol";
 import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
-import type { DesktopAudioSelection } from "@amphi/shared/desktop";
+import type {
+  AppAudioBridge,
+  DesktopAudioSelection,
+} from "@amphi/shared/desktop";
 import { createDesktopAudioTrack } from "./desktopAudio";
 import {
   DEFAULT_SHARE_PROFILE_ID,
@@ -148,8 +151,13 @@ export async function startScreenShare(
     /** Screen + screen-audio capture — injectable so tests never touch real capture. */
     capture?: () => Promise<MediaStream>;
     createDevice?: () => DeviceLike;
-    /** Per-app audio choice (desktop shell only; 5c). */
+    /** The per-app audio choice (5c; the Linux shell or a
+     * connected Audio Layer). */
     audio?: DesktopAudioSelection;
+    /** The bridge the choice came from — the shell or the layer.
+     * The feeder needs it to tap; without it a layer share
+     * silently drops to video-only. */
+    bridge?: AppAudioBridge;
     /** Builds the feeder track — injectable so tests never touch the bridge. */
     attachAudio?: () => Promise<{
       track: MediaStreamTrack;
@@ -167,12 +175,15 @@ export async function startScreenShare(
   // subset this module relies on.
   const createDevice: () => DeviceLike =
     deps.createDevice ?? (() => new Device());
-  // The per-app feeder (5c): default builds from the audio choice —
-  // a feeder failure is its own null (logged there), never a dead
-  // share. `audio: {mode: "none"}` attaches nothing.
+  // The per-app feeder (5c): default builds from the audio choice
+  // plus the bridge it came from — a feeder failure is its own null
+  // (logged there), never a dead share. `audio: {mode: "none"}`
+  // attaches nothing.
   const attachAudio =
     deps.attachAudio ??
-    (deps.audio ? () => createDesktopAudioTrack(deps.audio!) : null);
+    (deps.audio
+      ? () => createDesktopAudioTrack(deps.audio!, { bridge: deps.bridge })
+      : null);
 
   let stream: MediaStream;
 

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DesktopAudioSelection } from "@amphi/shared/desktop";
+import type {
+  AppAudioBridge,
+  DesktopAudioSelection,
+} from "@amphi/shared/desktop";
 import {
   startScreenShare,
   toShareError,
@@ -26,17 +29,22 @@ export type ScreenShareState =
  * leisurely picker sit, so 30s — wrongly timed costs one click. */
 const ATTEMPT_TIMEOUT_MS = 30_000;
 
+/** What a start carries besides the profile: the per-app audio
+ * choice plus the bridge it came from (the Linux shell or a
+ * connected Audio Layer) — pure passthrough to the starter. */
+export type ScreenShareStartDeps = {
+  audio?: DesktopAudioSelection;
+  bridge?: AppAudioBridge;
+};
+
 export type ScreenShareSession = {
   share: ScreenShareState;
   /**
    * Captures and publishes the screen at a profile; no-op unless
    * idle. The deps ride through to the starter (per-app audio
-   * choice in the desktop shell — 5c).
+   * choice — 5c — and the bridge it came from).
    */
-  start: (
-    profile: ShareProfile,
-    deps?: { audio?: DesktopAudioSelection },
-  ) => void;
+  start: (profile: ShareProfile, deps?: ScreenShareStartDeps) => void;
   /** Stops the live share (idle again once the teardown settles). */
   stop: () => void;
   /**
@@ -65,7 +73,7 @@ export function useScreenShare(
   starter: (
     transport: ShareTransport,
     profile: ShareProfile,
-    deps?: { audio?: DesktopAudioSelection },
+    deps?: ScreenShareStartDeps,
   ) => Promise<ScreenShare> = startScreenShare,
 ): ScreenShareSession {
   const [share, setShare] = useState<ScreenShareState>({ phase: "idle" });
@@ -110,7 +118,7 @@ export function useScreenShare(
   }, []);
 
   const start = useCallback(
-    (profile: ShareProfile, deps?: { audio?: DesktopAudioSelection }) => {
+    (profile: ShareProfile, deps?: ScreenShareStartDeps) => {
       if (busyRef.current) return;
       busyRef.current = true;
 

@@ -3,6 +3,8 @@ import { SHARE_PROFILES } from "./shareProfile";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@amphi/shared/protocol";
+import type { AppAudioBridge, DesktopAudioSelection } from "@amphi/shared/desktop";
+import { createDesktopAudioTrack } from "./desktopAudio";
 import {
   defaultCapture,
   startScreenShare,
@@ -10,6 +12,12 @@ import {
   type DeviceLike,
   type ShareTransport,
 } from "./shareClient";
+
+// The feeder is desktopAudio's business — here only the handoff is
+// pinned: what selection and bridge the default attachAudio builds it from.
+vi.mock("./desktopAudio", () => ({
+  createDesktopAudioTrack: vi.fn(async () => null),
+}));
 
 /**
  * Fakes mirroring the mediasoup-client contract shareClient relies on:
@@ -187,6 +195,18 @@ function types(sent: unknown[]): string[] {
   return sent.map((message) => (message as { type: string }).type);
 }
 
+/** The AppAudioBridge surface — identity is all the threading needs. */
+function fakeAudioBridge(): AppAudioBridge {
+  return {
+    getAudioApps: async () => [],
+    refreshAudioApps: async () => [],
+    onAudioApps: () => () => {},
+    startShareAudio: () => {},
+    stopShareAudio: () => {},
+    setAudioDataHandler: () => {},
+  };
+}
+
 function startedShare(
   stream: MediaStream,
   transport: FakeSendTransport = new FakeSendTransport(),
@@ -202,6 +222,45 @@ function startedShare(
     }),
   };
 }
+
+describe("the default per-app feeder (the bridge rides along)", () => {
+  afterEach(() => {
+    vi.mocked(createDesktopAudioTrack).mockClear();
+  });
+
+  it("builds the feeder from the selection AND the bridge — the layer path", async () => {
+    const { stream } = fakeStream("video");
+    const { wire } = fakeWire();
+    const bridge = fakeAudioBridge();
+    const audio: DesktopAudioSelection = { mode: "ids", ids: ["80"] };
+
+    // The mocked feeder answers null (video-only) — what's pinned
+    // here is the arguments it was built with, not its graph.
+    await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(new FakeSendTransport()),
+      audio,
+      bridge,
+    });
+
+    expect(createDesktopAudioTrack).toHaveBeenCalledWith(audio, {
+      bridge,
+    });
+  });
+
+  it("never builds a feeder without an audio selection", async () => {
+    const { stream } = fakeStream("video");
+    const { wire } = fakeWire();
+
+    await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(new FakeSendTransport()),
+      bridge: fakeAudioBridge(),
+    });
+
+    expect(createDesktopAudioTrack).not.toHaveBeenCalled();
+  });
+});
 
 describe("startScreenShare", () => {
   it("captures, connects once, and produces every track in order", async () => {

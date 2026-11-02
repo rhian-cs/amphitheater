@@ -60,7 +60,13 @@ export async function createDesktopAudioTrack(
   deps: DesktopAudioDeps = {},
 ): Promise<DesktopAudioTrack | null> {
   const bridge = deps.bridge ?? desktopBridge();
-  if (!bridge || selection.mode === "none") return null;
+  if (selection.mode === "none") return null;
+  if (!bridge) {
+    // A selection without a bridge is a wiring bug upstream — the
+    // picker offered apps no feeder ever saw. Say it, don't hide it.
+    console.warn("[desktop-audio] no audio bridge — sharing video-only");
+    return null;
+  }
 
   const createAudioContext =
     deps.createAudioContext ??

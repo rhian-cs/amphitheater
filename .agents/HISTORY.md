@@ -5356,3 +5356,46 @@ layer tar.gz/zip + shas.
 
 Pre-flight lesson recorded: replicate the whole job script —
 compile steps and packaging alike — not just the compiles.
+
+## 2026-11-02 · layer shares were video-only: the feeder never got the bridge
+
+Found live against the deployed instance (the maintainer paired
+the origin via `--allow-origin` and shared Spotify — video came
+through, audio didn't). Root cause: the picker and the feeder
+used different bridges. `RoomLive` built the picker from the
+connected layer (`useAppAudioChoice(shellAudio ?? layer.bridge)`),
+but at Start time only `audio.selection` rode down to
+`startScreenShare`, whose default feeder was
+`createDesktopAudioTrack(deps.audio!)` with no bridge — and the
+feeder's fallback is `desktopBridge()`, the **Electron** bridge,
+`undefined` in a plain browser. Early `return null`, the one
+unlogged failure path in a module whose policy is "loudly
+logged": zero `[desktop-audio]` console lines, no `Capturing` in
+the tray log (the daemon never saw a `select` — the feeder owns
+sending it), share proceeded video-only by design.
+
+Fix (one slice, all client): the bridge now threads the whole
+way — `RoomLive` names `audioBridge` once (picker AND start),
+`useScreenShare`/`startScreenShare` deps carry
+`bridge?: AppAudioBridge` (new `ScreenShareStartDeps` type;
+pure passthrough otherwise), and the default feeder builds as
+`createDesktopAudioTrack(selection, { bridge })`.
+`createDesktopAudioTrack` now warns on a selection with no
+bridge instead of returning silently. Tests: the threading
+pinned at the seam that broke (shareClient: default feeder
+receives `{ audio, bridge }`, never built without a selection —
+desktopAudio mocked), the passthrough in useScreenShare, and the
+no-bridge warn in desktopAudio (the old test asserted the
+silence). Client suite 420/420 (3 new), typecheck + lint green
+(pre-existing warnings only). No wire, protocol, or server
+changes; all packages stay 0.3.1.
+
+Parked for the layer redesign (maintainer call — two known
+warts, untouched here): (1) the `/health` CORS gate makes
+first-contact pairing unreachable from browsers (probe needs the
+allowlist the pairing dialog would populate — chicken-and-egg;
+`--allow-origin`/allowlist.json is the only working pair path);
+(2) every tab auto-connects the single-client daemon on room
+entry (remembered intent), so a viewer tab can win the slot and
+the sharer's picker silently disappears — the layer slot should
+be held by the share flow, not room visits.
