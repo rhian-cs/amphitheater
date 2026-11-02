@@ -46,7 +46,8 @@ pairing dialog (zenity/kdialog/TaskDialog), autostart toggles,
 log file; real engines vendored at `layer/vendor/relay-engines/`
 behind the `engine` cargo feature — built and live-verified on this
 Fedora machine via pipewire-devel; Windows xwin .exe builds (engine
-cross needs clang). `install:layer:linux` root script). AL4 landed (`5839fd2`).
+cross needs clang; GUI subsystem — no console window, the log file
+is the trail). `install:layer:linux` root script). AL4 landed (`5839fd2`).
 AL5 (release pipeline `layer` job, one-number version handshake —
 the protocol number is the ONLY compatibility signal, mismatches
 are reported (`unsupported-protocol`) rather than silently refused;

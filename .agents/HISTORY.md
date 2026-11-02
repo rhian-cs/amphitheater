@@ -5268,3 +5268,36 @@ cargo test all green (13 core + 19 integration + 1 app + 4 goldens);
 icons.rs/app-32.png byte-identical (area-average faithfulness
 proof). No main-wire/server/client changes; layer stays 0.1.0,
 packages stay 0.3.0.
+
+## 2026-11-02 — Windows exe: console → GUI subsystem (no black terminal)
+
+Maintainer report: on Windows the daemon opened a black console
+window instead of just living in the tray. Cause: nothing asked for
+the GUI subsystem — Rust binaries default to console, so Explorer
+double-clicks and the autostart Run key each allocate a terminal
+that stays open for the process's life (launching from a real
+terminal masked it — the exe attaches to that terminal). The
+VERSIONINFO/manifest slice cannot fix this: a manifest cannot
+change the PE subsystem.
+
+Fix: `#![cfg_attr(target_os = "windows", windows_subsystem =
+"windows")]` at the top of `layer/app/src/main.rs` — Linux builds
+unaffected; the tray is the whole Windows surface. `Tee::flush`
+hardened to match `Tee::write` (stdout flush error ignored): with
+no console, stdout is a dead sink and a propagated error would mask
+the layer.log flush — the log file is explicitly kept (maintainer
+requirement; stdout tee stays for Linux).
+
+Trade-offs, accepted by direction: `layer.exe --help`/`--version`
+print nothing on Windows (GUI processes don't inherit the parent
+console — CLI use stays a Linux/dev concern); the pre-logging fatal
+eprintln! paths (state dir, runtime build) are invisible on Windows
+GUI; ctrl_c() never fires without a console — tray Quit is the exit
+path there (`--no-tray` on Windows now has no in-band exit;
+headless remains a Linux thing).
+
+Verified: `file` on the xwin-built exe flips `(console)` → `(GUI)`
+(static CRT + embedded resources intact, 9 sections); gates green —
+layer fmt --check, clippy --workspace --all-targets -D warnings,
+cargo test --workspace (1 app + 13 core + 19 integration + 4
+goldens). No wire or protocol changes; layer stays 0.1.0.

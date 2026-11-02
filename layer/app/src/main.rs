@@ -1,3 +1,9 @@
+// A tray daemon on Windows, not a console app: GUI subsystem means
+// no terminal window appears (double-click, autostart Run key).
+// stdout becomes a dead sink there — Tee treats that as fine; the
+// log file is the trail.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 //! The Amphitheater Audio Layer daemon (Task 12; tray + pairing as
 //! of AL4). Everything interesting lives in `amphitheater-layer-core`
 //! and the sibling modules here: this file is the wiring and the
@@ -317,7 +323,9 @@ impl Write for Tee {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        self.stdout.flush()?;
+        // A dead stdout (Windows GUI subsystem, no console) must not
+        // mask the file flush — same contract as write.
+        let _ = self.stdout.flush();
         if let Some(file) = &self.file
             && let Ok(mut file) = file.lock()
         {
