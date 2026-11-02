@@ -51,8 +51,8 @@ AL5 (release pipeline `layer` job, one-number version handshake —
 the protocol number is the ONLY compatibility signal, mismatches
 are reported (`unsupported-protocol`) rather than silently refused;
 Settings Audio Layer diagnostic card that hangs up on welcome so it
-never holds the single-client slot; docs/audio-layer.md) implemented
-2026-11-02, review pending. v0.1.0 released: Linux
+never holds the single-client slot; docs/audio-layer.md) landed
+2026-11-02 (`3e4a688`). v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack
@@ -110,11 +110,25 @@ their disabled-mid-share rule are gone (set-once by construction —
 the dialog opens only from idle/failed); picks persist on change,
 confirm calls the existing onStart; no wire or protocol changes;
 all packages at 0.2.6.**
-Gate counts at last full run (v0.2.6 release tree): server 196,
-client 372, desktop 70, typecheck + lint green (pre-existing
-warnings only), browser e2e 10/10 and desktop e2e 3/3 re-run with
-this release (the share flow gained a confirm step), dependencies
-unchanged since the v0.2.3 audit-clean tree.
+**v0.3.0 (2026-11-02, maintainer-directed) shipped the Amphitheater
+Audio Layer — Task 12 closed: per-app audio for plain browsers via
+a tiny Rust loopback tray daemon (`layer/`, own Cargo workspace,
+Linux PipeWire + Windows WASAPI engines vendored) implementing the
+AppAudioBridge contract (AL1, shared), the layer protocol + full
+browser client (AL2: probe, share-dialog picker + connect states,
+Settings diagnostic card that never holds the single-client slot),
+the daemon itself (AL3–AL4: pairing + allowlist, tray, autostart,
+Windows cross-build), and the release-pipeline `layer` job (AL5 —
+first release carrying layer binaries; one-version ruling: the
+layer protocol number, currently 1, is the only compatibility
+signal). No main-wire or server changes; all packages at 0.3.0
+(layer Cargo stays its own 0.1.0).**
+Gate counts at last full run (v0.3.0 release tree): server 196,
+client 417, desktop 70, typecheck + lint green (pre-existing
+warnings only), layer cargo suites green (13 core + 19 integration
++ 1 app + 4 goldens; fmt + clippy clean), browser e2e 10/10 and
+desktop e2e 3/3 re-run with this release, dependencies unchanged
+since the v0.2.3 audit-clean tree.
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —

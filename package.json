@@ -1,7 +1,7 @@
 {
   "name": "amphitheater",
   "private": true,
-  "version": "0.2.6",
+  "version": "0.3.0",
   "packageManager": "pnpm@12.8.1",
   "engines": {
     "node": ">=24"

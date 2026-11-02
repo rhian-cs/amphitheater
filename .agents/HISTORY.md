@@ -5067,3 +5067,40 @@ privacy notes, one-version paragraph) + sidebar under Desktop.
 Gates: cargo 36+4 (two new mismatch tests), clippy 0 both targets,
 fmt clean, client 417 + typecheck + oxlint at baseline, docs build
 clean, live dev-client smoke OK, both engine release builds.
+
+## 2026-11-02 · v0.3.0 released: Amphitheater Audio Layer (Task 12)
+
+Maintainer-directed release of the AL series (AL1–AL5: `c56eeed`,
+`d58547b`, `d98464a`, `5839fd2`, `3e4a688`): per-app audio for
+plain browsers via the Rust loopback tray daemon (`layer/`) —
+AppAudioBridge contract in shared, browser client protocol +
+connect UX + Settings diagnostic card, pairing/allowlist, tray +
+autostart, Windows cross-build, docs page, and the release
+pipeline's fourth job. All seven package.jsons bumped together
+(root, server, client, desktop, shared, docs, e2e — the vendored
+relay-audio keeps its own); the layer's Cargo version stays its
+own 0.1.0 (AL5's one-version ruling: the layer protocol number —
+1 — is the only compatibility signal; release asset names come
+from the git tag). Curated notes at
+`.github/release-notes/v0.3.0.md`; tag v0.3.0 on the release
+commit — the pipeline runs checks → Docker Hub
+`rhianmoraes/amphitheater:0.3.0` + `:latest` → GitHub Release
+with the AppImage + checksum → layer binaries (linux tar.gz,
+windows zip, sha256s) uploaded into the same release. First
+release carrying layer assets — sign-in-only, same rule-5 license
+posture as the AppImage. No main-wire or server changes; the
+Docker image is version alignment only (the client↔layer
+protocol is localhost). Task 12 closed.
+
+Gates on the release tree before tagging: server 196/196, client
+417/417, desktop 70/70, typecheck PASS, lint PASS (pre-existing
+warnings only), layer cargo fmt + clippy (`-D warnings`) clean,
+cargo test green (13 core + 19 integration + 1 app + 4 goldens).
+Browser e2e 10/10 and desktop e2e 3/3 re-run with this release —
+the share dialog gained the layer picker and connect states, but
+the plain-browser path the suites drive is unchanged (no suite
+edits needed). Dependencies unchanged since the v0.2.3
+audit-clean tree (the AL series added no npm deps — only the
+`./layer` export map entry and the root `install:layer:linux`
+script). CONTEXT status + gate counts updated; AL5's "review
+pending" is cleared by this release.
