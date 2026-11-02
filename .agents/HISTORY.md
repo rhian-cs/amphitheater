@@ -5663,3 +5663,41 @@ version-bump-only tree with no TS-side change since v0.3.2
 (last e2e: browser 10/10, desktop 3/3 on the v0.3.2 tree). No
 server changes — the Docker image is version alignment only;
 dependencies unchanged.
+
+## 2026-11-02 — Windows saw no playing apps: the local exe was a featureless gate build
+
+Trigger: after the v0.3.3 tree, the maintainer's Windows machine
+listed NO app as playing audio — the picker permanently at "No
+apps are playing audio right now" while everything else (tray,
+connect, welcome) worked. Not a code regression: the whole
+detection chain audits clean (WASAPI EnumThreadMain → FFI
+trampolines → AudioCore → server/session → client appFeed →
+picker) and the v0.3.2→v0.3.3 diff touches none of it.
+
+Root cause: the exe that had been copied to the machine was the
+local cross-build at layer/target/x86_64-pc-windows-msvc/release/,
+whose mtime is the c187b56 commit minute — that commit's gate
+("the xwin cross-build compiles") ran WITHOUT --features engine
+and silently overwrote the previously-good engine exe in the
+shared target dir. A featureless build embeds the "built without
+the `engine` feature — using the mock engine" warning (the string
+is cfg'd out when the feature is on — strings told the two exes
+apart) and runs MockEngine, whose default state is an EMPTY
+source list: the daemon starts, connects, welcomes, and reports
+zero sources forever. Exactly the symptom; nothing on the
+machine to blame.
+
+Verification + fix: rebuilt with the CI-shaped command (cargo
+xwin build --release -p amphitheater-layer-app --features engine
+--target x86_64-pc-windows-msvc — 14 WASAPI strings, 0
+mock-fallback strings, size in the CI build's profile); the
+v0.3.3 CI asset was pulled and checked too — real engine,
+innocent. Either exe fixes the machine. One-glance confirmation
+on a suspect install: %APPDATA%\amphitheater-audio-layer\layer.log
+carries the mock warning at startup.
+
+Lesson: a featureless compile-gate build is a working daemon with
+a dead engine — a target/ artifact is not a trustworthy exe. Any
+exe meant for a machine gets --features engine (the CI command
+shape) or is copied out to a versioned dist path before a later
+gate can clobber it.
