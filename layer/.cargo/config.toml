@@ -1,0 +1,12 @@
+# The Windows build links the CRT statically (+crt-static → libcmt
+# instead of msvcp140/vcruntime140 DLLs): the .exe is self-contained
+# — a machine without the VC++ redistributable just runs it. The
+# C++ side matches via build.rs (`static_crt` → clang-cl /MT).
+# /IGNORE:4099: the static CRT ships without PDBs (they'd come from
+# Microsoft's symbol server); the missing-debug-info warnings are
+# noise in every cross link.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+  "-C", "target-feature=+crt-static",
+  "-C", "link-arg=/IGNORE:4099",
+]

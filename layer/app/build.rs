@@ -75,6 +75,13 @@ fn build_engines(vendor: &PathBuf) {
         build.archiver("llvm-lib");
     }
 
+    // Static CRT on Windows (.cargo/config.toml sets +crt-static for
+    // Rust; this sets /MT for the C++) — a self-contained .exe, no
+    // VC++ redistributable needed on the machine.
+    if target_os == "windows" {
+        build.static_crt(true);
+    }
+
     if pipewire {
         // The engines are the pkg-config-using kind; probe the same
         // way cmake-js upstream does, through the .pc file.

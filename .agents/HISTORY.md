@@ -5104,3 +5104,36 @@ audit-clean tree (the AL series added no npm deps — only the
 `./layer` export map entry and the root `install:layer:linux`
 script). CONTEXT status + gate counts updated; AL5's "review
 pending" is cleared by this release.
+
+## 2026-11-02 — Windows .exe made self-contained (static CRT)
+
+First real Windows test machine (maintainer's) reported the classic
+trio — MSVCP140 / VCRUNTIME140 / VCRUNTIME140_1 not found: the
+cross-linked .exe dynamically referenced the MSVC CRT and the
+machine has no VC++ redistributable. Fix: `layer/.cargo/config.toml`
+sets `+crt-static` for the msvc target (Rust links libcmt), and
+build.rs sets `static_crt(true)` so clang-cl compiles the engine
+with /MT — both halves agree. `/IGNORE:4099` silences the missing-
+PDB noise every static-CRT cross link emits. Import table verified
+clean (kernel32/user32/ole32/mmdevapi/comctl32 only — no CRT DLLs);
+size 3.79 → 3.94 MB. The release pipeline inherits this via the
+config file — no workflow change needed.
+
+## 2026-11-02 — Windows pairing dialog: TaskDialog → MessageBoxW
+
+Second Windows test finding: "The procedure entry point
+TaskDialogIndirect could not be located in … the exe" — the process
+died at load. TaskDialogIndirect exists only in comctl32 v6, and
+Windows only loads v6 for binaries with a common-controls manifest;
+a manifest-less Rust exe binds v5 at startup and the loader kills
+it before main() runs. That also indicts the AL4 design: the
+MessageBoxW fallback was a *runtime* fallback for what is a
+*load-time* failure — unreachable by construction.
+
+Fix: dialogs.rs asks with MessageBoxW outright (Yes = Allow, with a
+plain-words line saying so; icon MB_ICONWARNING). Import table now
+binds comctl32 only for muda's v5-era subclass helpers
+(SetWindowSubclass et al.) — safe. Follow-up slice when the dialog
+polish is wanted: embed an application manifest (and the exe icon)
+via the `winresource` crate — standard tool, works from Linux —
+then TaskDialog's labeled Allow/Deny buttons can return.

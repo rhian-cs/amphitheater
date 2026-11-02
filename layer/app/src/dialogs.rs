@@ -5,8 +5,8 @@
 //! Linux shells out to the DE's dialog tool (zenity on GNOME,
 //! kdialog on KDE — both standard installs); with neither, pairing
 //! denies with a log line (degrade, never block — the headless
-//! behavior of AL3). Windows answers in-process: TaskDialog when
-//! available, MessageBoxW otherwise.
+//! behavior of AL3). Windows answers in-process: MessageBoxW
+//! (Yes = Allow).
 
 #[cfg(target_os = "linux")]
 use std::io;
@@ -190,79 +190,32 @@ pub fn open_logs(path: &Path) {
 
 #[cfg(target_os = "windows")]
 mod windows_dialog {
-    //! TaskDialogIndirect gives the real "Allow / Deny" buttons; it
-    //! needs the comctl32 v6 activation context (a manifest — Rust
-    //! binaries ship none), so a plain MessageBox fallback answers
-    //! Yes/No on failure. Both refuse on anything ambiguous.
+    //! MessageBoxW answers in Yes/No form: TaskDialogIndirect lives
+    //! only in comctl32 v6, which Windows loads solely for binaries
+    //! with a common-controls manifest — a manifest-less exe binds
+    //! v5 at process start and the loader kills it with "procedure
+    //! entry point not found" before any fallback could run. (The
+    //! first AL4 version shipped TaskDialog + a runtime MessageBox
+    //! fallback; the fallback was unreachable for exactly this
+    //! reason — load-time failure, not a runtime error.) Labeled
+    //! Allow/Deny buttons return with an embedded manifest slice.
 
-    use super::TITLE;
     use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::Controls::{
-        TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TD_INFORMATION_ICON, TDF_ALLOW_DIALOG_CANCELLATION,
-        TaskDialogIndirect,
-    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_YESNO, MessageBoxW,
     };
-
-    const ALLOW_ID: i32 = 1001;
-    const DENY_ID: i32 = 1002;
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
     pub fn ask(title: &str, heading: &str, body: &str) -> super::Decision {
-        // The wide strings must outlive every pointer into them —
-        // bind first, point after, in that order.
-        let allow_w = wide("Allow");
-        let deny_w = wide("Deny");
-        let buttons = [
-            TASKDIALOG_BUTTON {
-                nButtonID: ALLOW_ID,
-                pszButtonText: allow_w.as_ptr(),
-            },
-            TASKDIALOG_BUTTON {
-                nButtonID: DENY_ID,
-                pszButtonText: deny_w.as_ptr(),
-            },
-        ];
-
-        let title_w = wide(title);
-        let heading_w = wide(heading);
-        let body_w = wide(body);
-
-        // Zeroed is a valid TASKDIALOGCONFIG: every field we don't
-        // set is a null pointer / zero flag.
-        let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
-        config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-        config.pszWindowTitle = title_w.as_ptr();
-        config.pszMainInstruction = heading_w.as_ptr();
-        config.pszContent = body_w.as_ptr();
-        config.cButtons = buttons.len() as u32;
-        config.pButtons = buttons.as_ptr();
-        config.nDefaultButton = ALLOW_ID;
-        config.Anonymous1.pszMainIcon = TD_INFORMATION_ICON;
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
-
-        let mut clicked: i32 = 0;
-        let result = unsafe {
-            TaskDialogIndirect(
-                &config,
-                &mut clicked,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-
-        if result >= 0 && clicked == ALLOW_ID {
-            return super::Decision::Allow;
-        }
-
-        // No comctl32 v6 context (or a refusal): MessageBox answers
-        // in Yes/No form — Yes carries Allow's meaning.
-        let text = wide(&format!("{heading}\n\n{body}"));
-        let caption = wide(TITLE);
+        // Yes carries Allow's meaning; the line under the body says
+        // so in plain words.
+        let text = wide(&format!(
+            "{heading}\n\n{body}\n\nYes = Allow \u{2014} No = Deny"
+        ));
+        let caption = wide(title);
         let choice = unsafe {
             MessageBoxW(
                 0 as HWND,

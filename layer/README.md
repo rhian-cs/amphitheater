@@ -92,6 +92,8 @@ MSVC CRT/SDK headers:
     cargo xwin build --release -p amphitheater-layer-app \
         --features engine --target x86_64-pc-windows-msvc
 
-No environment variables needed (verified on Fedora 44: a 3.8 MB
-.exe with the WASAPI engine linked). Binaries inherit the rule-5
+No environment variables needed (verified on Fedora 44: a ~3.9 MB
+.exe with the WASAPI engine linked). The CRT is linked statically
+(`.cargo/config.toml` + `/MT` for the C++): the .exe needs no VC++
+redistributable on the machine. Binaries inherit the rule-5
 publication gate.
