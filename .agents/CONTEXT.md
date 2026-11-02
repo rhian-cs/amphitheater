@@ -459,8 +459,9 @@ This section keeps the internal notes.
   wins, `--generate-notes` falls back). `layer` (pinned
   `ubuntu-24.04`) builds the Rust daemon twice — native Linux
   (PipeWire engine) and Windows cross via cargo-xwin — and uploads
-  tar.gz/zip + sha256s into the same release (sign-in-only, rule
-  5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
+  the Linux tar.gz, the Windows exe BARE (no zip wrapper —
+  maintainer call 2026-11-02 after the SmartScreen/zip flags) and
+  both sha256s into the same release (sign-in-only, rule 5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
   default is 18 — apt `clang-tools-19`/`llvm-19` symlinked to the
   plain names, the v0.3.0 first-run fix). The Windows exe carries
   embedded resources — build.rs via `winresource`, compiled by

@@ -5619,3 +5619,21 @@ path — it keeps booting the daemon); delete by hand if unwanted
  /v amphitheater-audio-layer, or
 ~/.config/autostart/amphitheater-audio-layer.desktop). The
 affected population is the maintainer's own machines.
+
+## 2026-11-02 · layer release: Windows ships the bare exe, zip dropped
+
+Maintainer decision, follow-up to the exe-hygiene slice: the layer
+job's Windows asset is now the exe itself
+(`amphitheater-layer-<version>-x86_64-windows.exe`) plus its
+sha256 — no zip wrapper. The SmartScreen/Chrome flags (see the
+exe-hygiene entry above) hit the archive; a bare asset is one less
+wrapper to reputation-check and one step fewer for the user.
+`release.yml` "Package and upload" loses `dist/windows` staging and
+the `zip -qjr` line (and its v0.3.1 path lesson comment — the exe
+is now `cp`'d to CWD under the versioned name, same shape as the
+tarball). Consequence accepted: the layer README no longer ships
+with the Windows asset (it rode inside the zip); Linux keeps it in
+the tar.gz, and docs/audio-layer.md remains the real documentation.
+CONTEXT.md Release-pipeline section updated to match. Historical
+release notes (v0.3.0/v0.3.1) intentionally still name their zips.
+No rebuild needed; the change takes effect with the next tag.

@@ -190,20 +190,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          mkdir -p dist/linux dist/windows
+          mkdir -p dist/linux
           cp target/release/amphitheater-layer-app dist/linux/
           cp README.md dist/linux/
-          cp target/x86_64-pc-windows-msvc/release/amphitheater-layer-app.exe dist/windows/
-          cp README.md dist/windows/
 
           linux="amphitheater-layer-${version}-x86_64-linux.tar.gz"
-          windows="amphitheater-layer-${version}-x86_64-windows.zip"
+          windows="amphitheater-layer-${version}-x86_64-windows.exe"
           tar -C dist/linux -czf "$linux" .
-          # zip -j keeps the archive flat and in CWD like the tar —
-          # the subshell cd version wrote dist/<name>.zip and the
-          # CWD sha256sum failed (v0.3.1's second layer-job lesson:
-          # this block had never run until the builds went green).
-          zip -qjr "$windows" dist/windows
+          # Bare exe, no archive wrapper (maintainer call after the
+          # SmartScreen/zip flags) — copied to CWD so the checksum
+          # and upload stay path-simple (the v0.3.1 zip lesson).
+          cp target/x86_64-pc-windows-msvc/release/amphitheater-layer-app.exe "$windows"
           sha256sum "$linux" > "${linux}.sha256"
           sha256sum "$windows" > "${windows}.sha256"
 
