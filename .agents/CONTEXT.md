@@ -172,15 +172,24 @@ dir, logged TopMost add-site dialog). No server changes — the
 server image is version alignment only; wire and layer protocol
 unchanged (still 1). All packages at 0.3.2 (layer Cargo its own
 0.1.0).**
-Gate counts at last full run (v0.3.2 release tree): server 198,
+**v0.3.3 (2026-11-02, maintainer-directed) shipped the layer
+hygiene pair — everything since the v0.3.2 tag: `c187b56`
+autostart removed outright (Defender's !ml verdict on the
+unsigned + zero-reputation + Run-key bundle; the daemon
+registers no persistence now — signing + the Microsoft FP
+submission remain the real remedies) and `b6689ef` the layer
+job's Windows asset is the bare versioned exe + sha256 (zip
+dropped after the SmartScreen/Chrome flags). No protocol,
+client, or server change. All packages at 0.3.3 (layer Cargo
+its own 0.1.0).**
+Gate counts at last full run (v0.3.3 release tree): server 198,
 client 428, desktop 70, typecheck + lint green (pre-existing
-warnings only), layer cargo suites green (15 core + 18 integration
-+ 1 app + 6 goldens; fmt + clippy clean; the Windows target was
-cross-checked clean on the redesign slices, no container
-pre-flight this time — the layer job's build/packaging steps are
-unchanged since `cae3c97`), browser e2e 10/10 and desktop e2e 3/3 re-run with this release (the CSP header rides
-every page the suites load), dependencies unchanged since the
-v0.2.3 audit-clean tree.
+warnings only), layer cargo suites green (15 core + 18
+integration + 6 goldens = 39; fmt + clippy clean; the app
+crate's lone suite was autostart's and left with it), no e2e
+re-run this time — no TS-side change since v0.3.2 (last run,
+on the v0.3.2 tree: browser 10/10, desktop 3/3), dependencies
+unchanged since the v0.2.3 audit-clean tree.
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —

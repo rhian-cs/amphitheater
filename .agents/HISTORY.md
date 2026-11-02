@@ -5637,3 +5637,29 @@ the tar.gz, and docs/audio-layer.md remains the real documentation.
 CONTEXT.md Release-pipeline section updated to match. Historical
 release notes (v0.3.0/v0.3.1) intentionally still name their zips.
 No rebuild needed; the change takes effect with the next tag.
+
+## 2026-11-02 · v0.3.3 released: layer hygiene — no persistence, bare Windows asset
+
+Maintainer-directed release of everything since the v0.3.2 tag:
+`c187b56` (autostart removed outright — Defender's !ml verdict
+on the unsigned + zero-reputation + Run-key bundle; the daemon
+registers no persistence now) and `b6689ef` (the layer job's
+Windows asset is the bare versioned exe + sha256; the zip
+wrapper dropped after the SmartScreen/Chrome flags). No
+protocol, client, server, or desktop change; the first tag run
+to ship the bare-exe asset shape.
+
+All seven package.jsons at 0.3.3; layer Cargo stays its own
+0.1.0 (protocol still 1). Curated notes at
+`.github/release-notes/v0.3.3.md`; tag v0.3.3 on the release
+commit.
+
+Gates on the release tree: typecheck + lint PASS (pre-existing
+warnings only), server 198/198, client 428/428, desktop 70/70,
+layer fmt + clippy -D warnings + tests green (15 core + 18
+integration + 6 goldens = 39; the app crate's lone suite was
+autostart's, deleted with the module). No e2e re-run — a
+version-bump-only tree with no TS-side change since v0.3.2
+(last e2e: browser 10/10, desktop 3/3 on the v0.3.2 tree). No
+server changes — the Docker image is version alignment only;
+dependencies unchanged.
