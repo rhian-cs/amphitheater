@@ -377,7 +377,7 @@ async fn refuse_busy(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(
             serde_json::to_string(&crate::protocol::DaemonMessage::error(
-                "layer busy: another client is connected",
+                crate::protocol::LAYER_BUSY_MESSAGE,
             ))
             .unwrap_or_default()
             .into(),

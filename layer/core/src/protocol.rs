@@ -36,6 +36,13 @@ pub fn parse_subprotocol(offered: &str) -> Option<u32> {
 /// What `/health` must report as `name` — the port's proof of tenant.
 pub const LAYER_DAEMON_NAME: &str = "amphitheater-audio-layer";
 
+/// The single-client refusal (`refuse_busy`) — the browser matches
+/// it verbatim to say "another tab" instead of a generic failure.
+/// Mirror of `LAYER_BUSY_MESSAGE` in `shared/src/layer.ts` and the
+/// protocol golden fixture; changing it is a wire change: bump the
+/// protocol number on both sides.
+pub const LAYER_BUSY_MESSAGE: &str = "layer busy: another client is connected";
+
 /// The frame codec's sanity ceiling for channels; anything above is
 /// junk and gets dropped.
 pub const MAX_CHANNELS: u32 = 16;

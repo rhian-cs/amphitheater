@@ -12,7 +12,11 @@
  */
 
 import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/desktop";
-import { LAYER_DEFAULT_PORT, protocolVerdict } from "@amphi/shared/layer";
+import {
+  LAYER_BUSY_MESSAGE,
+  LAYER_DEFAULT_PORT,
+  protocolVerdict,
+} from "@amphi/shared/layer";
 import { createAppFeed } from "./layerAppFeed";
 import {
   openLayerSocket,
@@ -33,6 +37,9 @@ export type LayerConnectionState =
   | "connected"
   | "absent"
   | "denied"
+  /** The daemon's single-client refusal — another tab holds the
+   *  slot; retry is the way out once that tab lets go. */
+  | "busy"
   /** The one version number (protocol), by direction. */
   | "daemon-outdated"
   | "client-outdated"
@@ -132,10 +139,21 @@ export function createLayerConnection(
         gate.deliver(event.frame);
         return;
 
-      case "daemon-error":
+      case "daemon-error": {
+        if (event.message === LAYER_BUSY_MESSAGE) {
+          // The single-client refusal: the daemon says whose slot it
+          // is and closes — close our side silently so the drop that
+          // follows reads as the refusal's aftermath, not a failure.
+          socket?.close();
+          socket = null;
+          teardownSession();
+          setState("busy");
+          return;
+        }
         // Logged, never fatal — the share degrades, not dies.
         log("daemon error:", event.message);
         return;
+      }
 
       case "dropped":
         socket = null;

@@ -5,7 +5,9 @@
 //! Rust daemon must agree with the browser on every byte of protocol
 //! v1, and this file is what keeps the two halves from drifting.
 
-use amphitheater_layer_core::{ClientMessage, DaemonMessage, LAYER_PROTOCOL_VERSION, LayerHealth};
+use amphitheater_layer_core::{
+    ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_PROTOCOL_VERSION, LayerHealth,
+};
 
 #[derive(serde::Deserialize)]
 struct Fixtures {
@@ -14,6 +16,7 @@ struct Fixtures {
     daemon_accepts: Vec<Entry>,
     daemon_rejects: Vec<Entry>,
     health_body: serde_json::Value,
+    busy_message: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -97,5 +100,17 @@ fn health_body_is_the_tenanted_shape() {
         serde_json::to_value(LayerHealth::body("9.9.9")).unwrap()["name"],
         "amphitheater-audio-layer",
         "the daemon never reports another tenant name"
+    );
+}
+
+#[test]
+fn the_busy_refusal_is_the_pinned_literal() {
+    // The browser matches this string verbatim (shared/src/layer.ts
+    // LAYER_BUSY_MESSAGE) — a drifted refusal would read as a generic
+    // failure on every second tab. The fixture is the shared truth.
+    assert_eq!(
+        LAYER_BUSY_MESSAGE,
+        fixtures().busy_message,
+        "busy message must match the fixture"
     );
 }

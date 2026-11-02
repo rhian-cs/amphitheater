@@ -50,6 +50,19 @@ export function ShareDialog({
     if (dialog && !dialog.open) dialog.showModal();
   });
 
+  // Opening the dialog IS the share click's gesture: an idle layer
+  // starts connecting now so the picker fills while quality is
+  // chosen. Kick once per open — a cancelled connect lands back in
+  // idle, and re-kicking on re-render would undo the cancel.
+  const kickedRef = useRef(false);
+
+  useEffect(() => {
+    if (layer && !kickedRef.current && layer.state === "idle") {
+      kickedRef.current = true;
+      layer.onConnect();
+    }
+  }, [layer]);
+
   return (
     <dialog
       ref={ref}

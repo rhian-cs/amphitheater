@@ -51,6 +51,13 @@ export const LAYER_DEFAULT_PORT = 58823;
 /** What /health must report as `name` — the port's proof of tenant. */
 export const LAYER_DAEMON_NAME = "amphitheater-audio-layer";
 
+/** The daemon's single-client refusal, matched verbatim so the
+ *  client can say "another tab" instead of a generic failure.
+ *  Mirror of `LAYER_BUSY_MESSAGE` in `layer/core/src/protocol.rs`
+ *  (pinned in the protocol golden fixture) — changing it is a wire
+ *  change: bump the protocol number on both sides. */
+export const LAYER_BUSY_MESSAGE = "layer busy: another client is connected";
+
 /** The health probe URL (fetch, `targetAddressSpace: "loopback"`). */
 export function layerHealthUrl(port: number = LAYER_DEFAULT_PORT): string {
   return `http://127.0.0.1:${port}/health`;

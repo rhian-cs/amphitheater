@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LayerProbeResult } from "../layer/probe";
 import type { LayerConnectionDeps } from "../layer/layerBridge";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
-import { LAYER_PROTOCOL_VERSION } from "@amphi/shared/layer";
+import {
+  LAYER_BUSY_MESSAGE,
+  LAYER_PROTOCOL_VERSION,
+} from "@amphi/shared/layer";
 import { LayerStatusCard } from "./LayerStatusCard";
 import "../i18n"; // initializes i18next for useTranslation
 
@@ -113,6 +116,23 @@ describe("LayerStatusCard", () => {
     ws.close();
 
     expect(await screen.findByText(/tray menu shows allowed sites/i)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Test connection" }),
+    ).toBeDefined();
+  });
+
+  it("the single-client refusal reads busy, with a retry", async () => {
+    render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "error", message: LAYER_BUSY_MESSAGE });
+
+    expect(
+      await screen.findByText(/another tab or window/i),
+    ).toBeDefined();
     expect(
       screen.getByRole("button", { name: "Test connection" }),
     ).toBeDefined();

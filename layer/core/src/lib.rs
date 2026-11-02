@@ -29,9 +29,9 @@ pub use audio::AudioCore;
 pub use engine::{AudioSource, Engine, EngineEvent, EngineSink, MockHandle, mock_engine};
 pub use pairing::{Decision, DenyNewOrigins, PairingPolicy};
 pub use protocol::{
-    AudioFrame, ClientMessage, DaemonMessage, LAYER_DAEMON_NAME, LAYER_DEFAULT_PORT,
-    LAYER_PROTOCOL_VERSION, LayerHealth, LayerSource, MAX_CHANNELS, SelectionMode,
-    layer_subprotocol,
+    AudioFrame, ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_DAEMON_NAME,
+    LAYER_DEFAULT_PORT, LAYER_PROTOCOL_VERSION, LayerHealth, LayerSource, MAX_CHANNELS,
+    SelectionMode, layer_subprotocol,
 };
 pub use server::{ServerConfig, ServerHandle, serve};
 pub use session::{Registry, SessionCtx, ToClient, run_session};

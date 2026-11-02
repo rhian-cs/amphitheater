@@ -548,7 +548,11 @@ async fn a_second_client_gets_the_busy_message() {
 
     let busy = next_message(&mut loser).await;
     assert_eq!(busy["type"], "error");
-    assert!(busy["message"].as_str().expect("message").contains("busy"));
+    assert_eq!(
+        busy["message"].as_str().expect("message"),
+        amphitheater_layer_core::LAYER_BUSY_MESSAGE,
+        "the refusal is the literal the browser matches"
+    );
 
     // The loser is closed; the winner still is.
     closed_eventually(&mut loser).await;

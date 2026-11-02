@@ -50,10 +50,10 @@ function LayerConnectBody({
 }: LayerConnectProps) {
   const { t } = useTranslation();
 
-  // Permission denied up front (no auto-connect happened): the fix
-  // is site settings, not another click — say so instead of a button.
+  // Permission denied up front (idle, nothing tried yet): the fix
+  // is site settings — the retry re-asks once it's changed.
   if (state === "idle" && permission === "denied") {
-    return <LayerNote>{t("room.live.share.layer.denied")}</LayerNote>;
+    return <DeniedBody onConnect={onConnect} />;
   }
 
   switch (state) {
@@ -74,10 +74,33 @@ function LayerConnectBody({
       );
 
     case "absent":
-      return <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>;
+      // No daemon heard — but "started it just now" is one click
+      // away from a fresh probe (click-only connecting means no
+      // page-load re-probe anymore).
+      return (
+        <div className="flex flex-col gap-2">
+          <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>
+          <LayerButton onConnect={onConnect}>
+            {t("room.live.share.layer.retry")}
+          </LayerButton>
+        </div>
+      );
 
     case "denied":
-      return <LayerNote>{t("room.live.share.layer.denied")}</LayerNote>;
+      return <DeniedBody onConnect={onConnect} />;
+
+    case "busy":
+      // The single-client refusal: another tab holds the daemon's
+      // one slot. Name it, and offer the way out — retry once that
+      // tab has let go (it closing, or leaving its room).
+      return (
+        <div className="flex flex-col gap-2">
+          <LayerNote>{t("room.live.share.layer.busy")}</LayerNote>
+          <LayerButton onConnect={onConnect}>
+            {t("room.live.share.layer.retry")}
+          </LayerButton>
+        </div>
+      );
 
     case "daemon-outdated":
       return <LayerNote>{t("room.live.share.layer.daemonOld")}</LayerNote>;
@@ -113,6 +136,21 @@ function LayerConnectBody({
 
 function LayerNote({ children }: { children: React.ReactNode }) {
   return <p className="text-neutral-400">{children}</p>;
+}
+
+/** The permission-denied dead end: the fix is in site settings —
+ *  the retry re-asks the permission once it's changed. */
+function DeniedBody({ onConnect }: { onConnect: () => void }) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <LayerNote>{t("room.live.share.layer.denied")}</LayerNote>
+      <LayerButton onConnect={onConnect}>
+        {t("room.live.share.layer.retry")}
+      </LayerButton>
+    </div>
+  );
 }
 
 function LayerButton({

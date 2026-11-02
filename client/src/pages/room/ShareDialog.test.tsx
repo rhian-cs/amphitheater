@@ -152,14 +152,44 @@ describe("ShareDialog", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  it("offers the layer's connect button in browsers (the LNA gesture)", () => {
+  it("opens an idle layer on the share click itself (the LNA gesture)", () => {
     const layer = layerOffer({ state: "idle", permission: "prompt" });
     renderDialog(undefined, layer);
+
+    // The dialog's open IS the gesture — an idle layer starts
+    // connecting without waiting for a second button press.
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("still offers the connect button after a cancelled attempt", () => {
+    const layer = layerOffer({ state: "idle", permission: "prompt" });
+    renderDialog(undefined, layer);
+    expect(layer.onConnect).toHaveBeenCalledTimes(1); // the open kick
 
     fireEvent.click(
       screen.getByRole("button", { name: "Connect the Audio Layer" }),
     );
 
+    expect(layer.onConnect).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the single-client refusal and offers retry", () => {
+    const layer = layerOffer({ state: "busy" });
+    renderDialog(undefined, layer);
+
+    expect(
+      screen.getByText(/already connected in another tab/u),
+    ).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries an absent layer — a daemon started later is one click away", () => {
+    const layer = layerOffer({ state: "absent" });
+    renderDialog(undefined, layer);
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(layer.onConnect).toHaveBeenCalledTimes(1);
   });
 

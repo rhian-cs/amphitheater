@@ -22,8 +22,10 @@ while a share is active.
                                                   per-app taps
 ```
 
-- The page probes `http://127.0.0.1:58823/health` (Chrome's
-  local-network-access prompt appears the first time).
+- Opening the share dialog connects the layer: the page probes
+  `http://127.0.0.1:58823/health` (Chrome's local-network-access
+  prompt appears the first time). Room visits never touch the
+  daemon — its one client slot belongs to the tab that shares.
 - The first connect from a site pops a **pairing dialog** — Allow or
   Deny. Allow is remembered per site and revocable from the tray.
 - Once paired, the share dialog's *App audio* section lists which

@@ -72,6 +72,7 @@
       "connecting": "Testing the connection — if the daemon shows a pairing prompt, choose Allow or Deny there.",
       "denied": "The browser is blocking local network access — allow it in the site settings, then test again.",
       "failed": "Couldn't connect — the daemon may be busy with another tab, or this site isn't allowed. The tray menu shows allowed sites.",
+      "busy": "The Audio Layer is connected to another tab or window — close it there, then test again.",
       "ok": "Connected — the Audio Layer works with this site.",
       "recheck": "Check again",
       "test": "Test connection"
@@ -268,7 +269,8 @@
           "connecting": "Connecting the Audio Layer… if the daemon shows a pairing prompt, choose Allow or Deny there.",
           "cancel": "Stop connecting",
           "absent": "No Audio Layer detected on this computer — install it to share app audio.",
-          "denied": "This site can't reach the Audio Layer. Allow local network access in the browser's site settings, then reopen this dialog.",
+          "busy": "The Audio Layer is already connected in another tab or window — close it there, then try again.",
+          "denied": "This site can't reach the Audio Layer. Allow local network access in the browser's site settings, then try again.",
           "daemonOld": "The Audio Layer on this computer is too old for this page — download the latest version.",
           "clientOld": "This page is older than the Audio Layer — reload it.",
           "failed": "Couldn't connect to the Audio Layer."

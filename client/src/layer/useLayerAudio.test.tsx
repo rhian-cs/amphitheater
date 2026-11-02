@@ -3,11 +3,10 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LAYER_PROTOCOL_VERSION } from "@amphi/shared/layer";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
-import { layerMemoryStorage, useLayerAudio } from "./useLayerAudio";
+import { useLayerAudio } from "./useLayerAudio";
 
 beforeEach(() => {
   FakeWebSocket.instances.length = 0;
-  localStorage.clear();
 });
 
 afterEach(cleanup);
@@ -35,7 +34,7 @@ async function welcome(): Promise<void> {
 }
 
 describe("useLayerAudio connect policy", () => {
-  it("stays idle without remembered intent, connects on gesture", async () => {
+  it("never connects on mount — the share flow owns the gesture", async () => {
     const { result } = renderHook(() =>
       useLayerAudio({
         ...daemonUp,
@@ -44,24 +43,13 @@ describe("useLayerAudio connect policy", () => {
     );
 
     await waitFor(() => expect(result.current.permission).toBe("granted"));
-    // Granted but never connected here before: page load must not
-    // fire the flow — the dialog's button owns that gesture.
+    // Granted, daemon healthy, page loaded: still no socket. Room
+    // visits (every tab) must not race for the single client slot.
     expect(result.current.state).toBe("idle");
     expect(FakeWebSocket.instances).toHaveLength(0);
-
-    act(() => result.current.connect());
-    await welcome();
-
-    await waitFor(() => expect(result.current.state).toBe("connected"));
-    expect(result.current.bridge).not.toBeNull();
   });
 
-  it("auto-connects only with remembered intent and a grant", async () => {
-    localStorage.setItem(
-      layerMemoryStorage.key,
-      JSON.stringify({ v: 1, value: { connected: true } }),
-    );
-
+  it("connects on click and exposes the bridge", async () => {
     const { result } = renderHook(() =>
       useLayerAudio({
         ...daemonUp,
@@ -69,26 +57,11 @@ describe("useLayerAudio connect policy", () => {
       }),
     );
 
+    act(() => result.current.connect());
     await welcome();
+
     await waitFor(() => expect(result.current.state).toBe("connected"));
-  });
-
-  it("never auto-connects while the permission is prompt", async () => {
-    localStorage.setItem(
-      layerMemoryStorage.key,
-      JSON.stringify({ v: 1, value: { connected: true } }),
-    );
-
-    const { result } = renderHook(() =>
-      useLayerAudio({
-        ...daemonUp,
-        permission: async () => "prompt",
-      }),
-    );
-
-    await waitFor(() => expect(result.current.permission).toBe("prompt"));
-    expect(result.current.state).toBe("idle");
-    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(result.current.bridge).not.toBeNull();
   });
 
   it("disconnect bails out of the pairing window back to idle", async () => {
@@ -108,22 +81,5 @@ describe("useLayerAudio connect policy", () => {
     expect(result.current.state).toBe("idle");
     expect(result.current.bridge).toBeNull();
     expect(ws.isClosed).toBe(true);
-  });
-
-  it("remembers the first successful connect", async () => {
-    const { result } = renderHook(() =>
-      useLayerAudio({
-        ...daemonUp,
-        permission: async () => "prompt",
-      }),
-    );
-
-    act(() => result.current.connect());
-    await welcome();
-
-    await waitFor(() => expect(result.current.state).toBe("connected"));
-    expect(localStorage.getItem(layerMemoryStorage.key)).toBe(
-      JSON.stringify({ v: 1, value: { connected: true } }),
-    );
   });
 });

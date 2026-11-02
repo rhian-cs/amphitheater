@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopAudioApp } from "@amphi/shared/desktop";
 import {
+  LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
   LAYER_PROTOCOL_VERSION,
   layerSubprotocol,
@@ -114,6 +115,41 @@ describe("layer connection flow", () => {
 
     expect(connection.state).toBe("client-outdated");
     expect(connection.bridge).toBeNull();
+  });
+
+  it("reads the single-client refusal as busy, not failed", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const pending = connection.connect();
+
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "error", message: LAYER_BUSY_MESSAGE });
+    await pending;
+
+    expect(connection.state).toBe("busy");
+    expect(connection.bridge).toBeNull();
+    expect(ws.isClosed).toBe(true);
+  });
+
+  it("retries from busy — the refusal is not a dead end", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const refused = connection.connect();
+    const loser = await nextSocket();
+    loser.open();
+    loser.receive({ type: "error", message: LAYER_BUSY_MESSAGE });
+    await refused;
+
+    // The other tab let go: the retry is a fresh flow on a fresh socket.
+    const pending = connection.connect();
+    const ws = await vi.waitFor(() => {
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      return FakeWebSocket.instances[1] as FakeWebSocket;
+    });
+    ws.open();
+    ws.receive({ type: "welcome", daemon: "0.1.0", protocol: 1 });
+    await pending;
+
+    expect(connection.state).toBe("connected");
   });
 
   it("times out a daemon that never welcomes", async () => {

@@ -5399,3 +5399,42 @@ allowlist the pairing dialog would populate — chicken-and-egg;
 entry (remembered intent), so a viewer tab can win the slot and
 the sharer's picker silently disappears — the layer slot should
 be held by the share flow, not room visits.
+
+## 2026-11-02 · layer connect is click-only; the busy refusal gets a name and a retry
+
+The second parked wart, closed (maintainer direction): every tab
+auto-connected the layer on room entry (remembered intent + granted
+permission), so tabs raced for the daemon's single client slot — a
+viewer tab loading first would silently win it and the sharer's
+picker would vanish. Connecting now happens ONLY inside the share
+flow: `useLayerAudio` lost the auto-connect and the
+remembered-intent storage entirely (mount = permission read for
+copy, unmount = hang up); opening the pre-share dialog kicks an
+idle layer (the Share/Try-again click IS the LNA gesture — a
+kick-once ref, so a cancelled connect isn't re-kicked by re-render);
+the dialog's Connect button remains the post-cancel entry.
+
+The daemon's single-client refusal is now a first-class state:
+`layer busy: another client is connected` (matched verbatim as
+`LAYER_BUSY_MESSAGE`, pinned in the protocol golden fixture and
+mirrored Rust/TS — the literal predates this change and the
+installed 0.1.0 daemon already sends it, so no daemon rebuild is
+needed and no protocol bump) maps to a new `busy` connection state:
+the bridge closes its side silently (the refusal's own close is not
+a "dropped" failure) and the dialog names it — "already connected
+in another tab or window" — with a retry. `absent` and `denied`
+gained retry buttons too (click-only connecting removed the de
+facto page-load re-probe; a daemon started late is one click away
+again), and the Settings card reports busy with a retry.
+
+Gates: client 424/424 (5 new: busy mapping + retry-from-busy in the
+bridge, open-kick/cancel-still-works/busy-retry/absent-retry in the
+dialog, busy in the card; the three remembered-intent hook tests
+deleted with the feature), typecheck + oxlint green (pre-existing
+warnings only), layer cargo fmt/clippy/test green (goldens 4→5, the
+busy integration test tightened to the exact literal). No wire or
+protocol changes; all packages stay 0.3.1, layer Cargo 0.1.0.
+
+Still parked from the redesign list: the `/health` CORS-gate
+chicken-and-egg for first-contact pairing (`--allow-origin` /
+allowlist.json remains the only working pair path).
