@@ -5701,3 +5701,22 @@ a dead engine — a target/ artifact is not a trustworthy exe. Any
 exe meant for a machine gets --features engine (the CI command
 shape) or is copied out to a versioned dist path before a later
 gate can clobber it.
+## 2026-11-02 · layer menu icon gets the full-size brand logo
+
+The Linux layer installer staged only the 32px tray derivative
+(app-32.png) as the menu icon, so GNOME's app grid upscaled it
+blurry — the desktop app's installer stages the canonical 512
+logo, and the layer's entry had no full-size fallback.
+install-linux.sh now stages BOTH sizes under the same hicolor
+name (`amphitheater-audio-layer.png`: 32x32 from app-32.png,
+512x512 copied from desktop/build/icon.png — the canonical
+source gen-tray-icons.py already derives everything from, so no
+new generated file to keep in sync), and picks up the desktop
+installer's gtk-update-icon-cache guard (stale cache = GTK skips
+unlisted icons). Missing-logo warning mirrors the missing-icon
+one; menu behavior unchanged otherwise. Re-ran the script on this
+machine (binary re-stage is a content no-op, running daemon kept
+its inode); app-grid icon verified 512. Note for reviewers: the
+desktop app itself was uninstalled from this machine earlier the
+same session — unrelated to this change, script-only fix stands
+alone.
