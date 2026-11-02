@@ -15,6 +15,7 @@ import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/desktop";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
+  LAYER_NOT_ALLOWED_MESSAGE,
   protocolVerdict,
 } from "@amphi/shared/layer";
 import { createAppFeed } from "./layerAppFeed";
@@ -37,6 +38,9 @@ export type LayerConnectionState =
   | "connected"
   | "absent"
   | "denied"
+  /** The daemon's origin-gate refusal — this site isn't on the
+   *  allowlist; the tray's Add site… is the way in, retry after. */
+  | "not-allowed"
   /** The daemon's single-client refusal — another tab holds the
    *  slot; retry is the way out once that tab lets go. */
   | "busy"
@@ -68,9 +72,6 @@ export type LayerConnectionDeps = {
   probe?: () => Promise<LayerProbeResult>;
   /** Permission source; defaults to the real query. */
   permission?: () => Promise<LayerPermission>;
-  /** The pairing window (pre-open): minutes, a human reads a
-   * dialog. Default 120s. */
-  pairingTimeoutMs?: number;
   connectTimeoutMs?: number;
   log?: (...args: unknown[]) => void;
 };
@@ -85,7 +86,6 @@ export function createLayerConnection(
     webSocket,
     probe = () => probeLayer({ port }),
     permission: permissionSource = queryLayerPermission,
-    pairingTimeoutMs = 120_000,
     connectTimeoutMs = 4000,
     log = (...args: unknown[]) => console.info("[layer]", ...args),
   } = deps;
@@ -140,17 +140,25 @@ export function createLayerConnection(
         return;
 
       case "daemon-error": {
-        if (event.message === LAYER_BUSY_MESSAGE) {
-          // The single-client refusal: the daemon says whose slot it
-          // is and closes — close our side silently so the drop that
-          // follows reads as the refusal's aftermath, not a failure.
+        // Both structured refusals (busy, not-allowed) are terminal:
+        // the daemon says why and closes — close our side silently
+        // so the drop that follows reads as the refusal's aftermath,
+        // not a failure. Everything else is logged, never fatal.
+        const refusal =
+          event.message === LAYER_BUSY_MESSAGE
+            ? "busy"
+            : event.message === LAYER_NOT_ALLOWED_MESSAGE
+              ? "not-allowed"
+              : null;
+
+        if (refusal) {
           socket?.close();
           socket = null;
           teardownSession();
-          setState("busy");
+          setState(refusal);
           return;
         }
-        // Logged, never fatal — the share degrades, not dies.
+
         log("daemon error:", event.message);
         return;
       }
@@ -197,7 +205,6 @@ export function createLayerConnection(
       origin,
       clientVersion,
       webSocket: webSocket ?? WebSocket,
-      pairingTimeoutMs,
       connectTimeoutMs,
       log,
       onEvent: onSocketEvent,

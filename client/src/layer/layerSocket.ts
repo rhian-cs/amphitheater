@@ -45,12 +45,9 @@ export type LayerSocketOptions = {
   origin: string;
   clientVersion: string;
   webSocket: typeof WebSocket;
-  /** How long the socket may stay un-opened: the pairing window —
-   * the daemon holds the handshake while a human reads the Allow /
-   * Deny dialog, so this is minutes, not seconds. */
-  pairingTimeoutMs: number;
-  /** A daemon that never welcomes in this long (after open) is as
-   * good as down. */
+  /** How long the socket may take to open AND welcome — there is
+   * no pairing hold anymore (sites are added by hand in the tray),
+   * so every phase answers in milliseconds and one clock fits. */
   connectTimeoutMs: number;
   log: (...args: unknown[]) => void;
   onEvent: (event: LayerSocketEvent) => void;
@@ -62,7 +59,6 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
     origin,
     clientVersion,
     webSocket,
-    pairingTimeoutMs,
     connectTimeoutMs,
     log,
     onEvent,
@@ -109,8 +105,8 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
   };
 
   ws.onopen = () => {
-    // Open: the pairing window is over (allow or pre-allowed) — a
-    // daemon that now fails to welcome quickly is actually down.
+    // Open: re-arm as the welcome clock — a daemon that fails to
+    // welcome quickly is actually down.
     armWelcomeTimer(connectTimeoutMs, "welcome timeout");
     send({ type: "hello", origin, client: clientVersion });
   };
@@ -125,10 +121,10 @@ export function openLayerSocket(options: LayerSocketOptions): LayerSocket {
     settle();
   };
 
-  // Phase 1 — the pairing window: the handshake may be held for a
-  // human's Allow/Deny for the whole timeout; cancel is the user's
-  // exit (close() tears this down silently).
-  armWelcomeTimer(pairingTimeoutMs, "pairing window elapsed");
+  // Phase 1 — the connect clock: an un-opened socket is a refused
+  // or dead port and fails on its own; the timer is the backstop
+  // (no pairing hold exists anymore — a refusal answers in ms).
+  armWelcomeTimer(connectTimeoutMs, "connect timeout");
 
   function send(message: LayerClientMessage): void {
     if (ws.readyState !== webSocket.OPEN) return;

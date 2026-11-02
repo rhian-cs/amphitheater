@@ -7,14 +7,11 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-/// The five tray states of plan §5.4, as the daemon sees them.
+/// The tray states of §5.4, as the daemon sees them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ServerState {
     /// Bound, nobody holding the session.
     Idle,
-    /// An unknown origin is knocking; the pairing policy is
-    /// deciding (the tray's `?` badge — the handshake is held).
-    Pending { origin: String },
     /// A client passed the gate and holds the single session.
     Connected { origin: String },
     /// Taps are up — the privacy affordance; always visible.
@@ -33,9 +30,7 @@ impl ServerState {
     pub fn origin(&self) -> Option<&str> {
         match self {
             Self::Idle | Self::Faulted { .. } => None,
-            Self::Pending { origin }
-            | Self::Connected { origin }
-            | Self::Capturing { origin, .. } => Some(origin),
+            Self::Connected { origin } | Self::Capturing { origin, .. } => Some(origin),
         }
     }
 }
@@ -97,18 +92,6 @@ mod tests {
         let mut a = sink.subscribe();
         let mut b = sink.subscribe();
 
-        sink.set(ServerState::Pending {
-            origin: "https://a.example".into(),
-        });
-        for rx in [&mut a, &mut b] {
-            assert_eq!(
-                seen(rx).await,
-                ServerState::Pending {
-                    origin: "https://a.example".into()
-                }
-            );
-        }
-
         sink.set(ServerState::Connected {
             origin: "https://a.example".into(),
         });
@@ -127,13 +110,13 @@ mod tests {
         // The regression this guards: a watch channel with zero
         // receivers is closed, and sends are silently dropped.
         let sink = StatusSink::channel();
-        sink.set(ServerState::Pending {
+        sink.set(ServerState::Connected {
             origin: "https://a.example".into(),
         });
 
         assert_eq!(
             sink.subscribe().borrow().clone(),
-            ServerState::Pending {
+            ServerState::Connected {
                 origin: "https://a.example".into()
             }
         );

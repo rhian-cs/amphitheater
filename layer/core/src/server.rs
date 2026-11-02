@@ -1,7 +1,8 @@
 //! The listener: one loopback port serving both faces — `/health`
-//! for the browser probe (CORS readable only for allowlisted
-//! origins) and the WS session endpoint behind the origin gate,
-//! subprotocol check, and single-client rule.
+//! for the browser probe (CORS-open: the body is tenant-proof) and
+//! the WS session endpoint behind the origin gate (allowlist only —
+//! origins are added by hand in the tray, an unknown one is told so
+//! on the wire), the subprotocol check, and the single-client rule.
 //!
 //! axum owns the HTTP half (hand-rolled HTTP parsing is exactly the
 //! kind of code this repo doesn't hand-write); the WS upgrade is
@@ -22,10 +23,9 @@ use tokio::sync::mpsc::unbounded_channel;
 use crate::allowlist::Allowlist;
 use crate::audio::AudioCore;
 use crate::engine::{Engine, EngineEvent};
-use crate::pairing::PairingPolicy;
 use crate::protocol::{
-    DaemonMessage, LAYER_DAEMON_NAME, LAYER_PROTOCOL_VERSION, LayerHealth, layer_subprotocol,
-    parse_subprotocol,
+    DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_DAEMON_NAME, LAYER_NOT_ALLOWED_MESSAGE,
+    LAYER_PROTOCOL_VERSION, LayerHealth, layer_subprotocol, parse_subprotocol,
 };
 use crate::session::{Registry, SessionCtx, ToClient, run_session};
 use crate::status::{ServerState, StatusSink};
@@ -38,13 +38,9 @@ pub struct ServerConfig {
     pub daemon_version: String,
     /// Where the allowlist persists; None = in-memory (tests).
     pub allowlist_path: Option<PathBuf>,
-    /// How unknown origins get their yes/no (AL3: headless deny;
-    /// AL4: the tray's dialog policy).
-    pub pairing: Arc<dyn PairingPolicy>,
     /// The capture engine (mock in tests and --engine mock).
     pub engine: Box<dyn Engine + Send>,
-    /// Where tray/test-visible state transitions go. The pairing
-    /// policy may hold the same sink (it sets [`ServerState::Pending`]).
+    /// Where tray/test-visible state transitions go.
     pub status: StatusSink,
 }
 
@@ -56,7 +52,6 @@ impl Default for ServerConfig {
             port: 0,
             daemon_version: String::new(),
             allowlist_path: None,
-            pairing: Arc::new(crate::pairing::DenyNewOrigins),
             engine: Box::new(crate::engine::mock_engine().0),
             status: StatusSink::channel(),
         }
@@ -67,7 +62,6 @@ impl Default for ServerConfig {
 struct AppState {
     daemon_version: Arc<String>,
     allowlist: Arc<Allowlist>,
-    pairing: Arc<dyn PairingPolicy>,
     core: Arc<AudioCore>,
     registry: Arc<Registry>,
     status: StatusSink,
@@ -85,9 +79,8 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
-    /// Allows an origin (persisted) — the operator path for headless
-    /// pairing (the CLI's --allow-origin); AL4's tray uses the same
-    /// method when a pairing dialog says Allow.
+    /// Allows an origin (persisted) — the tray's Add site… (after
+    /// parsing the pasted URL) and the CLI's --allow-origin alike.
     pub async fn allow(&self, origin: &str) -> bool {
         self.state.allowlist.allow(origin).await
     }
@@ -108,8 +101,8 @@ impl ServerHandle {
         self.state.allowlist.origins().await
     }
 
-    /// The tray/tests observe the daemon: Idle → (Pending) →
-    /// Connected → Capturing → …
+    /// The tray/tests observe the daemon: Idle → Connected →
+    /// Capturing → …
     pub fn subscribe(&self) -> tokio::sync::watch::Receiver<ServerState> {
         self.state.status.subscribe()
     }
@@ -139,7 +132,6 @@ pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
     let state = AppState {
         daemon_version: Arc::new(config.daemon_version),
         allowlist: Arc::new(Allowlist::load(config.allowlist_path.as_deref())),
-        pairing: config.pairing,
         registry: Arc::new(Registry::new()),
         core: Arc::clone(&core),
         status: config.status,
@@ -227,26 +219,22 @@ fn dispatch_event(state: &AppState, event: EngineEvent) {
 /* /health ------------------------------------------------------------- */
 
 async fn health(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    // CORS is the gate, not the body: the body is tenant-proof
-    // (name + versions only); allowlisted origins may read it from a
-    // page, everyone else gets it opaque (plan §6.3).
+    // CORS-open by design (revised 2026-11-02): the body is
+    // tenant-proof (name + versions only), any page may learn the
+    // daemon exists — presence leaks through the WS port anyway —
+    // and the readable probe is what lets the page say "not
+    // allowed" instead of "not installed". The origin gate lives
+    // on the session endpoint, where it belongs.
     let mut response = Json(LayerHealth::body(&state.daemon_version)).into_response();
 
-    let origin = headers
+    if let Some(origin) = headers
         .get(header::ORIGIN)
-        .and_then(|value| value.to_str().ok());
-
-    let is_allowed = match origin {
-        Some(origin) => state.allowlist.is_allowed(origin).await,
-        None => false,
-    };
-
-    if let Some(origin) = origin.filter(|_| is_allowed) {
+        .and_then(|value| value.to_str().ok())
+        .and_then(|origin| origin.parse().ok())
+    {
         let headers = response.headers_mut();
-        if let Ok(value) = origin.parse() {
-            headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-            headers.insert(header::VARY, header::ORIGIN.into());
-        }
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        headers.insert(header::VARY, header::ORIGIN.into());
     }
 
     response
@@ -282,8 +270,8 @@ async fn session_endpoint(
         return upgrade.protocols([echo]).on_upgrade(refuse_protocol);
     }
 
-    // The origin gate: the browser always sends Origin on WS. The
-    // allowlist answers; a miss goes to the pairing policy.
+    // The origin gate: the browser always sends Origin on WS; the
+    // allowlist is the whole answer (hand-added, never prompted).
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -293,13 +281,16 @@ async fn session_endpoint(
         return error_page(StatusCode::FORBIDDEN, "missing origin");
     };
 
-    let allowed =
-        state.allowlist.is_allowed(&origin).await || decide_pairing(&state, &origin).await;
-
-    if !allowed {
-        tracing::warn!("session: refused — origin {origin} not allowed");
-        state.status.set(ServerState::Idle);
-        return error_page(StatusCode::FORBIDDEN, "origin not allowed");
+    // The origin gate: the allowlist is the whole answer. Origins
+    // are added by hand (the tray's Add site…, or --allow-origin) —
+    // never from the network — so an unknown origin is simply told
+    // so, busy-style: the page can name the state and point at the
+    // tray instead of guessing at a dead socket.
+    if !state.allowlist.is_allowed(&origin).await {
+        tracing::warn!("session: refused — {origin} not allowed (add it from the tray)");
+        return upgrade
+            .protocols([layer_subprotocol()])
+            .on_upgrade(refuse_not_allowed);
     }
 
     let ctx = SessionCtx {
@@ -331,35 +322,13 @@ async fn session_endpoint(
         })
 }
 
-async fn decide_pairing(state: &AppState, origin: &str) -> bool {
-    match state.pairing.decide(origin).await {
-        crate::pairing::Decision::Allow => {
-            let newly = state.allowlist.allow(origin).await;
-            tracing::info!(
-                "pairing: allowed {origin}{}",
-                if newly {
-                    " (persisted)"
-                } else {
-                    " (already listed)"
-                }
-            );
-            true
-        }
-        crate::pairing::Decision::Deny => {
-            tracing::warn!("pairing: denied {origin}");
-            state.status.set(ServerState::Idle);
-            false
-        }
-    }
-}
-
 fn error_page(status: StatusCode, reason: &str) -> Response {
     (status, reason.to_owned()).into_response()
 }
 
 // The version-mismatch client's answer: our protocol number, then
-// close. No origin gate first — pairing a client we'll immediately
-// drop would only confuse the user with a dialog.
+// close. No origin gate first — the origin doesn't matter to a
+// client we'll immediately drop.
 async fn refuse_protocol(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(
@@ -376,11 +345,22 @@ async fn refuse_protocol(mut socket: WebSocket) {
 async fn refuse_busy(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(
-            serde_json::to_string(&crate::protocol::DaemonMessage::error(
-                crate::protocol::LAYER_BUSY_MESSAGE,
-            ))
-            .unwrap_or_default()
-            .into(),
+            serde_json::to_string(&DaemonMessage::error(LAYER_BUSY_MESSAGE))
+                .unwrap_or_default()
+                .into(),
+        ))
+        .await;
+    let _ = socket.send(Message::Close(None)).await;
+}
+
+// The not-allowlisted origin's answer: said, then closed. No dialog
+// ever fires from the network — sites are added by hand, in the tray.
+async fn refuse_not_allowed(mut socket: WebSocket) {
+    let _ = socket
+        .send(Message::Text(
+            serde_json::to_string(&DaemonMessage::error(LAYER_NOT_ALLOWED_MESSAGE))
+                .unwrap_or_default()
+                .into(),
         ))
         .await;
     let _ = socket.send(Message::Close(None)).await;

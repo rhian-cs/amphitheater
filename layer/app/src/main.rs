@@ -4,11 +4,10 @@
 // log file is the trail.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-//! The Amphitheater Audio Layer daemon (Task 12; tray + pairing as
-//! of AL4). Everything interesting lives in `amphitheater-layer-core`
-//! and the sibling modules here: this file is the wiring and the
-//! dispatcher — sockets and signals in, one loop of small decisions
-//! out.
+//! The Amphitheater Audio Layer daemon (Task 12). Everything
+//! interesting lives in `amphitheater-layer-core` and the sibling
+//! modules here: this file is the wiring and the dispatcher —
+//! sockets and signals in, one loop of small decisions out.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -27,17 +26,13 @@ mod dialogs;
 mod icons;
 mod tray;
 
-use dialogs::DialogPolicy;
-
-/// XDG data home → the daemon's state (allowlist, log). Per-user,
-/// no root anywhere.
+/// The OS-standard per-user data dir → the daemon's state
+/// (allowlist, log): XDG data home on Linux, %APPDATA% (Roaming) on
+/// Windows. No root anywhere.
 fn default_state_dir() -> PathBuf {
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."));
-
-    data_home.join("amphitheater-audio-layer")
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("amphitheater-audio-layer")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -59,8 +54,8 @@ struct Cli {
     #[arg(long, env = "AMPHI_LAYER_PORT", default_value_t = amphitheater_layer_core::LAYER_DEFAULT_PORT)]
     port: u16,
 
-    /// Pre-allow an origin — pairing without the dialog (headless
-    /// servers); repeatable
+    /// Pre-allow an origin (headless/automation — GUI users add
+    /// sites from the tray's Add site… instead); repeatable
     #[arg(long = "allow-origin", value_name = "ORIGIN")]
     allow_origins: Vec<String>,
 
@@ -117,7 +112,6 @@ fn main() {
             port: cli.port,
             daemon_version: env!("CARGO_PKG_VERSION").to_owned(),
             allowlist_path: Some(state_dir.join("allowlist.json")),
-            pairing: Arc::new(DialogPolicy::new(status.clone())),
             engine: pick_engine(cli.engine),
             status: status.clone(),
         };
@@ -132,7 +126,7 @@ fn main() {
 
         for origin in &cli.allow_origins {
             server.allow(origin).await;
-            tracing::info!("pairing: pre-allowed {origin}");
+            tracing::info!("gate: pre-allowed {origin}");
         }
 
         if cli.no_tray {
@@ -176,6 +170,30 @@ async fn run_with_tray(
                     tray::TrayCommand::Quit => {
                         tracing::info!("quit: tray menu");
                         break;
+                    }
+                    tray::TrayCommand::AddSite => {
+                        // The dialog is native and blocking — off the
+                        // async runtime.
+                        let entered = tokio::task::spawn_blocking(dialogs::ask_site)
+                            .await
+                            .unwrap_or(None);
+
+                        match entered
+                            .as_deref()
+                            .map(amphitheater_layer_core::origin_from_url)
+                        {
+                            Some(Some(origin)) => {
+                                let newly = server.allow(&origin).await;
+                                tracing::info!(
+                                    "gate: {} {origin} (tray Add site)",
+                                    if newly { "allowed" } else { "already listed" }
+                                );
+                            }
+                            Some(None) => {
+                                dialogs::bad_site(&entered.unwrap_or_default());
+                            }
+                            None => {} // cancelled — nothing to do
+                        }
                     }
                     tray::TrayCommand::Revoke { origin } => {
                         tracing::info!("gate: revoked {origin} (tray menu)");
@@ -266,7 +284,7 @@ async fn run_headless(server: &ServerHandle) {
                 }
             }
             // Watched even headless: transitions still hit the log
-            // (rule 6) and pairing still holds the handshake.
+            // (rule 6).
             _ = status.changed() => {
                 tracing::info!("state: {:?}", status.borrow());
             }

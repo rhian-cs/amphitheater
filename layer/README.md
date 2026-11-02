@@ -52,23 +52,26 @@ re-emits `icons.rs` and `app-32.png`. Cross-compiling needs
 ## The tray (AL4)
 
 The daemon ships a tray icon by default: state overlays (idle /
-connected / capturing-with-a-live-dot / pending-with-`?` / error),
-the Allowed-sites submenu (revoke per site — revoking kills that
-origin's live capture), Start-with-system (XDG autostart /
-registry Run key, off by default), Open logs…, and Quit.
-`--no-tray` runs headless.
+connected / capturing-with-a-live-dot / error), the Allowed-sites
+submenu (Add site… to allow a pasted URL — parsed to its origin —
+plus per-site revoke; revoking kills that origin's live capture),
+Start-with-system (XDG autostart / registry Run key, off by
+default), Open logs…, and Quit. `--no-tray` runs headless (add
+sites with `--allow-origin`).
 
 - Linux: StatusNotifierItem over D-Bus (ksni, pure Rust — no GTK
   build dependencies). Native on KDE; GNOME needs the AppIndicator
   extension, and without any SNI host the daemon logs it and runs
   headless.
-- The pairing dialog is the DE's own: zenity (GNOME) or kdialog
-  (KDE) on Linux; a native TaskDialog (MessageBoxW fallback) on
-  Windows. No dialog tool available → deny + log, exactly the AL3
-  headless behavior.
-- Logs: stdout plus `$XDG_DATA_HOME/amphitheater-audio-layer/
-  layer.log` ("Open logs…" opens it). The allowlist persists beside
-  it as `allowlist.json`.
+- The Add-site input is the DE's own: zenity (GNOME) or kdialog
+  (KDE) on Linux; on Windows a classic dialog built from an
+  in-memory template (MessageBoxW has no input flavor, TaskDialog
+  needs a manifest — the AL4 lesson). No dialog tool available →
+  log, nothing added.
+- Logs: stdout plus the state dir's `layer.log` —
+  `$XDG_DATA_HOME/amphitheater-audio-layer/` on Linux,
+  `%APPDATA%\amphitheater-audio-layer\` on Windows ("Open logs…"
+  opens it). The allowlist persists beside it as `allowlist.json`.
 - Tray strings are EN-only v1 (plan ruling D11).
 
 Installing the Linux build the way the AppImage installs:

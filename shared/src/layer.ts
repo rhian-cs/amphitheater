@@ -58,6 +58,14 @@ export const LAYER_DAEMON_NAME = "amphitheater-audio-layer";
  *  change: bump the protocol number on both sides. */
 export const LAYER_BUSY_MESSAGE = "layer busy: another client is connected";
 
+/** The not-allowlisted refusal, matched verbatim so the client can
+ *  say "add this site in the tray" instead of a generic failure.
+ *  Mirror of `LAYER_NOT_ALLOWED_MESSAGE` in
+ *  `layer/core/src/protocol.rs` (pinned in the protocol golden
+ *  fixture) — changing it is a wire change: bump the protocol
+ *  number on both sides. */
+export const LAYER_NOT_ALLOWED_MESSAGE = "origin not allowed";
+
 /** The health probe URL (fetch, `targetAddressSpace: "loopback"`). */
 export function layerHealthUrl(port: number = LAYER_DEFAULT_PORT): string {
   return `http://127.0.0.1:${port}/health`;

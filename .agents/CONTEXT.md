@@ -37,12 +37,17 @@ stays deprioritized; AL1 (AppAudioBridge split out of DesktopBridge)
 landed (`c56eeed`), AL2 (protocol + full browser client: probe,
 layerSocket/layerAppFeed/layerBridge, useLayerAudio, dialog connect
 UX) landed (`d58547b`), AL3 (the daemon core: `layer/` Cargo
-workspace — protocol parity goldens, mock engine, allowlist +
-pairing seam, session, loopback server with `/health` CORS gate;
-headless-capable binary + clap CLI (`--engine auto|mock`,
+workspace — protocol parity goldens, mock engine, allowlist,
+session, loopback server with a CORS-open `/health` (the body is
+tenant-proof — name + versions; the origin gate lives on the WS
+endpoint); headless-capable binary + clap CLI (`--engine auto|mock`,
 `--no-tray`); tray — the brand logo, constant, with status as a
 text line (ksni SNI on Linux, tray-icon/Win32 on Windows) — with
-pairing dialog (zenity/kdialog/TaskDialog), autostart toggles,
+Add-site input (zenity `--entry`/kdialog on Linux; on Windows
+PowerShell runs a static WinForms script — `add-site.ps1`, embedded
+with include_str! so nothing crosses the quoting boundary, TopMost
+so it lands above the browser; every hop of the flow logs at info,
+the silent-dialog lesson learned), autostart toggles,
 log file; real engines vendored at `layer/vendor/relay-engines/`
 behind the `engine` cargo feature — built and live-verified on this
 Fedora machine via pipewire-devel; Windows xwin .exe builds (engine
@@ -53,7 +58,26 @@ the protocol number is the ONLY compatibility signal, mismatches
 are reported (`unsupported-protocol`) rather than silently refused;
 Settings Audio Layer diagnostic card that hangs up on welcome so it
 never holds the single-client slot; docs/audio-layer.md) landed
-2026-11-02 (`3e4a688`). v0.1.0 released: Linux
+2026-11-02 (`3e4a688`). **Pairing redesigned 2026-11-02
+(maintainer-directed): no dialog ever fires from the network** —
+origins are added BY HAND from the tray's Allowed sites →
+Add site… (paste a full URL; `origin_from_url` parses it to an
+origin — http/https only, userinfo/path dropped; malformed input
+gets an error dialog; `--allow-origin` stays the headless path);
+an unknown origin's WS completes the upgrade, is told the pinned
+`origin not allowed` literal (mirrored TS/Rust + golden, like
+`LAYER_BUSY_MESSAGE`) and closed; the client maps it to a
+`not-allowed` state whose copy points at the tray, with retry;
+the pairing machinery (PairingPolicy trait, DialogPolicy, the
+`Pending` tray state, the client's minutes-long pairing window)
+is deleted. **First Windows tray test (2026-11-02) exposed two
+AL4-era bugs, both fixed:** the Win32 pump peeked but never
+DispatchMessage'd, so the icon rendered deaf — no menu, no Quit
+(one-line fix); and the state dir's hand-rolled XDG env parse fell
+back to the CWD on Windows (`HOME` unset) — now the `dirs` crate
+(`%APPDATA%\amphitheater-audio-layer` on Windows, unchanged on
+Linux; the one new dependency this slice, added for exactly this).
+v0.1.0 released: Linux
 window icon fix + tag-triggered pipeline (checks → Docker Hub
 `rhianmoraes/amphitheater:<version>` + GitHub Release with the
 AppImage); v0.1.1 released (2026-10-11, maintainer-directed): dual-stack

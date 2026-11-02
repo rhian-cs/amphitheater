@@ -2,18 +2,19 @@
 
 //! Full-daemon integration tests: a real server on an ephemeral
 //! loopback port, a real WebSocket client, and the mock engine. These
-//! cover the security model's observable behavior (origin gate,
-//! pairing, CORS gate, single client, revoke-kills-capture) and the
-//! session policy rows from the plan (§8 AL3): pairing decisions,
-//! origin rejection, idle-frames policy, refresh, engine pushes.
+//! cover the security model's observable behavior (the origin gate,
+//! the CORS-open health probe, single client, revoke-kills-capture)
+//! and the session policy rows from the plan (§8 AL3): origin
+//! rejection, idle-frames policy, refresh, engine pushes.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use amphitheater_layer_core::{
-    AudioSource, Decision, PairingPolicy, ServerConfig, ServerHandle, ServerState, StatusSink,
-    mock_engine,
-    protocol::{AudioFrame, LAYER_PROTOCOL_VERSION, decode_frame, layer_subprotocol},
+    AudioSource, ServerConfig, ServerHandle, ServerState, mock_engine,
+    protocol::{
+        AudioFrame, LAYER_BUSY_MESSAGE, LAYER_NOT_ALLOWED_MESSAGE, LAYER_PROTOCOL_VERSION,
+        decode_frame, layer_subprotocol,
+    },
     serve,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -48,16 +49,7 @@ fn sources() -> Vec<AudioSource> {
     ]
 }
 
-async fn spawn(pairing: Arc<dyn PairingPolicy>) -> TestDaemon {
-    spawn_with(|_| pairing).await
-}
-
-/// Like [`spawn`], but the policy builder sees the server's status
-/// sink — how the AL4 dialog policy sets `Pending` from inside
-/// `decide`.
-async fn spawn_with(
-    policy_for: impl FnOnce(amphitheater_layer_core::StatusSink) -> Arc<dyn PairingPolicy>,
-) -> TestDaemon {
+async fn spawn() -> TestDaemon {
     // Rule 6 works both ways: a test that can't see the logs can't
     // debug the daemon. RUST_LOG=info to see them.
     static INIT: std::sync::Once = std::sync::Once::new();
@@ -77,12 +69,11 @@ async fn spawn_with(
     let (engine, handle) = mock_engine();
     handle.set_sources(sources());
 
-    let status = StatusSink::channel();
+    let status = amphitheater_layer_core::StatusSink::channel();
     let server = serve(ServerConfig {
         port: 0,
         daemon_version: VERSION.to_owned(),
         allowlist_path: Some(dir.path().join("allowlist.json")),
-        pairing: policy_for(status.clone()),
         engine: Box::new(engine),
         status,
     })
@@ -93,18 +84,6 @@ async fn spawn_with(
         server,
         engine: handle,
         state_dir: dir,
-    }
-}
-
-/// Pairing that always says Allow — the AL4 dialog's optimistic twin.
-struct AllowAll;
-
-impl PairingPolicy for AllowAll {
-    fn decide(
-        &self,
-        _origin: &str,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Decision> + Send>> {
-        Box::pin(std::future::ready(Decision::Allow))
     }
 }
 
@@ -245,49 +224,66 @@ async fn http_get(daemon: &TestDaemon, path: &str, origin: Option<&str>) -> Stri
 /* The security model -------------------------------------------------- */
 
 #[tokio::test(flavor = "multi_thread")]
-async fn health_serves_the_tenant_body_with_cors_only_for_allowlisted_origins() {
-    let daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+async fn health_is_cors_open_to_any_origin() {
+    let daemon = spawn().await;
+
+    // A stranger origin still gets the reflecting header: the body
+    // is tenant-proof (name + versions), presence leaks through the
+    // WS port anyway, and the readable probe is what lets a page
+    // say "not allowed" instead of "not installed". The origin
+    // gate lives on the session endpoint, where it belongs.
+    let stranger = http_get(&daemon, "/health", Some(OTHER_ORIGIN)).await;
+    assert!(
+        stranger.contains("200"),
+        "health always answers: {stranger}"
+    );
+    assert!(stranger.contains("amphitheater-audio-layer"));
+    assert!(stranger.contains("access-control-allow-origin: https://other.example"));
 
     let allowed = http_get(&daemon, "/health", Some(ALLOWED_ORIGIN)).await;
-    assert!(allowed.contains("200"), "health always answers: {allowed}");
-    assert!(allowed.contains("amphitheater-audio-layer"));
+    assert!(allowed.contains("access-control-allow-origin: https://amphi.example"));
 
-    // Not allowlisted: body still served (loopback), but no CORS
-    // header — a random site's fetch can't read it.
-    let stranger = http_get(&daemon, "/health", Some(OTHER_ORIGIN)).await;
-    assert!(stranger.contains("200"));
-    assert!(
-        !stranger
-            .to_lowercase()
-            .contains("access-control-allow-origin")
+    // No Origin (curl, same-origin tooling): served, just opaque.
+    let bare = http_get(&daemon, "/health", None).await;
+    assert!(bare.contains("200"));
+    assert!(!bare.to_lowercase().contains("access-control-allow-origin"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_origin_is_told_so_on_the_wire_then_closed() {
+    // The redesign's contract: no dialog ever fires from the network
+    // — the unknown origin completes the upgrade, is told the pinned
+    // literal the browser matches, and is closed.
+    let mut daemon = spawn().await;
+    let mut winner = connect_allowed(&mut daemon).await; // the slot is taken too
+    hello(&mut winner).await;
+
+    let mut loser = connect(&daemon, OTHER_ORIGIN)
+        .await
+        .expect("the upgrade itself succeeds (to carry the message)");
+
+    let refused = next_message(&mut loser).await;
+    assert_eq!(refused["type"], "error");
+    assert_eq!(
+        refused["message"].as_str().expect("message"),
+        LAYER_NOT_ALLOWED_MESSAGE,
+        "the refusal is the literal the browser matches"
     );
 
-    // Now allow the stranger and the header appears, reflected.
-    daemon.server.allow(OTHER_ORIGIN).await;
-    let now_allowed = http_get(&daemon, "/health", Some(OTHER_ORIGIN)).await;
-    assert!(now_allowed.contains("access-control-allow-origin: https://other.example"));
+    closed_eventually(&mut loser).await;
+    let _ = daemon.server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn unknown_origin_is_refused_by_the_headless_policy() {
-    let daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+async fn a_manually_allowed_origin_connects_and_persists() {
+    // The tray's Add site path, end to end: allow() (what main.rs
+    // calls after parsing the paste), a session, and the grant on
+    // disk for the next start.
+    let mut daemon = spawn().await;
+    let mut client = connect_allowed(&mut daemon).await;
 
-    let refused = connect(&daemon, ALLOWED_ORIGIN).await;
-    assert!(refused.is_err(), "unknown origin must not get a session");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn pairing_policy_allow_persists_the_origin() {
-    let daemon = spawn(Arc::new(AllowAll)).await;
-
-    let mut client = connect(&daemon, ALLOWED_ORIGIN)
-        .await
-        .expect("pairing allows");
-
-    // The grant persisted: a second connect skips pairing entirely.
     assert!(daemon.server.is_allowed(ALLOWED_ORIGIN).await);
 
-    // ...and the session still has to behave from here.
     send_json(
         &mut client,
         serde_json::json!({
@@ -306,11 +302,14 @@ async fn pairing_policy_allow_persists_the_origin() {
         persisted.contains("amphi.example"),
         "persisted: {persisted}"
     );
+
+    client.close(None).await.expect("close");
+    closed_eventually(&mut client).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn missing_origin_or_wrong_subprotocol_is_refused() {
-    let daemon = spawn(Arc::new(AllowAll)).await;
+    let daemon = spawn().await;
 
     // (No origin header → no session; wrong subprotocol → no upgrade.
     // Both go through the raw WS client with doctored headers.)
@@ -329,7 +328,7 @@ async fn missing_origin_or_wrong_subprotocol_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hello_handshake_leads_to_welcome_and_sources() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     send_json(
@@ -357,7 +356,7 @@ async fn hello_handshake_leads_to_welcome_and_sources() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn hello_with_a_spoofed_origin_is_refused() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     send_json(
@@ -380,7 +379,7 @@ async fn hello_with_a_spoofed_origin_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn select_maps_ids_and_frames_flow_only_while_sharing() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -429,7 +428,7 @@ async fn select_maps_ids_and_frames_flow_only_while_sharing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn select_all_taps_every_source() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -446,7 +445,7 @@ async fn select_all_taps_every_source() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_selection_reports_an_error_and_taps_nothing() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -467,7 +466,7 @@ async fn bad_selection_reports_an_error_and_taps_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn engine_source_changes_push_and_refresh_snapshots() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     // hello() consumes the welcome and the initial snapshot.
@@ -491,7 +490,7 @@ async fn engine_source_changes_push_and_refresh_snapshots() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn garbage_text_is_dropped_without_killing_the_session() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -536,7 +535,7 @@ async fn closed_eventually(client: &mut Client) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_client_gets_the_busy_message() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
 
     let mut winner = connect_allowed(&mut daemon).await;
     hello(&mut winner).await;
@@ -550,7 +549,7 @@ async fn a_second_client_gets_the_busy_message() {
     assert_eq!(busy["type"], "error");
     assert_eq!(
         busy["message"].as_str().expect("message"),
-        amphitheater_layer_core::LAYER_BUSY_MESSAGE,
+        LAYER_BUSY_MESSAGE,
         "the refusal is the literal the browser matches"
     );
 
@@ -564,7 +563,7 @@ async fn a_second_client_gets_the_busy_message() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn revoke_closes_the_session_and_kills_the_capture() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -588,7 +587,7 @@ async fn revoke_closes_the_session_and_kills_the_capture() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_ending_untaps_the_engine() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
 
     hello(&mut client).await;
@@ -620,7 +619,7 @@ async fn next_state(states: &mut tokio::sync::watch::Receiver<ServerState>) -> S
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tray_states_track_the_session_lifecycle() {
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     let mut states = daemon.server.subscribe();
 
     let mut client = connect_allowed(&mut daemon).await;
@@ -672,65 +671,10 @@ async fn tray_states_track_the_session_lifecycle() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pending_knock_is_visible_then_connected() {
-    // The AL4 dialog policy's shape: Pending from inside decide(),
-    // then Allow. The handshake is held while the human reads.
-    struct KnockPolicy {
-        status: StatusSink,
-    }
-
-    impl PairingPolicy for KnockPolicy {
-        fn decide(
-            &self,
-            origin: &str,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Decision> + Send>> {
-            let status = self.status.clone();
-            let origin = origin.to_owned();
-
-            Box::pin(async move {
-                status.set(ServerState::Pending {
-                    origin: origin.clone(),
-                });
-
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                Decision::Allow
-            })
-        }
-    }
-
-    let daemon = spawn_with(|status| Arc::new(KnockPolicy { status })).await;
-    let mut states = daemon.server.subscribe();
-
-    // The knock's connect runs concurrently with the assertion —
-    // the whole point is the daemon is visible mid-handshake.
-    let (client, pending) = tokio::join!(connect(&daemon, OTHER_ORIGIN), async {
-        next_state(&mut states).await
-    },);
-
-    assert_eq!(
-        pending,
-        ServerState::Pending {
-            origin: OTHER_ORIGIN.to_owned(),
-        },
-        "the knock is visible while the policy decides"
-    );
-    assert!(client.is_ok(), "the held handshake completes on allow");
-
-    let mut client = client.expect("client");
-    hello_from(&mut client, OTHER_ORIGIN).await;
-    assert_eq!(
-        next_state(&mut states).await,
-        ServerState::Connected {
-            origin: OTHER_ORIGIN.to_owned(),
-        }
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn the_daemons_own_streams_stay_invisible() {
     // The AL3 real-engine smoke: the layer's own tap nodes come back
     // as tappable "apps". Own-pid sources must never reach the wire.
-    let mut daemon = spawn(Arc::new(amphitheater_layer_core::DenyNewOrigins)).await;
+    let mut daemon = spawn().await;
     daemon.engine.set_sources(vec![
         AudioSource {
             id: 5,
@@ -794,7 +738,7 @@ async fn hello_from(client: &mut Client, origin: &str) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_client_gets_the_daemons_number_not_a_refusal() {
-    let daemon = spawn(Arc::new(AllowAll)).await;
+    let daemon = spawn().await;
 
     // A v99 client (us, after a bump, talking to an old daemon):
     // the upgrade completes, the daemon names its number, closes.
@@ -822,7 +766,7 @@ async fn a_newer_client_gets_the_daemons_number_not_a_refusal() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_foreign_subprotocol_is_refused_before_upgrade() {
-    let daemon = spawn(Arc::new(AllowAll)).await;
+    let daemon = spawn().await;
 
     let refused = connect_raw(&daemon, ALLOWED_ORIGIN, "not-our-protocol".to_owned()).await;
     assert!(refused.is_err(), "not our tenant: no upgrade at all");

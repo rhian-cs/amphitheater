@@ -3,6 +3,7 @@ import type { DesktopAudioApp } from "@amphi/shared/desktop";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
+  LAYER_NOT_ALLOWED_MESSAGE,
   LAYER_PROTOCOL_VERSION,
   layerSubprotocol,
   encodeLayerFrame,
@@ -131,6 +132,40 @@ describe("layer connection flow", () => {
     expect(ws.isClosed).toBe(true);
   });
 
+  it("reads the origin-gate refusal as not-allowed, not failed", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const pending = connection.connect();
+
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "error", message: LAYER_NOT_ALLOWED_MESSAGE });
+    await pending;
+
+    expect(connection.state).toBe("not-allowed");
+    expect(connection.bridge).toBeNull();
+    expect(ws.isClosed).toBe(true);
+  });
+
+  it("retries from not-allowed once the site is added in the tray", async () => {
+    const connection = createLayerConnection(daemonUp);
+    const refused = connection.connect();
+    const loser = await nextSocket();
+    loser.open();
+    loser.receive({ type: "error", message: LAYER_NOT_ALLOWED_MESSAGE });
+    await refused;
+
+    const pending = connection.connect();
+    const ws = await vi.waitFor(() => {
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      return FakeWebSocket.instances[1] as FakeWebSocket;
+    });
+    ws.open();
+    ws.receive({ type: "welcome", daemon: "0.1.0", protocol: 1 });
+    await pending;
+
+    expect(connection.state).toBe("connected");
+  });
+
   it("retries from busy — the refusal is not a dead end", async () => {
     const connection = createLayerConnection(daemonUp);
     const refused = connection.connect();
@@ -173,24 +208,19 @@ describe("layer connection flow", () => {
     }
   });
 
-  it("holds an un-opened socket for the pairing window, not the welcome timeout", async () => {
+  it("times out a socket that never opens \u2014 the connect clock", async () => {
     vi.useFakeTimers();
     try {
+      // No pairing hold exists anymore: an un-opened socket is a
+      // refused or dead port, and the one clock backstops it.
       const connection = createLayerConnection({
         ...daemonUp,
-        pairingTimeoutMs: 60_000,
         connectTimeoutMs: 5,
       });
       const pending = connection.connect();
 
       const ws = await nextSocket();
-      // The welcome timeout must NOT fire pre-open: the daemon may
-      // be holding the handshake for its pairing dialog.
       await vi.advanceTimersByTimeAsync(10);
-      expect(connection.state).toBe("connecting");
-
-      // The pairing window itself eventually gives up.
-      await vi.advanceTimersByTimeAsync(60_000);
       await pending;
 
       expect(connection.state).toBe("failed");

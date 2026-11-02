@@ -5438,3 +5438,128 @@ protocol changes; all packages stay 0.3.1, layer Cargo 0.1.0.
 Still parked from the redesign list: the `/health` CORS-gate
 chicken-and-egg for first-contact pairing (`--allow-origin` /
 allowlist.json remains the only working pair path).
+
+## 2026-11-02 · pairing redesigned: hand-added origins, no network prompts
+
+The last parked wart, closed (maintainer direction): pairing is now
+ALWAYS the human's call, made locally. The tray's Allowed sites
+submenu gained **Add site…** — one input dialog (zenity --entry /
+kdialog on Linux; on Windows a classic dialog built from an
+in-memory DLGTEMPLATE, because MessageBoxW has no input flavor and
+TaskDialog needs a manifest — the AL4 lesson), the paste is parsed
+by `origin_from_url` (new in core, unit-tested: full URLs and bare
+origins, http/https only, no userinfo, IPv6 bracketed; malformed →
+error dialog, nothing saved) and allowed (persisted, idempotent).
+No user ever needs --allow-origin/allowlist.json again — the flag
+stays as the headless/automation path.
+
+The network side: `/health` is now CORS-open to any origin (the
+body was already tenant-proof — name + versions; presence leaked
+via the WS port anyway) so the probe distinguishes "not installed"
+from "not allowed"; an unknown origin's WS completes the upgrade,
+is told the pinned `LAYER_NOT_ALLOWED_MESSAGE` ("origin not
+allowed" — mirrored in shared/src/layer.ts, golden-pinned, exactly
+the LAYER_BUSY_MESSAGE pattern) and closed — busy-style, so the
+client names the state instead of guessing at a dead socket. The
+client's new `not-allowed` state says "add it from the tray, then
+try again" with a retry, in both the share dialog and the Settings
+card.
+
+Deleted outright (no dead code): the pairing machinery —
+`PairingPolicy` trait, `DialogPolicy`, `pairing.rs`, the `Pending`
+tray state, the minutes-long pairing-window timeout (the socket's
+one `connectTimeoutMs` now backstops open AND welcome), and every
+"if the daemon shows a pairing prompt…" sentence (dialog, Settings
+card, docs). The third-party dialog-spam surface dies with it: a
+site you visit can at worst cause a log line and a refused socket.
+
+Gates: layer fmt/clippy/test green (lib 15 with the two parser
+tests, integration 18 — the pairing-policy and pending-knock tests
+replaced by the not-allowed-refusal and manual-add-persists rows;
+goldens 6 with the new literal) and the app cross-checked clean on
+x86_64-pc-windows-msvc (Win32_UI_Controls feature dropped —
+everything the dialogs need lives in WindowsAndMessaging). Client
+428/428 (not-allowed mapping + retry in the bridge, dialog and
+card rows, the pairing-window test reworked as the connect clock),
+typecheck + oxlint green. No protocol change: the wire is
+byte-identical, all packages stay 0.3.1, layer Cargo stays 0.1.0
+— the installed 0.1.0 daemon already sends the exact refusal this
+build pins; a daemon rebuild is only needed for the tray's Add
+site… itself.
+
+## 2026-11-02 · Windows first-click fallout: deaf tray pump, CWD state dir, dialog via PowerShell
+
+First real click-test of the Windows tray (during the pairing-
+redesign test pass) exposed that the AL4 tray had never actually
+worked there — the icon rendered, nothing responded, Quit included.
+
+**The pump peeked but never dispatched.** tray-icon on Windows
+needs its creating thread to run a Win32 message loop; ours called
+PeekMessageW(PM_REMOVE) + TranslateMessage and no DispatchMessageW
+— every click was removed from the queue and dropped before the
+window procedure could see it (a stranger's restic-ui hit the
+identical bug). One-line fix. Cargo check never catches this: it's
+runtime-only, and the Linux backend (ksni/D-Bus, no message loop)
+is what every local test exercised.
+
+**The state dir was the CWD on Windows.** default_state_dir parsed
+XDG_DATA_HOME/HOME by hand; HOME doesn't exist on Windows, so the
+allowlist and layer.log landed in `.\amphitheater-audio-layer`
+relative to wherever the exe launched — confirmed in the live log.
+Replaced with the `dirs` crate (the standard tool, one new
+dependency, this entry is its justification): XDG on Linux
+(unchanged), `%APPDATA%\amphitheater-audio-layer` on Windows.
+
+**The hand-rolled DLGTEMPLATE input dialog is deleted** (rule 3 was
+right; ~200 lines → ~90). Windows Add site… now shells out to
+PowerShell showing the VB runtime's InputBox — the exact twin of
+the Linux zenity/kdialog design (constant strings, PS-quoted; no
+injection surface, `-NoProfile -STA`, CREATE_NO_WINDOW so no
+console flashes). Notices (bad paste, About) stay MessageBoxW.
+Survey that ruled out alternatives: native-dialog and rfd have no
+input dialogs; tfd is a reimplementation; the inputbox crate uses
+this same PowerShell trick under the hood but its Linux backend
+drops kdialog — ours keeps it. Known papercut to watch in testing:
+a spawned dialog can open behind the browser (the inputbox crate
+forces TopMost for that reason); VB InputBox generally fronts —
+if not, the PS one-liner grows into a six-line WinForms form.
+
+Gates: layer fmt/clippy/test green, x86_64-pc-windows-msvc check
+green. Linux behavior byte-identical (zenity path untouched, state
+dir unchanged). Windows re-test needed: rebuild the exe, taskkill
+the old instance, run — then Quit/Add site…/Open logs all live,
+and state moves to %APPDATA% (re-add the site once, or copy the
+old `.\amphitheater-audio-layer\allowlist.json` there).
+
+## 2026-11-02 · add-site Windows, round 2: visible dialog, logged flow
+
+The pump fix brought every menu item back (maintainer-verified:
+Quit, Open logs — and the state dir landed in %APPDATA% as
+intended). Add site… stayed silent: no dialog, and the log said
+nothing — because the whole dialog path only logged at debug/warn,
+so a PowerShell failure was invisible (rule 6 violated: a silent
+flow is an undebuggable flow).
+
+Two changes. First, instrumentation: the Add-site flow now narrates
+every hop at info — request received (proves dispatch), dialog
+tool spawned, dialog answered (stdout byte count) / exited-with-
+stderr / failed-to-spawn / nothing-entered, then the parse verdict
+and the allow result; unrecognized menu ids warn instead of
+vanishing; Open logs and About log too. Whatever breaks next, the
+log says where.
+
+Second, the dialog itself: the VB InputBox one-liner is replaced
+by add-site.ps1 — a static WinForms form embedded with
+include_str! and run whole as the -Command argument (the
+inputbox-crate pattern): TopMost so it cannot open behind the
+browser (a leading suspect for "nothing happened"), Accept/
+CancelButton semantics via DialogResult so there are no event
+handlers to wire, no quoting at all because nothing crosses the
+process boundary (the prompt text lives in the script; the Linux
+zenity text stays a const — noted as a mirror pair). Suspects for
+the original silence remain on the table until the next Windows
+run distinguishes them: PowerShell erroring out (now visible in
+the log via stderr) vs. a dialog opening unseen (now impossible:
+TopMost) vs. dispatch (now proven/refuted by the first log line).
+
+Gates: fmt/clippy/test green, x86_64-pc-windows-msvc check green.

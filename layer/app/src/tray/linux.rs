@@ -3,7 +3,6 @@
 //! extension (docs note, plan §9) — without a watcher the service
 //! simply waits (ksni re-registers when one appears).
 
-use amphitheater_layer_core::ServerState;
 use ksni::menu::StandardItem;
 use ksni::menu::{CheckmarkItem, MenuItem, SubMenu};
 use ksni::{Icon as KsniIcon, Status, ToolTip};
@@ -67,13 +66,10 @@ impl KsniTray for LinuxTray {
         "Amphitheater Audio Layer".into()
     }
 
-    /// Pending knocks ask for attention (the `?` badge's pulse —
-    /// hosts render NeedsAttention their own way).
+    /// The icon is always Active — state is the status line, never
+    /// the icon (§5.4 revision).
     fn status(&self) -> Status {
-        match self.snapshot.state {
-            ServerState::Pending { .. } => Status::NeedsAttention,
-            _ => Status::Active,
-        }
+        Status::Active
     }
 
     /// The brand logo, always — state is the status line, not the
@@ -133,10 +129,8 @@ fn menu_for(snapshot: &super::Snapshot, version: &'static str) -> Vec<MenuItem<L
         .into(),
     ];
 
-    if !snapshot.allowed.is_empty() {
-        items.push(MenuItem::Separator);
-        items.push(sites_submenu(snapshot));
-    }
+    items.push(MenuItem::Separator);
+    items.push(sites_submenu(snapshot));
 
     items.push(MenuItem::Separator);
     items.push(
@@ -176,7 +170,14 @@ fn send_command(command: TrayCommand) -> Box<dyn Fn(&mut LinuxTray) + Send> {
 }
 
 fn sites_submenu(snapshot: &super::Snapshot) -> MenuItem<LinuxTray> {
-    let mut sites: Vec<MenuItem<LinuxTray>> = Vec::new();
+    // Add site… leads — the menu's one way to grow the allowlist
+    // (pairing is always the human's call, never the network's).
+    let mut sites: Vec<MenuItem<LinuxTray>> =
+        vec![action("Add site\u{2026}", TrayCommand::AddSite)];
+
+    if !snapshot.allowed.is_empty() {
+        sites.push(MenuItem::Separator);
+    }
 
     for site in &snapshot.allowed {
         let label = if site.connected {

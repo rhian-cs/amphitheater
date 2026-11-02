@@ -24,7 +24,7 @@ export function useLayerAudio(deps: LayerConnectionDeps = {}): {
   permission: LayerPermission | "unknown";
   /** The user-gesture entry point (the dialog's Connect button). */
   connect: () => void;
-  /** The pairing window's exit: back to idle, silently. */
+  /** The in-flight connect's exit: back to idle, silently. */
   disconnect: () => void;
 } {
   const [state, setState] = useState<LayerConnectionState>("idle");
@@ -68,8 +68,7 @@ export function useLayerAudio(deps: LayerConnectionDeps = {}): {
     void connection.connect();
   }, [connection]);
 
-  // The pairing window's exit: silent teardown, back to idle (the
-  // daemon-side dialog may still be open — answering Deny settles it).
+  // The in-flight connect's exit: silent teardown, back to idle.
   const disconnect = useCallback((): void => {
     connection.close();
   }, [connection]);

@@ -24,7 +24,12 @@ mod windows;
 /// touches the server itself.
 #[derive(Clone, Debug)]
 pub enum TrayCommand {
-    Revoke { origin: String },
+    /// The tray's Add site…: main asks for a pasted URL, parses it
+    /// to an origin, and allows it.
+    AddSite,
+    Revoke {
+        origin: String,
+    },
     ToggleAutostart,
     OpenLogs,
     About,
@@ -76,8 +81,8 @@ impl TrayHandle {
 }
 
 /// Boots the platform tray. Never fatal: on failure the daemon runs
-/// headless (the pairing dialog still works; only the icon is gone)
-/// — degrade, never block.
+/// headless (only the icon is gone — sites can still be pre-allowed
+/// with --allow-origin) — degrade, never block.
 pub async fn spawn(version: &'static str) -> (TrayHandle, UnboundedReceiver<TrayCommand>) {
     let (sender, commands) = tokio::sync::mpsc::unbounded_channel();
 
@@ -97,7 +102,6 @@ pub async fn spawn(version: &'static str) -> (TrayHandle, UnboundedReceiver<Tray
 pub fn status_text(snapshot: &Snapshot) -> String {
     match &snapshot.state {
         ServerState::Idle => "Not sharing — waiting for a site".to_owned(),
-        ServerState::Pending { origin } => format!("Asking about {origin} \u{2026}"),
         ServerState::Connected { origin } => format!("Connected to {origin} — nothing playing"),
         ServerState::Capturing { origin, apps } => {
             let duration = snapshot

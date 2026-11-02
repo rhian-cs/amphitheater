@@ -64,12 +64,12 @@ describe("useLayerAudio connect policy", () => {
     expect(result.current.bridge).not.toBeNull();
   });
 
-  it("disconnect bails out of the pairing window back to idle", async () => {
+  it("disconnect bails out of an in-flight connect back to idle", async () => {
     const { result } = renderHook(() => useLayerAudio(daemonUp));
 
     act(() => result.current.connect());
 
-    // Mid-pairing: the socket exists but the daemon has not opened it.
+    // Mid-connect: the socket exists but the daemon has not opened it.
     const ws = await waitFor(() => {
       const latest = FakeWebSocket.instances.at(-1);
       expect(latest).toBeDefined();

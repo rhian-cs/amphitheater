@@ -102,6 +102,19 @@ function LayerConnectBody({
         </div>
       );
 
+    case "not-allowed":
+      // The origin gate: pairing is the tray's Add site…, always the
+      // human's call — never a prompt from the network. Retry after
+      // adding reads the fresh allowlist.
+      return (
+        <div className="flex flex-col gap-2">
+          <LayerNote>{t("room.live.share.layer.notAllowed")}</LayerNote>
+          <LayerButton onConnect={onConnect}>
+            {t("room.live.share.layer.retry")}
+          </LayerButton>
+        </div>
+      );
+
     case "daemon-outdated":
       return <LayerNote>{t("room.live.share.layer.daemonOld")}</LayerNote>;
 

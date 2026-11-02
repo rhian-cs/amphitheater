@@ -16,7 +16,7 @@ while a share is active.
 ```
 ┌────────────┐  WebSocket (loopback, port 58823)  ┌──────────────┐
 │  browser    │ ◄──────────────────────────────► │  the daemon   │
-│  (a room)   │   PCM frames, app list, pairing   │  (tray icon)  │
+│  (a room)   │   PCM frames, app list, refusals  │  (tray icon)  │
 └────────────┘                                    └──────┬───────┘
                                                   PipeWire / WASAPI
                                                   per-app taps
@@ -26,16 +26,20 @@ while a share is active.
   `http://127.0.0.1:58823/health` (Chrome's local-network-access
   prompt appears the first time). Room visits never touch the
   daemon — its one client slot belongs to the tab that shares.
-- The first connect from a site pops a **pairing dialog** — Allow or
-  Deny. Allow is remembered per site and revocable from the tray.
-- Once paired, the share dialog's *App audio* section lists which
+- **Sites are added by hand, never prompted.** A site not yet on
+  the daemon's allowlist is refused with a clear message — the
+  share dialog says so and points here. Open the tray menu:
+  **Allowed sites → Add site…**, paste the site's full address
+  (the URL from the browser's address bar; the daemon keeps just
+  the origin), and it's remembered — revocable from the same menu.
+- Once allowed, the share dialog's *App audio* section lists which
   apps are playing sound; pick some, and only they are shared.
 - Audio flows **only while a share is active**. No session, no taps.
 
 The tray shows the brand icon at all times; its menu's status line
 says what's happening — *sharing: Firefox → your-site, for 3 min* —
-and carries the gate: allowed sites (each removable), start-with-
-system, open logs, quit.
+and carries the gate: allowed sites (Add site… plus per-site
+removal), start-with-system, open logs, quit.
 
 ## Getting it
 
@@ -71,8 +75,9 @@ Layer is too old" or "reload this page". Nothing breaks silently.
 
 ## Privacy notes
 
-- The daemon **refuses** origins you haven't allowed; Deny is always
-  available and never remembered as a grant.
+- The daemon **refuses** origins you haven't allowed — and never
+  prompts from the network: an unknown site is told "not allowed"
+  and you add it by hand, from the tray, or not at all.
 - The tray's status line makes an active capture visible at a
   glance, with the site it flows to.
 - Stopping the share (or quitting the daemon) stops all taps

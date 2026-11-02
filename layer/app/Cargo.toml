@@ -7,6 +7,10 @@ publish.workspace = true
 [dependencies]
 amphitheater-layer-core = { path = "../core" }
 clap = { version = "4", features = ["derive", "env"] }
+# The OS-standard per-user data dir: XDG_DATA_HOME on Linux,
+# %APPDATA% (Roaming) on Windows — a hand-rolled env parse silently
+# fell to the CWD on Windows (HOME is unset there).
+dirs = "6"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -38,6 +42,5 @@ windows-registry = "0.6"
 version = "0.60"
 features = [
   "Win32_Foundation",
-  "Win32_UI_Controls",
   "Win32_UI_WindowsAndMessaging",
 ]

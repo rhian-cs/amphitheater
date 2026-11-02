@@ -1,153 +1,167 @@
-//! The daemon's entire native-dialog surface (§5.4): the pairing
-//! question, About, and "open the log". Three calls, nothing more —
+//! The daemon's entire native-dialog surface: the tray's Add-site
+//! input, About, and "open the log". Three calls, nothing more —
 //! the menu never grows a settings window.
 //!
 //! Linux shells out to the DE's dialog tool (zenity on GNOME,
-//! kdialog on KDE — both standard installs); with neither, pairing
-//! denies with a log line (degrade, never block — the headless
-//! behavior of AL3). Windows answers in-process: MessageBoxW
-//! (Yes = Allow).
+//! kdialog on KDE — both standard installs); with neither, Add site
+//! logs and adds nothing (degrade, never block). Windows shells out
+//! too: PowerShell runs a static WinForms script (add-site.ps1,
+//! include_str! — nothing to quote, nothing hand-rolled) and shows
+//! the OS's own input form. Every hop logs — a silent dialog is
+//! undebuggable.
 
 #[cfg(target_os = "linux")]
 use std::io;
 use std::path::Path;
 use std::process::Command;
 
-use amphitheater_layer_core::{Decision, PairingPolicy, ServerState, StatusSink};
-
 const TITLE: &str = "Amphitheater Audio Layer";
-const ASK_HEADING: &str = "This site wants to use the Audio Layer";
-/// {origin} — the exact copy from plan §5.4.
-const ASK_BODY: &str =
-    "{origin}\n\nIt will be able to see which apps are playing audio and capture their sound.";
-/// The AL4 pairing policy: mark the tray Pending, then ask the human
-/// (plan §10.1 — Deny / Allow, Allow = always allow, revocable in
-/// the tray menu; there is no session-scoped grant).
-pub struct DialogPolicy {
-    status: StatusSink,
-}
+/// The Add-site prompt. The Windows twin lives inside add-site.ps1
+/// (a static script — the text can't cross the process boundary
+/// without re-introducing quoting).
+#[cfg(target_os = "linux")]
+const ASK_SITE_TEXT: &str = "Paste the site's address — the full URL from\nthe browser's address bar.\n\nExample: https://example.com";
+const BAD_SITE_TEXT: &str = "That doesn't look like a site address.\n\nPaste the full URL from the browser's address\nbar, e.g. https://example.com";
 
-impl DialogPolicy {
-    pub fn new(status: StatusSink) -> Self {
-        Self { status }
+/// The tray's Add site…: the pasted line back, or None (cancelled —
+/// or no dialog tool, logged, never fatal).
+pub fn ask_site() -> Option<String> {
+    let entered = ask_site_native().map(|text| text.trim().to_owned());
+
+    match entered.as_deref() {
+        Some(text) if !text.is_empty() => entered,
+        _ => {
+            tracing::info!("add site: nothing entered — cancelled");
+            None
+        }
     }
 }
 
-impl PairingPolicy for DialogPolicy {
-    fn decide(&self, origin: &str) -> amphitheater_layer_core::pairing::DecisionFuture {
-        let status = self.status.clone();
-        let origin = origin.to_owned();
-
-        Box::pin(async move {
-            status.set(ServerState::Pending {
-                origin: origin.clone(),
-            });
-            tracing::info!("pairing: asking the user about {origin}");
-
-            let asking = origin.clone();
-            let decision = tokio::task::spawn_blocking(move || ask(&asking))
-                .await
-                .unwrap_or(Decision::Deny); // join failure → refuse
-
-            // Allow → the server sets Connected as the session
-            // starts; a denial restores idle (a denied knock leaves
-            // the daemon exactly as it was).
-            if decision == Decision::Deny {
-                status.set(ServerState::Idle);
-            }
-
-            decision
-        })
-    }
+/// The malformed-paste answer: say what the input should look like.
+pub fn bad_site(input: &str) {
+    tracing::warn!("add site: unparseable input {input:?}");
+    bad_site_native();
 }
 
-fn ask(origin: &str) -> Decision {
-    let body = ASK_BODY.replace("{origin}", origin);
-
-    let decision = ask_native(origin, &body);
-    tracing::info!("pairing: the user said {decision:?} to {origin}");
-    decision
-}
-
-/// How long the handshake may be held for an unanswered dialog
-/// (zenity supports it natively; the client's pairing window is the
-/// same order).
-#[cfg(target_os = "linux")]
-const ASK_TIMEOUT_SECS: u64 = 120;
+/* Linux: the DE's own dialogs ---------------------------------------- */
 
 #[cfg(target_os = "linux")]
-fn ask_native(_origin: &str, body: &str) -> Decision {
-    // The heading rides along in the body text: zenity/kdialog have
-    // one text block, not instruction/body split like TaskDialog.
-    let body = &format!("{ASK_HEADING}\n\n{body}");
-    // exec'd directly (no shell) — the origin rides along as an
-    // argv element, never as code.
+fn ask_site_native() -> Option<String> {
+    // exec'd directly (no shell) — the prompts are argv elements.
     let zenity = Command::new("zenity")
         .args([
-            "--question",
+            "--entry",
             "--title",
             TITLE,
             "--text",
-            body,
+            ASK_SITE_TEXT,
             "--ok-label",
-            "Allow",
-            "--cancel-label",
-            "Deny",
-            "--timeout",
-            &ASK_TIMEOUT_SECS.to_string(),
+            "Add",
         ])
-        .status();
+        .output();
 
     match zenity {
-        Ok(status) if status.success() => return Decision::Allow,
-        Ok(status) => {
-            // 1 = Deny, 5 = zenity timeout — both refuse.
-            tracing::debug!("zenity exit: {status}");
-            return Decision::Deny;
+        Ok(output) if output.status.success() => {
+            return Some(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        Ok(output) => {
+            // A non-zero exit is the cancel — quiet.
+            tracing::debug!("zenity exit: {}", output.status);
+            return None;
         }
         Err(err) if err.kind() == io::ErrorKind::NotFound => {}
         Err(err) => {
-            tracing::warn!("pairing: zenity failed to run: {err}");
-            return Decision::Deny;
+            tracing::warn!("add site: zenity failed to run: {err}");
+            return None;
         }
     }
 
     let kdialog = Command::new("kdialog")
-        .args([
-            "--title",
-            TITLE,
-            "--yesno",
-            body,
-            "--yeslabel",
-            "Allow",
-            "--nolabel",
-            "Deny",
-        ])
-        .status();
+        .args(["--title", TITLE, "--inputbox", ASK_SITE_TEXT])
+        .output();
 
     match kdialog {
-        Ok(status) if status.success() => Decision::Allow,
-        Ok(_) => Decision::Deny,
+        Ok(output) if output.status.success() => {
+            Some(String::from_utf8_lossy(&output.stdout).into_owned())
+        }
+        Ok(_) => None,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            tracing::warn!(
-                "pairing: no dialog tool (zenity/kdialog) — denying; \
-                 pre-allow with --allow-origin"
-            );
-            Decision::Deny
+            tracing::warn!("add site: no dialog tool (zenity/kdialog) — nothing added");
+            None
         }
         Err(err) => {
-            tracing::warn!("pairing: kdialog failed to run: {err}");
-            Decision::Deny
+            tracing::warn!("add site: kdialog failed to run: {err}");
+            None
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn bad_site_native() {
+    let _ = Command::new("zenity")
+        .args(["--error", "--title", TITLE, "--text", BAD_SITE_TEXT])
+        .status()
+        .or_else(|_| {
+            Command::new("kdialog")
+                .args(["--title", TITLE, "--error", BAD_SITE_TEXT])
+                .status()
+        });
+}
+
+#[cfg(target_os = "windows")]
+fn ask_site_native() -> Option<String> {
+    // PowerShell runs the static WinForms script: no quoting (the
+    // text is embedded at compile time), no console window
+    // (CREATE_NO_WINDOW — PowerShell is a console app), and the
+    // form is TopMost so it lands above the browser. STA is
+    // WinForms' requirement. Cancel prints nothing, which
+    // ask_site reads as "nothing entered".
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const ADD_SITE_PS1: &str = include_str!("add-site.ps1");
+
+    tracing::info!("add site: asking via powershell (WinForms)");
+
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NoLogo", "-STA", "-Command"])
+        .arg(ADD_SITE_PS1)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    match output {
+        Ok(output) => {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+
+            if !output.status.success() {
+                tracing::warn!("add site: dialog exited {} — {stderr}", output.status);
+                return None;
+            }
+
+            if !stderr.is_empty() {
+                tracing::warn!("add site: dialog grumbled on stderr — {stderr}");
+            }
+
+            let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+            tracing::info!(
+                "add site: dialog answered ({} byte(s) on stdout)",
+                stdout.len()
+            );
+            Some(stdout)
+        }
+        Err(err) => {
+            tracing::warn!("add site: powershell failed to run: {err}");
+            None
         }
     }
 }
 
 #[cfg(target_os = "windows")]
-fn ask_native(_origin: &str, body: &str) -> Decision {
-    windows_dialog::ask(TITLE, ASK_HEADING, body)
+fn bad_site_native() {
+    message_box(TITLE, BAD_SITE_TEXT);
 }
 
-/* About + Open logs — menu actions, not pairing --------------------- */
+/* About + Open logs — menu actions ------------------------------------ */
 
 pub fn about(version: &str) {
     let body = "Per-app audio for Amphitheater browser sessions.\n\n\
@@ -169,7 +183,7 @@ pub fn about(version: &str) {
 
     #[cfg(target_os = "windows")]
     {
-        windows_dialog::message(&title, body);
+        message_box(&title, body);
     }
 }
 
@@ -186,61 +200,25 @@ pub fn open_logs(path: &Path) {
     }
 }
 
-/* Windows plumbing --------------------------------------------------- */
+/* Windows notices ----------------------------------------------------- */
+
+/// MessageBoxW — the OS's own notice, a single battle-tested call.
+#[cfg(target_os = "windows")]
+fn message_box(title: &str, body: &str) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MessageBoxW};
+
+    unsafe {
+        MessageBoxW(
+            0 as HWND,
+            wide(body).as_ptr(),
+            wide(title).as_ptr(),
+            MB_ICONINFORMATION,
+        );
+    }
+}
 
 #[cfg(target_os = "windows")]
-mod windows_dialog {
-    //! MessageBoxW answers in Yes/No form: TaskDialogIndirect lives
-    //! only in comctl32 v6, which Windows loads solely for binaries
-    //! with a common-controls manifest — a manifest-less exe binds
-    //! v5 at process start and the loader kills it with "procedure
-    //! entry point not found" before any fallback could run. (The
-    //! first AL4 version shipped TaskDialog + a runtime MessageBox
-    //! fallback; the fallback was unreachable for exactly this
-    //! reason — load-time failure, not a runtime error.) Labeled
-    //! Allow/Deny buttons return with an embedded manifest slice.
-
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_YESNO, MessageBoxW,
-    };
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    pub fn ask(title: &str, heading: &str, body: &str) -> super::Decision {
-        // Yes carries Allow's meaning; the line under the body says
-        // so in plain words.
-        let text = wide(&format!(
-            "{heading}\n\n{body}\n\nYes = Allow \u{2014} No = Deny"
-        ));
-        let caption = wide(title);
-        let choice = unsafe {
-            MessageBoxW(
-                0 as HWND,
-                text.as_ptr(),
-                caption.as_ptr(),
-                MB_YESNO | MB_ICONWARNING,
-            )
-        };
-        if choice == IDYES {
-            super::Decision::Allow
-        } else {
-            super::Decision::Deny
-        }
-    }
-
-    pub fn message(title: &str, body: &str) {
-        let caption = wide(title);
-        let text = wide(body);
-        unsafe {
-            MessageBoxW(
-                0 as HWND,
-                text.as_ptr(),
-                caption.as_ptr(),
-                MB_ICONINFORMATION,
-            );
-        }
-    }
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }

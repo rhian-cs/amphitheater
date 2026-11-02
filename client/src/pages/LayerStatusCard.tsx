@@ -24,6 +24,7 @@ const REPORTED: readonly LayerConnectionState[] = [
   "connecting",
   "denied",
   "busy",
+  "not-allowed",
   "daemon-outdated",
   "client-outdated",
   "failed",
@@ -110,6 +111,7 @@ export function LayerStatusCard({
         {(state === "ready" ||
           state === "denied" ||
           state === "busy" ||
+          state === "not-allowed" ||
           state === "failed") && (
           <button
             type="button"
@@ -140,6 +142,8 @@ function statusLine(state: CardState, t: TFunction): string {
       return t("settings.layer.failed");
     case "busy":
       return t("settings.layer.busy");
+    case "not-allowed":
+      return t("settings.layer.notAllowed");
     case "daemon-outdated":
       return t("room.live.share.layer.daemonOld");
     case "client-outdated":

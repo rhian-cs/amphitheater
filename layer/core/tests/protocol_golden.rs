@@ -6,7 +6,8 @@
 //! v1, and this file is what keeps the two halves from drifting.
 
 use amphitheater_layer_core::{
-    ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_PROTOCOL_VERSION, LayerHealth,
+    ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_NOT_ALLOWED_MESSAGE,
+    LAYER_PROTOCOL_VERSION, LayerHealth,
 };
 
 #[derive(serde::Deserialize)]
@@ -17,6 +18,7 @@ struct Fixtures {
     daemon_rejects: Vec<Entry>,
     health_body: serde_json::Value,
     busy_message: String,
+    not_allowed_message: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -112,5 +114,17 @@ fn the_busy_refusal_is_the_pinned_literal() {
         LAYER_BUSY_MESSAGE,
         fixtures().busy_message,
         "busy message must match the fixture"
+    );
+}
+
+#[test]
+fn the_not_allowed_refusal_is_the_pinned_literal() {
+    // Same contract, second refusal (shared/src/layer.ts
+    // LAYER_NOT_ALLOWED_MESSAGE): the page names "add this site in
+    // the tray" only if the literal survives every edit.
+    assert_eq!(
+        LAYER_NOT_ALLOWED_MESSAGE,
+        fixtures().not_allowed_message,
+        "not-allowed message must match the fixture"
     );
 }

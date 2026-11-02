@@ -185,6 +185,16 @@ describe("ShareDialog", () => {
     expect(layer.onConnect).toHaveBeenCalledTimes(1);
   });
 
+  it("names the origin-gate refusal and points at the tray", () => {
+    const layer = layerOffer({ state: "not-allowed" });
+    renderDialog(undefined, layer);
+
+    expect(screen.getByText(/isn't allowed yet/u)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
   it("retries an absent layer — a daemon started later is one click away", () => {
     const layer = layerOffer({ state: "absent" });
     renderDialog(undefined, layer);

@@ -208,5 +208,6 @@
     "version": "0.1.0",
     "protocol": 1
   },
-  "busy_message": "layer busy: another client is connected"
+  "busy_message": "layer busy: another client is connected",
+  "not_allowed_message": "origin not allowed"
 }

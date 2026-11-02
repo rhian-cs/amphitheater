@@ -24,6 +24,7 @@ dependencies = [
  "amphitheater-layer-core",
  "cc",
  "clap",
+ "dirs",
  "ksni",
  "tokio",
  "tracing",

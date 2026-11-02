@@ -43,6 +43,13 @@ pub const LAYER_DAEMON_NAME: &str = "amphitheater-audio-layer";
 /// protocol number on both sides.
 pub const LAYER_BUSY_MESSAGE: &str = "layer busy: another client is connected";
 
+/// The not-allowlisted refusal (`refuse_not_allowed`) — the browser
+/// matches it verbatim to say "add this site in the tray" instead
+/// of a generic failure. Mirror of `LAYER_NOT_ALLOWED_MESSAGE` in
+/// `shared/src/layer.ts` and the protocol golden fixture; changing
+/// it is a wire change: bump the protocol number on both sides.
+pub const LAYER_NOT_ALLOWED_MESSAGE: &str = "origin not allowed";
+
 /// The frame codec's sanity ceiling for channels; anything above is
 /// junk and gets dropped.
 pub const MAX_CHANNELS: u32 = 16;

@@ -21,6 +21,7 @@ mod id {
     pub const ABOUT: &str = "about";
     pub const LOGS: &str = "logs";
     pub const AUTOSTART: &str = "autostart";
+    pub const ADD_SITE: &str = "add-site";
     pub const REVOKE_PREFIX: &str = "revoke:";
 }
 
@@ -114,10 +115,18 @@ fn dispatch(id: &str, commands: &UnboundedSender<TrayCommand>) {
         Some(TrayCommand::OpenLogs)
     } else if id == id::AUTOSTART {
         Some(TrayCommand::ToggleAutostart)
+    } else if id == id::ADD_SITE {
+        Some(TrayCommand::AddSite)
     } else {
         id.strip_prefix(id::REVOKE_PREFIX)
             .map(|origin| TrayCommand::Revoke {
                 origin: origin.to_owned(),
+            })
+            .or_else(|| {
+                // The header/status rows are disabled and never
+                // fire; anything unexplained should be visible.
+                tracing::warn!("tray: unrecognized menu id {id:?}");
+                None
             })
     };
 
@@ -145,33 +154,40 @@ fn build_menu(snapshot: &super::Snapshot, version: &'static str) -> Menu {
         None,
     ));
 
+    let _ = menu.append(&PredefinedMenuItem::separator());
+
+    let mut sites: Vec<Box<dyn tray_icon::menu::IsMenuItem>> = vec![Box::new(MenuItem::with_id(
+        id::ADD_SITE,
+        "Add site\u{2026}",
+        true,
+        None,
+    ))];
     if !snapshot.allowed.is_empty() {
-        let _ = menu.append(&PredefinedMenuItem::separator());
-
-        let mut sites: Vec<Box<dyn tray_icon::menu::IsMenuItem>> = Vec::new();
-        for site in &snapshot.allowed {
-            let label = if site.connected {
-                format!("\u{2713} {}", site.origin)
-            } else {
-                site.origin.clone()
-            };
-            let remove = MenuItem::with_id(
-                format!("{}{}", id::REVOKE_PREFIX, site.origin),
-                "Remove\u{2026}",
-                true,
-                None,
-            );
-            let submenu = Submenu::with_id_and_items("site", &label, true, &[&remove]);
-            if let Ok(submenu) = submenu {
-                sites.push(Box::new(submenu));
-            }
+        // PredefinedMenuItem::separator isn't Box<dyn IsMenuItem> —
+        // one blank labeled row carries the same break.
+        sites.push(Box::new(MenuItem::with_id("sites-sep", "", false, None)));
+    }
+    for site in &snapshot.allowed {
+        let label = if site.connected {
+            format!("\u{2713} {}", site.origin)
+        } else {
+            site.origin.clone()
+        };
+        let remove = MenuItem::with_id(
+            format!("{}{}", id::REVOKE_PREFIX, site.origin),
+            "Remove\u{2026}",
+            true,
+            None,
+        );
+        let submenu = Submenu::with_id_and_items("site", &label, true, &[&remove]);
+        if let Ok(submenu) = submenu {
+            sites.push(Box::new(submenu));
         }
+    }
 
-        let refs: Vec<&dyn tray_icon::menu::IsMenuItem> =
-            sites.iter().map(|s| s.as_ref()).collect();
-        if let Ok(sites_menu) = Submenu::with_id_and_items("sites", "Allowed sites", true, &refs) {
-            let _ = menu.append(&sites_menu);
-        }
+    let refs: Vec<&dyn tray_icon::menu::IsMenuItem> = sites.iter().map(|s| s.as_ref()).collect();
+    if let Ok(sites_menu) = Submenu::with_id_and_items("sites", "Allowed sites", true, &refs) {
+        let _ = menu.append(&sites_menu);
     }
 
     let _ = menu.append(&PredefinedMenuItem::separator());
@@ -205,11 +221,12 @@ fn build_icon() -> Option<Icon> {
 }
 
 fn pump_windows_messages() {
-    // The notification icon needs its thread pumping Win32 messages;
-    // draining with PeekMessage(PM_REMOVE) keeps it alive without
-    // blocking the refresh poll.
+    // The notification icon needs its thread pumping Win32 messages.
+    // PeekMessage removes, DispatchMessage delivers — both halves:
+    // a message removed but never dispatched is swallowed, and the
+    // icon renders while ignoring every click (the AL4 bug).
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+        DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
     };
 
     let mut msg: MSG = unsafe { std::mem::zeroed() };
@@ -219,6 +236,7 @@ fn pump_windows_messages() {
                 break;
             }
             let _ = TranslateMessage(&msg);
+            let _ = DispatchMessageW(&msg);
         }
     }
 }
