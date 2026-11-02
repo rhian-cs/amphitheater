@@ -121,9 +121,17 @@ the daemon itself (AL3–AL4: pairing + allowlist, tray, autostart,
 Windows cross-build), and the release-pipeline `layer` job (AL5 —
 first release carrying layer binaries; one-version ruling: the
 layer protocol number, currently 1, is the only compatibility
-signal). No main-wire or server changes; all packages at 0.3.0
-(layer Cargo stays its own 0.1.0).**
-Gate counts at last full run (v0.3.0 release tree): server 196,
+signal). No main-wire or server changes in the tag itself; all
+packages at 0.3.0 (layer Cargo stays its own 0.1.0).** The tag
+run's layer job failed (MSVC STL clang floor — fix validated,
+riding 0.3.1) and the tag predates the same-day server CSP
+loopback allowance + Windows first-run fixes, so **0.3.1 (pending)
+is the release layer users want: it carries the pipeline fix
+(layer job pinned `ubuntu-24.04`; `clang-tools-19`/`llvm-19`
+symlinked to the plain `clang-cl`/`llvm-lib`/`llvm-rc` names),
+`b803985` + `1f7ab6f`, and the maintainer's follow-up changes.**
+Gate counts at last full run (main tree, post-0.3.0): server 198
+(with the csp suite),
 client 417, desktop 70, typecheck + lint green (pre-existing
 warnings only), layer cargo suites green (13 core + 19 integration
 + 1 app + 4 goldens; fmt + clippy clean), browser e2e 10/10 and
@@ -404,9 +412,16 @@ This section keeps the internal notes.
   the image carries no Relay-derived code), `appimage` builds via
   `pnpm dist:linux` and opens the GitHub Release with the AppImage +
   sha256 (release notes: curated `.github/release-notes/<tag>.md`
-  wins, `--generate-notes` falls back). The Windows exe carries
+  wins, `--generate-notes` falls back). `layer` (pinned
+  `ubuntu-24.04`) builds the Rust daemon twice — native Linux
+  (PipeWire engine) and Windows cross via cargo-xwin — and uploads
+  tar.gz/zip + sha256s into the same release (sign-in-only, rule
+  5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
+  default is 18 — apt `clang-tools-19`/`llvm-19` symlinked to the
+  plain names, the v0.3.0 first-run fix). The Windows exe carries
   embedded resources — build.rs via `winresource`, compiled by
-  `llvm-rc` (own workflow step installing `llvm-19`): VERSIONINFO
+  `llvm-rc` (from the same `llvm-19` install as `llvm-lib`):
+  VERSIONINFO
   (CompanyName `rhian-cs`, FileDescription/ProductName
   `Amphitheater Audio Layer`, versions from layer Cargo), the brand
   `.ico` (regen: `tools/gen-tray-icons.py`, then `cargo fmt`), and

@@ -5169,6 +5169,43 @@ deployments only, documented here.
 Implication for the test pass: the fix must be DEPLOYED wherever
 the page is served before the browser probe can pass; the daemon
 zip needs no rebuild.
+
+## 2026-11-02 · v0.3.0 layer job failure: MSVC STL needs clang ≥ 19; fix rides 0.3.1
+
+First v0.3.0 tag run (`41390337136`): checks, docker, and appimage
+green — Docker Hub `0.3.0` + `:latest` pushed, GitHub Release
+opened with the AppImage — but the layer job died on the Windows
+cross build: `STL1000: Unexpected compiler version, expected Clang
+19.0.0 or newer`. The MSVC STL headers cargo-xwin fetches set a
+clang floor noble's default clang (18.1.3) doesn't meet; the
+maintainer's Fedora (clang 22) builds fine, which is how AL3/AL5
+verified locally what CI couldn't. Known ecosystem break (flutter,
+aws-lc, actions/runner-images#12487 hit the same assert with MSVC
+14.44).
+
+Fix, validated end to end in an ubuntu:24.04 container replica of
+the job (both engine builds green — on a tree that already carried
+the Windows first-run fixes above): the layer job pins
+`runs-on: ubuntu-24.04` (ubuntu-latest is announced to flip to
+26.04 in Nov 2026 — move deliberately, not mid-release) and
+installs `clang-tools-19` + `llvm-19` (`clang-cl-19` ships in
+clang-tools-19, not clang-19; `llvm-lib-19`/`llvm-rc-19` in
+llvm-19 — the rc compiles the exe's embedded version/icon/manifest
+via winresource), all symlinked to the plain names build.rs and
+winresource invoke. This subsumes `c20a1d5`'s separate llvm-rc
+step — both would `ln -s` llvm-rc and the second fails the job
+under Actions' `bash -e`; one engine-deps block, three symlinks.
+Local Fedora builds unaffected.
+
+Maintainer call: no re-tag — v0.3.0 stands incomplete (no layer
+binaries on the release; its server image predates the CSP
+loopback allowance, so the browser probe can't pass against it) —
+and 0.3.1 ships the fix together with `b803985` (static CRT,
+MessageBoxW), `1f7ab6f` (CSP), and the maintainer's follow-up
+changes. Layer users go straight to 0.3.1; the live v0.3.0 release
+notes get a superseded pointer so nobody hunts for assets that
+aren't there.
+
 ## 2026-11-02 — Windows exe hygiene: VERSIONINFO + icon + manifest embedded (unsigned-smart slice)
 
 Report: Defender/Chrome unhappy on download/extract/run of the

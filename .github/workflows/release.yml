@@ -135,7 +135,10 @@ jobs:
   # appimage job first only because that one creates the release.
   layer:
     needs: [checks, appimage]
-    runs-on: ubuntu-latest
+    # Pinned: this job's apt packages are validated on 24.04, and
+    # ubuntu-latest is announced to flip to 26.04 in Nov 2026 —
+    # move deliberately after validating there, not mid-release.
+    runs-on: ubuntu-24.04
     permissions:
       contents: write # gh release upload
     steps:
@@ -146,16 +149,19 @@ jobs:
           toolchain: "1.98.1" # layer/rust-toolchain.toml's pin
           components: rustfmt, clippy
 
+      # MSVC STL (whatever CRT cargo-xwin fetches) requires
+      # clang-cl >= 19; noble's default clang is 18 — the v0.3.0
+      # first run died on STL1000. clang-cl-19 ships in
+      # clang-tools-19 (not clang-19); llvm-lib-19 and llvm-rc-19
+      # ship in llvm-19 (the rc is winresource's resource compiler).
+      # All symlinked to the plain names build.rs/winresource invoke,
+      # ahead of /usr/bin on PATH. If STL1000 returns, MSVC raised
+      # the floor again — bump the number.
       - name: Engine build deps (PipeWire headers; cross C++ tools)
-        run: sudo apt-get install -y libpipewire-0.3-dev clang llvm
-
-      # The exe's version/icon/manifest resources: app/build.rs
-      # compiles them with llvm-rc, which ships in the llvm-19
-      # package. Kept a self-contained step (its install is
-      # idempotent with any other step that pulls llvm-19).
-      - name: Resource compiler (llvm-rc) for the Windows build
         run: |
-          sudo apt-get install -y llvm-19
+          sudo apt-get install -y libpipewire-0.3-dev clang-tools-19 llvm-19
+          sudo ln -s /usr/bin/clang-cl-19 /usr/local/bin/clang-cl
+          sudo ln -s /usr/bin/llvm-lib-19 /usr/local/bin/llvm-lib
           sudo ln -s /usr/bin/llvm-rc-19 /usr/local/bin/llvm-rc
 
       - name: Rustup target for the Windows cross-build
