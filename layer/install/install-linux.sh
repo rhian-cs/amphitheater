@@ -9,7 +9,8 @@
 
 set -eu
 
-root=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+# layer/ workspace root — this script is one level down, in layer/install/
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
 bin="$root/app/target/release/amphitheater-layer-app"
 [ -x "$bin" ] || bin="$root/target/release/amphitheater-layer-app"
