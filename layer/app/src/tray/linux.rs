@@ -4,7 +4,7 @@
 //! simply waits (ksni re-registers when one appears).
 
 use ksni::menu::StandardItem;
-use ksni::menu::{CheckmarkItem, MenuItem, SubMenu};
+use ksni::menu::{MenuItem, SubMenu};
 use ksni::{Icon as KsniIcon, Status, ToolTip};
 use ksni::{Tray as KsniTray, TrayMethods};
 use tokio::sync::mpsc::UnboundedSender;
@@ -133,15 +133,6 @@ fn menu_for(snapshot: &super::Snapshot, version: &'static str) -> Vec<MenuItem<L
     items.push(sites_submenu(snapshot));
 
     items.push(MenuItem::Separator);
-    items.push(
-        CheckmarkItem {
-            label: "Start with system".into(),
-            checked: snapshot.autostart,
-            activate: send_command(TrayCommand::ToggleAutostart),
-            ..CheckmarkItem::default()
-        }
-        .into(),
-    );
     items.push(action("Open logs\u{2026}", TrayCommand::OpenLogs));
     items.push(action("About", TrayCommand::About));
     items.push(MenuItem::Separator);

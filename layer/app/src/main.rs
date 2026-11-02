@@ -1,5 +1,5 @@
 // A tray daemon on Windows, not a console app: GUI subsystem means
-// no terminal window appears (double-click, autostart Run key).
+// no terminal window appears (double-click, Start-menu shortcut).
 // stdout becomes a dead sink there — Tee treats that as fine; the
 // log file is the trail.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
@@ -21,7 +21,6 @@ use clap::Parser;
 #[cfg(feature = "engine")]
 mod engine_ffi;
 
-mod autostart;
 mod dialogs;
 mod icons;
 mod tray;
@@ -199,13 +198,6 @@ async fn run_with_tray(
                         tracing::info!("gate: revoked {origin} (tray menu)");
                         server.revoke(&origin).await;
                     }
-                    tray::TrayCommand::ToggleAutostart => {
-                        let next = !autostart::is_enabled();
-                        match autostart::set(next) {
-                            Ok(()) => tracing::info!("autostart: {}", if next { "enabled" } else { "disabled" }),
-                            Err(err) => tracing::warn!("autostart change failed: {err}"),
-                        }
-                    }
                     tray::TrayCommand::OpenLogs => dialogs::open_logs(log_path),
                     tray::TrayCommand::About => dialogs::about(env!("CARGO_PKG_VERSION")),
                 }
@@ -266,7 +258,6 @@ async fn refresh_snapshot(
     *snapshot = tray::Snapshot {
         state,
         allowed,
-        autostart: autostart::is_enabled(),
         capturing_since: *capturing_since,
     };
 
@@ -293,7 +284,7 @@ async fn run_headless(server: &ServerHandle) {
 }
 
 /// Logging: stdout always (rule 6), plus the state dir's layer.log
-/// so "Open logs…" has something to open and an autostarted daemon
+/// so "Open logs…" has something to open and a GUI-subsystem daemon
 /// (no terminal) still leaves a trail.
 fn init_logging(log_path: &std::path::Path) {
     let file = std::fs::OpenOptions::new()

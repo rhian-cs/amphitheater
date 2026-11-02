@@ -55,8 +55,7 @@ The daemon ships a tray icon by default: state overlays (idle /
 connected / capturing-with-a-live-dot / error), the Allowed-sites
 submenu (Add site… to allow a pasted URL — parsed to its origin —
 plus per-site revoke; revoking kills that origin's live capture),
-Start-with-system (XDG autostart / registry Run key, off by
-default), Open logs…, and Quit. `--no-tray` runs headless (add
+Open logs…, and Quit. `--no-tray` runs headless (add
 sites with `--allow-origin`).
 
 - Linux: StatusNotifierItem over D-Bus (ksni, pure Rust — no GTK

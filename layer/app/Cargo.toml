@@ -36,7 +36,6 @@ ksni = "0.3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tray-icon = "0.21"
-windows-registry = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies.windows-sys]
 version = "0.60"

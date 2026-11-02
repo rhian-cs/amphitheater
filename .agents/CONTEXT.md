@@ -47,7 +47,7 @@ Add-site input (zenity `--entry`/kdialog on Linux; on Windows
 PowerShell runs a static WinForms script — `add-site.ps1`, embedded
 with include_str! so nothing crosses the quoting boundary, TopMost
 so it lands above the browser; every hop of the flow logs at info,
-the silent-dialog lesson learned), autostart toggles,
+the silent-dialog lesson learned),
 log file; real engines vendored at `layer/vendor/relay-engines/`
 behind the `engine` cargo feature — built and live-verified on this
 Fedora machine via pipewire-devel; Windows xwin .exe builds (engine
@@ -142,7 +142,7 @@ Linux PipeWire + Windows WASAPI engines vendored) implementing the
 AppAudioBridge contract (AL1, shared), the layer protocol + full
 browser client (AL2: probe, share-dialog picker + connect states,
 Settings diagnostic card that never holds the single-client slot),
-the daemon itself (AL3–AL4: pairing + allowlist, tray, autostart,
+the daemon itself (AL3–AL4: pairing + allowlist, tray,
 Windows cross-build), and the release-pipeline `layer` job (AL5 —
 first release carrying layer binaries; one-version ruling: the
 layer protocol number, currently 1, is the only compatibility

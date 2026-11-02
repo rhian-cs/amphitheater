@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIconBuilder};
 
 use super::TrayCommand;
@@ -20,7 +20,6 @@ mod id {
     pub const QUIT: &str = "quit";
     pub const ABOUT: &str = "about";
     pub const LOGS: &str = "logs";
-    pub const AUTOSTART: &str = "autostart";
     pub const ADD_SITE: &str = "add-site";
     pub const REVOKE_PREFIX: &str = "revoke:";
 }
@@ -113,8 +112,6 @@ fn dispatch(id: &str, commands: &UnboundedSender<TrayCommand>) {
         Some(TrayCommand::About)
     } else if id == id::LOGS {
         Some(TrayCommand::OpenLogs)
-    } else if id == id::AUTOSTART {
-        Some(TrayCommand::ToggleAutostart)
     } else if id == id::ADD_SITE {
         Some(TrayCommand::AddSite)
     } else {
@@ -191,13 +188,6 @@ fn build_menu(snapshot: &super::Snapshot, version: &'static str) -> Menu {
     }
 
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&CheckMenuItem::with_id(
-        id::AUTOSTART,
-        "Start with system",
-        true,
-        snapshot.autostart,
-        None,
-    ));
     let _ = menu.append(&MenuItem::with_id(
         id::LOGS,
         "Open logs\u{2026}",

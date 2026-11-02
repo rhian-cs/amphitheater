@@ -30,7 +30,6 @@ pub enum TrayCommand {
     Revoke {
         origin: String,
     },
-    ToggleAutostart,
     OpenLogs,
     About,
     Quit,
@@ -48,7 +47,6 @@ pub struct AllowedSite {
 pub struct Snapshot {
     pub state: ServerState,
     pub allowed: Vec<AllowedSite>,
-    pub autostart: bool,
     /// When the current capture started (the live row's duration).
     pub capturing_since: Option<Instant>,
 }
@@ -58,7 +56,6 @@ impl Snapshot {
         Self {
             state: ServerState::Idle,
             allowed: vec![],
-            autostart: false,
             capturing_since: None,
         }
     }

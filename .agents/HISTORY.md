@@ -5591,3 +5591,31 @@ integration + 6 goldens), browser e2e 10/10 and desktop e2e 3/3
 re-run (the share-flow suites exercise the bridged feeder path).
 No server changes — the Docker image is version alignment only;
 dependencies unchanged since the v0.2.3 audit-clean tree.
+
+## 2026-11-02 · autostart removed — Defender's !ml verdict on persistence
+
+Trigger: Defender quarantined the layer exe on the maintainer's
+test VM (Trojan:Win32/Bearfoos.B!ml), affected items naming both
+the Downloads exe and the HKCU Run key the autostart toggle had
+written — unsigned + zero-reputation hash + registered persistence
+is the canonical !ml false-positive bundle. Maintainer decision
+(expectations set first): remove the feature outright. A real
+behavior change, not evasion — the daemon registers no persistence
+at all now — but NOT a fix: signing + the Microsoft FP submission
+remain the actual remedies, and future unsigned releases can still
+trip !ml. UX cost accepted: the tray daemon is hand-started; power
+users can drop their own shell:startup shortcut or XDG .desktop
+entry.
+
+Removed: app/src/autostart.rs (Run key + XDG desktop entry),
+ToggleAutostart from TrayCommand and both tray menu backends,
+Snapshot.autostart, the windows-registry dependency (autostart was
+its only user), the README's Start-with-system bullet, and the
+CONTEXT AL3/AL4 mentions. No protocol/client/server change.
+Leftover user state is not migrated: anyone who had enabled
+autostart keeps the Run key / .desktop (still pointing at the exe
+path — it keeps booting the daemon); delete by hand if unwanted
+(reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
+ /v amphitheater-audio-layer, or
+~/.config/autostart/amphitheater-audio-layer.desktop). The
+affected population is the maintainer's own machines.
