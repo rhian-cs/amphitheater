@@ -19,7 +19,7 @@ use axum::extract::{State, WebSocketUpgrade as WsUpgrade};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::mpsc::channel;
 
 use crate::allowlist::Allowlist;
 use crate::audio::AudioCore;
@@ -28,7 +28,7 @@ use crate::protocol::{
     DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_DAEMON_NAME, LAYER_NOT_ALLOWED_MESSAGE,
     LAYER_PROTOCOL_VERSION, LayerHealth, layer_subprotocol, parse_subprotocol,
 };
-use crate::session::{Registry, SessionCtx, ToClient, run_session};
+use crate::session::{CONTROL_CAPACITY, FRAME_CAPACITY, Registry, SessionCtx, run_session};
 use crate::status::{ServerState, StatusSink};
 
 pub struct ServerConfig {
@@ -140,7 +140,9 @@ pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
 
     // The dispatcher: engine events → the live session, with the
     // tap gate (frames only while a share is active — enforced, not
-    // assumed).
+    // assumed). The engine→dispatcher lane stays unbounded: this
+    // task's only work is a try_send, so it never parks and the
+    // lane can't accumulate.
     let dispatcher_state = state.clone();
     let dispatcher = tokio::spawn(async move {
         let mut engine_rx = engine_rx;
@@ -192,14 +194,12 @@ fn dispatch_event(state: &AppState, event: EngineEvent) {
                 .collect();
             state
                 .registry
-                .send(ToClient::Message(crate::protocol::DaemonMessage::Sources {
-                    sources,
-                }));
+                .send(crate::protocol::DaemonMessage::Sources { sources });
         }
 
         EngineEvent::Data(frame) => {
             if state.core.is_tapping() {
-                state.registry.send(ToClient::Frame(frame));
+                state.registry.send_frame(frame);
             }
         }
 
@@ -210,9 +210,7 @@ fn dispatch_event(state: &AppState, event: EngineEvent) {
             });
             state
                 .registry
-                .send(ToClient::Message(crate::protocol::DaemonMessage::error(
-                    message,
-                )));
+                .send(crate::protocol::DaemonMessage::error(message));
         }
     }
 }
@@ -320,8 +318,9 @@ async fn session_endpoint(
             // nothing; the slot is taken here, first come first held.
             // A second tab completes the handshake only to be told
             // it's the loser — the message needs the socket.
-            let (tx, rx) = unbounded_channel();
-            if !state.registry.register(&origin, tx) {
+            let (control_tx, control_rx) = channel(CONTROL_CAPACITY);
+            let (frame_tx, frame_rx) = channel(FRAME_CAPACITY);
+            if !state.registry.register(&origin, control_tx, frame_tx) {
                 tracing::warn!("session: refusing second client ({origin})");
                 refuse_busy(socket).await;
                 return;
@@ -330,7 +329,7 @@ async fn session_endpoint(
             state.status.set(ServerState::Connected {
                 origin: origin.clone(),
             });
-            run_session(socket, ctx, rx).await;
+            run_session(socket, ctx, control_rx, frame_rx).await;
         })
 }
 

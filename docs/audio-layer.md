@@ -85,5 +85,8 @@ number it offers.
   glance, with the site it flows to.
 - Stopping the share (or quitting the daemon) stops all taps
   immediately — there is no background capture.
+- A tab that stops reading — frozen, crashed, or hostile — can't
+  hold capture or queue unbounded audio on your machine: its
+  session is reaped within seconds and the connection closed.
 - The daemon's own streams never appear in the app list, and the
   microphone is never offered, by design.

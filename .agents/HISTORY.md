@@ -5772,3 +5772,35 @@ can't be asserted from the wedged client — READING it un-parks
 the send and cancels the timeout; until_engine/connect_allowed are
 the observation points (until_engine grew a budget variant for
 this).
+
+## 2026-11-03 · layer: bounded frame lane — a stalled reader is dropped and reaped
+
+Audit fix 3 of 3, the memory-DoS fix. The dispatcher→session
+channel was unbounded: engine callbacks must never block (they
+cross the C/FFI boundary), so only the session loop's socket.send
+applied backpressure — a client that stopped reading (frozen tab,
+or an allowlisted-but-hostile site: connect, select-all, stop
+reading) parked that send while the channel absorbed 384KB/s per
+tapped source forever (~5GB/h at a few apps).
+
+Registry now runs two lanes: control (capacity 16, try_send —
+sources pushes/errors/stops; a loop too wedged to drain it is
+SEND_TIMEOUT's territory) and frames (capacity 256 ≈ 1s at the
+PipeWire quantum, try_send, lossy — live audio tolerates drops,
+not queueing). send_frame tracks sustained fullness: a lane full
+for REAP_AFTER (1s) reaps the session — one explanation to the
+client (CLIENT_STALLED_MESSAGE, deliberately NOT a refusal literal
+— a resumed tab reads "failed" with retry) then StopAndClose,
+which the loop observes once the parked send times out (fix 2's
+role in this design). Worst-case memory is the lane capacity by
+construction. The session loop selects biased: control first, so a
+stop is never stuck behind a frame flood. The engine→dispatcher
+lane stays unbounded by design — its consumer's only work is a
+try_send, so it never parks and can't accumulate (now documented
+where the next reader will look).
+
+No wire change, no protocol bump, no client change. Unit tests pin
+the lane policy (brief fullness drops silently; sustained reaps
+exactly once; a recovered reader restarts the clock); the
+never-reads teardown test covers the end-to-end path through the
+new lanes.

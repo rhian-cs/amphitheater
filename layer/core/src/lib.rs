@@ -35,5 +35,5 @@ pub use protocol::{
     LayerSource, MAX_CHANNELS, SelectionMode, layer_subprotocol,
 };
 pub use server::{ServerConfig, ServerHandle, serve};
-pub use session::{Registry, SessionCtx, ToClient, run_session};
+pub use session::{Control, Registry, SessionCtx, run_session};
 pub use status::{ServerState, StatusSink};

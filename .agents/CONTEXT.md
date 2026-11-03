@@ -68,8 +68,11 @@ gets an error dialog; `--allow-origin` stays the headless path);
 an unknown origin's WS completes the upgrade, is told the pinned
 `origin not allowed` literal (mirrored TS/Rust + golden, like
 `LAYER_BUSY_MESSAGE`) and closed — when the offer speaks our number;
-since the 2026-11-03 audit fix the gate answers first, so a mismatched
-offer from a stranger is a plain 403 — the client maps it to a
+since the 2026-11-03 audit fixes the gate answers first (a mismatched
+offer from a stranger is a plain 403), every daemon→client send runs
+under a 5s timeout, and the frame lane is bounded (256 frames) with a
+sustained-stall reap (a frozen or hostile tab can neither wedge the
+single-client slot nor balloon daemon memory); the client maps it to a
 `not-allowed` state whose copy points at the tray, with retry;
 the pairing machinery (PairingPolicy trait, DialogPolicy, the
 `Pending` tray state, the client's minutes-long pairing window)
