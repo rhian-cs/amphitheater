@@ -1,8 +1,7 @@
 /**
- * The webServer block both e2e configs share (browser suite and the
- * Electron desktop suite): boot the built server — static serving on —
- * on 4318. Port 4318 stays out of the dev pair's way (3000/5173 are
- * long-lived here).
+ * The webServer block the e2e config boots: the built server — static
+ * serving on — on 4318. Port 4318 stays out of the dev pair's way
+ * (3000/5173 are long-lived here).
  *
  * Freshness comes from mktemp, NOT from deleting anything: the DB gets
  * a unique empty directory per run, so no pre-existing file is ever

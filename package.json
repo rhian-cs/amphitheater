@@ -9,19 +9,15 @@
   "scripts": {
     "dev:server": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server dev",
     "dev:client": "pnpm --filter @amphi/client dev",
-    "dev:desktop": "pnpm --filter @amphi/shared build && AMPHI_DESKTOP_DEV_URL=${AMPHI_DESKTOP_DEV_URL:-http://localhost:5173} pnpm --filter @amphi/desktop dev",
     "docs:dev": "pnpm --filter @amphi/docs dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm --filter @amphi/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @amphi/shared build && pnpm -r test",
     "test:e2e": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/e2e e2e",
-    "test:e2e:desktop": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/desktop build && pnpm --filter @amphi/e2e e2e:desktop",
     "lint": "oxlint .",
     "format": "prettier --write .",
-    "dist:linux": "pnpm --filter @amphi/shared --filter @amphi/client --filter @amphi/desktop build && pnpm --filter @amphi/desktop dist",
-    "install:desktop:linux": "pnpm dist:linux && sh desktop/scripts/install-appimage.sh",
     "install:layer:linux": "cd layer && cargo build --release -p amphitheater-layer-app --features engine && sh install/install-linux.sh",
-    "licenses": "generate-license-file --input desktop/package.json --output desktop/THIRD_PARTY_NOTICES.txt --overwrite && generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite"
+    "licenses": "generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite"
   },
   "devDependencies": {
     "generate-license-file": "^4.2.5",

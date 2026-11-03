@@ -42,8 +42,9 @@ SmartScreen/AV heuristics flag hardest. The exe is still unsigned
 (reputation stays per-hash); Authenticode signing is a separate,
 pending decision. The manifest carries the comctl32-v6 dependency
 `dialogs.rs` documents as the prerequisite for ever restoring
-TaskDialog. The icon source is the same `desktop/build/icon.png`
-as the tray icon: regenerate with `python3 tools/gen-tray-icons.py`
+TaskDialog. The icon source is `brand/icon-512.png` (the brand
+logo at 512, self-contained in this workspace): regenerate with
+`python3 tools/gen-tray-icons.py`
 (then `cargo fmt` — rustfmt wraps the generated array), which also
 re-emits `icons.rs` and `app-32.png`. Cross-compiling needs
 `llvm-rc` on PATH for the resource step (Fedora: comes with

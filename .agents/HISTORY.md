@@ -5844,3 +5844,49 @@ by parse; the next tag run is the live proof.
 
 Next: DR2 (delete the `desktop/` package + workspace/scripts/
 e2e-desktop wiring + the layer icon-source move).
+
+## 2026-11-03 · DR2 — the desktop package is deleted
+
+Second slice of the desktop removal (plan in local scratch). The
+entire `desktop/` Electron shell leaves the repo: main/preload/
+protocol/CSP/navigation-guard/devFallback/pwNodeProps, the
+relay-derived `src/relay/` (displayCapture, appAudio + ATTRIBUTION)
+and the vendored `vendor/relay-audio/` runtime with its committed
+`dist/` + guard test, tokenStore (audit L1's safeStorage vault),
+audioBridge, the 12-file test suite (70 tests), electron-builder
+config, install script, THIRD_PARTY_NOTICES.txt, and the 512 build
+icon. The pnpm workspace is now Relay-derived-free; the license
+gate moves to the layer binaries alone (their vendored engines).
+
+The layer's icon generator depended on the doomed package
+(`SOURCE = layer.parent / "desktop" / "build" / "icon.png"`), so
+the 512 source moved FIRST, to `layer/brand/icon-512.png` — the
+generator re-pointed, regenerated, and cargo-fmt'd: the committed
+artifacts (`icons.rs` pixel data, `app-32.png`, `app.ico`) are
+byte-identical, only the generated header line now names the new
+source. The regenerated-before-formatting diff also confirmed the
+script's rustfmt dependence (the house regen recipe is "run the
+script, then cargo fmt" — CONTEXT says so and it matters).
+
+Wiring pruned: workspace `desktop` entry + `electron` allowBuilds +
+`electron-winstaller` ignored-deps; root scripts `dev:desktop`,
+`dist:linux`, `install:desktop:linux`, `test:e2e:desktop` (the
+`licenses` script drops its desktop half — server only now); e2e's
+`playwright.desktop.config.ts` + `desktop.e2e.ts` + `e2e:desktop`
+script + `electron`/plain-`playwright` devDeps (browser tests only
+ever imported `@playwright/test`); the `.gitignore` vendored-dist
+negation + `desktop/release/` rules. Fresh install regenerates the
+lockfile (−214 packages). The client still compiles untouched by
+design — its desktop branches never fire in a browser (the bridge
+is `undefined`); they die in DR3–DR5. `e2e/webServer.ts` comment
+updated (it booted both suites once).
+
+Gates (DR2 tree): typecheck PASS, lint PASS (warnings pre-existing),
+server 198 + client 428 green, browser e2e 10/10. CONTEXT: desktop
+row deleted, shape paragraph + Instance/Host-mode concepts +
+hard-limits line + brand-assets + attribution + Running&developing
+updated, DR status line extended (Task 10 host mode PARKED — the
+built HM slices live on `auto-hosted` as the archive).
+
+Next: DR3 — client instance/auth model collapses to browser-always
+(the auth join token dies; the ROOM4 resume token stays).

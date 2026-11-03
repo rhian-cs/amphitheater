@@ -188,24 +188,26 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (v0.3.3 release tree): server 198,
-client 428, desktop 70, typecheck + lint green (pre-existing
-warnings only), layer cargo suites green (15 core + 18
-integration + 6 goldens = 39; fmt + clippy clean; the app
-crate's lone suite was autostart's and left with it), no e2e
-re-run this time — no TS-side change since v0.3.2 (last run,
-on the v0.3.2 tree: browser 10/10, desktop 3/3), dependencies
-unchanged since the v0.2.3 audit-clean tree.
-**2026-11-03: desktop removal series started (DR, plan at
+Gate counts at last full run (DR2 tree, 2026-11-03): server 198,
+client 428, typecheck + lint green (pre-existing warnings only),
+browser e2e 10/10; the desktop suite (was 70) is deleted with the
+package; layer cargo suites green (15 core + 18 integration +
+6 goldens = 39; fmt + clippy clean) and untouched by the removal.
+**2026-11-03: desktop removal series (DR, plan at
 `.scratch/DESKTOP-REMOVAL.md`; branch `desktop-removal`) — DR1
 landed: the release pipeline no longer builds or ships the
-AppImage; the `layer` job creates the GitHub Release. DR2+
-(package deletion, client/server/shared surgery, docs) pending
-review.**
+AppImage; the `layer` job creates the GitHub Release. DR2
+landed: the `desktop/` package is deleted (workspace entry, root
+scripts, e2e desktop suite, gitignore rules, electron deps; the
+layer icon source moved to `layer/brand/icon-512.png`, artifacts
+byte-identical). Client/server/shared desktop seams still exist
+in code and die in DR3–DR7; docs cleanup is DR8. Task 10 (host
+mode) is PARKED — built slices live on the `auto-hosted` branch.**
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
-**2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
-maintainer direction; plan in `.scratch/HOST-MODE.md`, session 1
+**2026-10-12: host mode promoted from backlog to Task 10** —
+maintainer direction; plan in `.scratch/HOST-MODE.md` (PARKED
+2026-11-03 with the desktop removal — see the DR status line).
 **2026-10-18: Task 11 (room persistence + reconnect, ROOM series)
 started — ROOM1 (room identity/TTL persisted; deploys stop killing
 rooms) landed `2f4460e`; ROOM2 (protocol v5) landed `5d63d3e`; ROOM3
@@ -247,9 +249,10 @@ the room page (`/r/<id>`). Room identity + TTL bookkeeping persist
 across restarts (survives deploys); rosters and media rebuild from
 rejoins. Accounts
 gate room _creation_; joining needs only the link — the room id is the
-capability. A React SPA serves both browsers and the Electron desktop
-shell (Jellyfin model: the shell is the same client plus native powers —
-portal capture and per-app audio on Linux).
+capability. A React SPA serves browsers (the Electron desktop
+shell was removed 2026-11-03, DR2 — its native powers are covered
+by browser portal capture and the Audio Layer; residual client
+seams pending DR3–DR7).
 
 ## Hard limits and non-goals
 
@@ -269,8 +272,6 @@ portal capture and per-app audio on Linux).
   in-memory.
 - Closed registration: the first user is admin; the only way in
   afterwards is admin-created accounts.
-- Desktop has **no default instance** — it ships generic and asks where
-  to connect.
 - Anything derived from the upstream Relay project lives in its own
   module directory with attribution intact; core code talks to it
   through narrow, documented interfaces (AGENTS.md rule 5).
@@ -301,11 +302,13 @@ portal capture and per-app audio on Linux).
   the username IS the display name. **First user to register on a fresh
   install becomes admin**; later users need admin-created accounts
   (one-time password hand-off).
-- **Instance** — a server the desktop app knows about (URL + stored
-  auth + per-instance identity). First-run asks; none is default.
-- **Host mode** (Task 10, active — plan in local scratch) — the
-  desktop app running its own sidecar server + reverse proxy
-  (Caddy + DuckDNS) to serve viewers on its network.
+- **Instance** — a server URL + stored auth + per-instance identity;
+  a desktop-shell legacy whose client code (picker, bearer vault) is
+  pending removal (DR3–DR4) — browsers are always same-origin.
+- **Host mode** (Task 10 — PARKED 2026-11-03 with the desktop
+  removal: host mode WAS the desktop app running its own sidecar
+  server + reverse proxy; built slices live on the `auto-hosted`
+  branch as the archive, plan in local scratch).
 
 ## Architecture (built slice by slice)
 
@@ -320,15 +323,15 @@ is HISTORY's job, not this table's.
 | `server/`  | Fastify; `src/app.ts` is the composition root (`auth` + `db` required — never conditionally wired; tests use `buildTestApp()` = fresh `:memory:` db + `bootstrapAdmin`). Routes in `src/routes/`, one file per family: health (identity + version), setup, auth (Better Auth: username plugin + synthetic emails, closed registration, first-user-is-admin via an atomic db-hook CLAIM — one statement, "me, and only if no admin exists"; the registration gate stays best-effort (a setup-window racer can mint one stray plain account, never an admin — L4 residual, accepted), last-admin guard, bearer plugin — session token in `Authorization` header; desktop origin trusted, sign-in hands `set-auth-token` to desktop/dev origins only — browsers keep the httpOnly cookie (M2 gate)), rooms (mint with session; slim view; 503 at cap), admin (rooms + users views + phase-1 `GET /api/admin/vitals` — memory/CPU/uptime from `src/stats.ts` (host totals only — the cgroup container machinery was removed with the meter UI that consumed it), fail-soft, worker null while media idles via `media.currentWorker()`; create account → 12-char one-time password returned once, stored hashed; role change/delete behind last-admin guard), roomWs = the ws endpoint + per-connection state machine (`routes/roomWs.ts`; split: `routes/wsJoin.ts` the handshake — Session/JoinIdentity types, credential choice + name stamping + arrival announce; `routes/wsFrames.ts` post-join frames — sliding-window limiter, media dispatch, rename with the account-join refusal; audit L3: join carries an optional token OR rides the browser's upgrade cookie — either resolves through `createJoinIdentityResolver` in `src/session.ts` (the ONE session seam alongside `readSession`) and the join is STAMPED: server-set account name + `isVisitor: false` on every PeerView; unresolvable credentials degrade to a visitor join; the async handshake guards early frames and closed-mid-resolution sockets; account joins cannot rename → `invalid-state`; `wire.ts` owns POLICY_CLOSE_CODE + rejectConnection); `welcome` snapshot incl. live producers; peer-joined/left/rename fan-out; 64 KiB frame cap; origin gate; 10 s join timeout; sliding-window rate limit — media frames ride the same limiter), static (`client/dist` + SPA fallback; `/api` misses are JSON 404s). `src/rooms.ts` registry (TTL reaping re-armed on last leave) + `src/session.ts` shared gate. Media: `src/media/` is socket-blind (outcomes + teardown results, never frames) — lazy one-worker-one-router; per-peer 1 send + 1 recv transport, 1 producer per kind, 1 consumer per producer (re-consume closes and replaces — silent swap, fresh consumerId); Opus + VP8, consumers created unpaused; self-consume reads as unknown-producer (sharers preview locally). `src/mediaSignaling/` frame handlers + `src/wire.ts` OPEN-guarded fan-out. DB: `node:sqlite` via Drizzle, boot-time `migrate()`; TWO independent databases — the **app db** (`openAppDatabase`, `AMPHI_DB_PATH`, `drizzle/` chain, `schema.ts`: accounts/sessions) and the **metrics db** (`openMetricsDatabase`, `AMPHI_METRICS_DB_PATH`, `drizzle-metrics/` chain + `db:generate:metrics` script, `metricsSchema.ts`: network history today, further metric families later — disposable in backups by design; neither knows the other's location). `src/netHistory.ts` samples transport counters every 10 s — IN = send-transport bytesReceived, OUT = recv-transport bytesSent, diffing cumulative counters; occupied-but-transportless rooms get zero rows (occupancy is half the forensic answer); retention via `AMPHI_METRICS_RETENTION_DAYS` (default 14, pruned at boot + daily); orphaned live sessions closed at boot; `window=all` spans from earliest stored evidence. `src/rooms.ts` registry (TTL reaping re-armed on last leave; `onCreate`/`onReap` hooks feed the session log). Env knobs: see Running & developing + Deployment. |
 | `shared/`  | `@amphi/shared` — protocol types + constants; the ONLY import crossing package lines. `PROTOCOL_VERSION` = 3; room-id 16-hex pattern + `isRoomId`; caps (`MAX_ROOMS`/`MAX_PEERS_PER_ROOM`/`ROOM_TTL_MS`/`MAX_MESSAGE_BYTES`/rate-limit pair); `RoomView` + admin API shapes; display-name rules + `generateDisplayName`; ws message unions incl. rename/peer-renamed, the seven media pairs (`create-transport`…`get-router-capabilities`), `new-producer` fan-out, welcome's `producers` late-join snapshot, `MEDIA_ERROR_CODES` (the request-scoped/fatal split both ends of the wire enforce); produce frames and producer views may carry an optional `targetFps` (the sharer's declared fps ideal — viewer stats metadata, additive so v5-compatible, nothing enforces it); RTP/DTLS structs are opaque `object`s on the wire — mediasoup owns and validates their shape; `parseClientMessage`/`parseServerMessage`; the `DesktopBridge` shape both shell and client compile against. |
 | `e2e/`     | `@amphi/e2e` — Playwright web e2e against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving and a throwaway database — the wipe lives in the webServer command, NOT config top level, because Playwright loads the config module in every worker). Setup bootstraps the admin via the real setup screen (display name "E2E Admin") + storageState. Tests: authed room flow (create → deep-link join → both rosters show the account name → rename → part), admin pane end-to-end (one-time password signs in → not-admin → last-admin guard), bad-link page, denied/cancelled capture paths, and the full media pipeline (synthetic canvas share → real mediasoup handshake → second page watches a live tile, late-join snapshot; the canvas must keep painting). `E2E_REUSE=1` runs the suite against an already-running server (the container recipe, below). |
-| `desktop/` | Electron shell, Linux v1, Jellyfin model. `main.ts`: single-instance lock; `app://shell` custom protocol (standard+secure → stable origin) serving `client/dist` with SPA fallback + traversal guard (`/api/*` deliberately 404s — never the SPA index); strict CSP on every response (`csp.ts`; dev variant allows Vite's inline HMR preamble only); navigation locked to the bundled shell (`navigationGuard.ts`: window.open always denied; will-navigate outside `app://shell/` — or the dev URL — cancelled and logged; webview attaches denied — the privileged renderer must never show a document the app didn't bundle); sandbox + contextIsolation ON, CJS preload (`preload.cts`) as the only bridge — `window.amphiDesktop`, shape in `@amphi/shared/desktop`; dev via `AMPHI_DESKTOP_DEV_URL` — a refused dev URL (dev:client not started) swaps the blank failed frame for an inert fallback page + poll-and-auto-load (`devFallback.ts`; main-frame failures only, ERR_ABORTED ignored; dev-only copy is hardcoded like the shell's other error dialogs). Instance model: no default; `amphi.instance` + MRU list on the storage layer, validated on use; every connect path funnels through `connectInstance()` in client `src/instance.ts`. Relay-derived modules live ONLY in `src/relay/` (AGENTS rule 5: attribution in `relay/ATTRIBUTION.md`, narrow documented interface, public release gated on the upstream license): `displayCapture.ts` (ozone + PipeWire portal switches before ready; the display-media handler DENIES `{}` on cancel/no-sources — a cancelled portal never throws uncaught; thumbnails skipped — they poke the portal), `appAudio.ts` (per-app audio session around the vendored addon `vendor/relay-audio/` — runtime-only copy, linux-x64 prebuild, no install scripts, and its `dist/` is COMMITTED via a `.gitignore` negation (`!desktop/vendor/*/dist/`): the bare `dist/` rule once hid the runtime files from fresh checkouts, so the CI-built 0.1.0/0.1.1 AppImages shipped audio-dead while local builds worked (guard: `test/vendoredRuntime.test.ts`); PULSE_PROP self-tag applied first in boot so "all apps" excludes own playback; selection none/all/ids re-applied per sources event; naming precedence /proc comm → pwNodeProps (pw-dump, TTL-cached — Flatpak pids) → self-report; every state change logs). Ours, not relay-derived: `audioBridge.ts` (`amphi:get-audio-apps` + audio start/stop taps + group pushes; ONE appAudio session created at ready) and `tokenStore.ts` (audit L1: instance bearer tokens sealed with safeStorage — OS keyring — into `userData/auth-tokens.json`; keyring absent → memory-only session, nothing on disk; undecryptable entries dropped, never boot-fatal) — preload exposes the bridge half. In the shell the client requests video-only (that path has no Linux screen audio; per-app audio arrives via the bridge). Packaging (`electron-builder.yml`): client staged as `resources/web` extraResources; desktop icon = `desktop/build/icon.png` (brand logo at 512 — electron-builder's default lookup, keep it at 512); THIRD_PARTY_NOTICES.txt in asar root; `executableArgs: []` so AppRun's userns probe governs (packaged shell verified booting sandboxed); electron-builder helper targets in `ignoredBuiltDependencies` or internal installs fail. Root `pnpm dist:linux` chains the builds → `desktop/release/amphitheater-<version>-x64.AppImage`. |
 | `docs/`    | `@amphi/docs` — VitePress 1.6.4 site (dev-deps only; never in the Docker image — its install is filtered; joins root `-r typecheck`/`build`). Mermaid via `vitepress-plugin-mermaid` + mermaid's five UNDECLARED runtime deps declared in-package (strict pnpm, no hoisting) + `vite.optimizeDeps.include: ["mermaid"]` (CJS interop). `base: /amphitheater/` (future GH Pages URL); head favicon link is
 base-prefixed BY HAND (`head` entries don't get `withBase`; logo/
 hero images do); `.github/workflows/docs.yml` dispatch-only while private, deploy self-gates on repo visibility — go-public day: Settings → Pages → Source GitHub Actions, flip trigger to push. Root `pnpm docs:dev`. CI actions pinned to full commit SHAs with version comments (audit L5, both workflows; bump SHA + comment together). |
 
 Brand assets: the two logo originals live in `brand/` (repo root); all
-derivatives (desktop icon 512, favicon 512, navbar white mark 128,
-docs logo 512 + favicon 256, README logo = the original) are
-generated from them with ImageMagick and never hand-edited.
+derivatives (favicon 512, navbar white mark 128, docs logo 512 +
+favicon 256, README logo = the original, and the layer's tray/exe
+icon source at `layer/brand/icon-512.png`) are generated from them
+and never hand-edited.
 
 Data & realtime: Better Auth (username plugin, closed registration) on
 Drizzle + `node:sqlite` (users, sessions, room rows — identity +
@@ -386,10 +389,6 @@ Prerequisites: Node.js ≥ 24 and pnpm (e.g. `corepack enable`).
 pnpm install          # workspace install; only esbuild runs a build script
 pnpm dev:server       # tsx watch → http://127.0.0.1:3000 (loads .env if present)
 pnpm dev:client       # vite dev → http://localhost:5173 (proxies /api to the server)
-pnpm dev:desktop      # electron shell on the Vite dev server — needs dev:client
-                      # running in another terminal (if it isn't up yet, the shell
-                      # shows a fallback screen and auto-loads once it answers);
-                      # AMPHI_DESKTOP_DEV_URL overrides the default http://localhost:5173
 pnpm docs:dev         # VitePress docs site (docs/)
 pnpm test             # pnpm -r test (server: vitest + app.inject; client: vitest)
 pnpm test:e2e         # builds shared+server+client, then Playwright Chromium
@@ -399,9 +398,6 @@ pnpm typecheck        # builds @amphi/shared, then tsc per package (docs include
 pnpm lint             # oxlint at the root
 pnpm build            # all packages (client → vite dist, server → tsc dist,
                       # docs → vitepress dist; docs build FAILS on dead links)
-pnpm install:desktop:linux  # dist:linux + install that AppImage under ~/.local
-                      # (binary symlink, menu entry, icon — extracted from the
-                      # AppImage itself; re-run to update; one version on disk)
 ```
 
 Local dev = two processes: `dev:server` + `dev:client`; Vite proxies
@@ -535,20 +531,20 @@ This section keeps the internal notes.
   `rhianmoraes/amphitheater` is PUBLIC — maintainer accepted public
   binary distribution of the server/client (the image carries no
   Relay-derived code) while the source license stays deferred; the
-  GitHub repo stays PRIVATE, so the AppImage release asset (vendored
-  Relay code inside) is a sign-in-only download — the go-public flip
-  still rides the upstream license conversation.
+  GitHub repo stays PRIVATE, so release assets carrying Relay-derived
+  code (the layer binaries — since DR2 the only ones) are
+  sign-in-only downloads — the go-public flip still rides the
+  upstream license conversation.
 - The vendored Relay-derived code is upstream-**UNLICENSED** at copy
   time — used with the upstream author's knowledge for private
-  deployments. This **gates public release** of the desktop builds
-  (Tasks 5c/6/7), not development. Resolving upstream licensing is on
-  the maintainer's queue.
+  deployments. This **gates public release** of the layer binaries
+  (their vendored engines are Relay-derived); since DR2 the pnpm
+  workspace itself carries no Relay-derived code. Resolving upstream
+  licensing is on the maintainer's queue.
 - Attribution design: build-time generated license files
   (rollup-plugin-license → `dist/third-party-licenses.txt` in the Vite
-  build, served by both Fastify static and `app://shell`;
-  generate-license-file → committed `desktop/server
-  THIRD_PARTY_NOTICES.txt`, root `pnpm run licenses` regenerates), and
-  hand-curated `client/src/about/credits.ts` rendered by the About
-  page (version lines, license details, desktop notices via the
-  getDesktopNotices bridge → `amphi:get-notices` reading
-  THIRD_PARTY_NOTICES.txt, same layout dev and asar root).
+  build, served by Fastify static; generate-license-file → committed
+  `server/THIRD_PARTY_NOTICES.txt`, root `pnpm run licenses`
+  regenerates), and hand-curated `client/src/about/credits.ts`
+  rendered by the About page (version lines, license details; the
+  desktop-notices bridge branch is dead code pending DR4).
