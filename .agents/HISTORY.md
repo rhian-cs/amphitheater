@@ -5890,3 +5890,65 @@ built HM slices live on `auto-hosted` as the archive).
 
 Next: DR3 — client instance/auth model collapses to browser-always
 (the auth join token dies; the ROOM4 resume token stays).
+
+## 2026-11-03 · DR3 — the client instance/auth model collapses to browser-always
+
+Third slice of the desktop removal. The client stops being two
+clients: every desktop-only branch around "which server do I talk
+to" is deleted, and the browser path — same-origin always — becomes
+the only path. (Plan regroup, noted for review: the instance UI
+deletion moved from DR4 into this slice — the model and its
+renderers are one topic; DR4 keeps the remaining shell-isms:
+About notices, the shell version line, the boot log, leftover
+i18n.)
+
+`src/instance.ts` (383 → 47 lines): same-origin plumbing only —
+`apiFetch` (byte-identical passthrough, exact-arity pinned) and
+`wsUrlFor` (ws/wss mirrors the page). Gone: normalizeInstanceUrl,
+the audit-L2 insecure-origin predicate, the instance/MRU storage
+(`amphi.instance`, `amphi.instances` — no migration, the keys just
+stop being read; browsers never wrote them), the safeStorage token
+vault + L1 legacy migration + `amphi.authToken.*`, the health
+probe/verdict, `connectInstance`, and `httpUrlFor` (the leave
+beacon inlines its relative path — a function returning its
+argument verbatim was noise).
+
+Join identity: `useRoomSocket` no longer awaits a vault token —
+the async-IIFE-before-socket structure dissolved with it — and
+`connectToRoom`/`openRoomSession` lost the auth `token` parameter;
+the join frame never carries it. **The ROOM4 resume token is
+untouched** (it rides `opts`/welcome rotation, a different
+mechanism entirely — the one trap this slice existed to avoid).
+`auth.ts` is single-branch: no baseURL hack, no customFetchImpl
+threading, no post-signOut token drop. `displayName.ts` loses
+per-instance namespacing — the historical bare `amphi.displayName`
+key is the only key (browser storage is origin-scoped already).
+
+UI: the first-run/offline picker gate in `App.tsx`, the picker and
+chooser components, and ChangeInstanceButton are deleted; the
+Landing's foreign-link notice stays (a browser can still paste a
+foreign link — it just can't act in-page; the Add-instance button
+and the probeFailed notice went), the unreachable-error rows are
+plain copy everywhere; Settings renders the layer card
+unconditionally (its `!desktop` guard was the last desktop toggle
+there); Navbar/RoomHeader derive origin from `window.location`.
+
+i18n: 31 keys pruned (the `picker` namespace + 4 stragglers —
+typed keys mean typecheck vets every survivor). Tests: instance
+suite rewritten to the same-origin surface (Request passthrough
+needs an absolute URL under undici — relative URLs never parse in
+a Request there), auth suite single-branch, roomSocket's L3
+bearer test and token argument gone at every call site, Landing's
+desktop describes replaced by one browser error test, Settings'
+chooser describe deleted, displayName's per-instance describe
+deleted. 45 client tests went with the model.
+
+Gates (DR3 tree): typecheck PASS, lint PASS (warnings
+pre-existing), server 198 + client 383 green, browser e2e 10/10
+(the authed room flow exercises the cookie join end to end).
+CONTEXT: client row (picker sentence, vault-await, apiFetch
+description), Instance concept, Testing paragraph, gate counts,
+DR status line.
+
+Next: DR4 — About's desktop notices + version line, credits
+cleanup, main.tsx boot log, comment touch-ups.

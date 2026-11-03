@@ -3,16 +3,10 @@ import { Link, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { createRoom, RoomCapacityError } from "../api";
 import { useSessionUser } from "../auth";
-import { isDesktopClient } from "../desktop";
-import { connectInstance, currentInstanceOrigin } from "../instance";
 import { parseJoinInput } from "../joinInput";
-import { ChangeInstanceButton } from "./ChangeInstanceButton";
 
 /** What the join row's last submit produced, under the input. */
-type JoinNotice =
-  | { kind: "foreign"; origin: string }
-  | { kind: "invalid" }
-  | { kind: "probeFailed"; origin: string };
+type JoinNotice = { kind: "foreign"; origin: string } | { kind: "invalid" };
 
 /**
  * The lobby (D2 shape). One paste box for everyone — a room id or a
@@ -29,7 +23,6 @@ export function Landing() {
 
   const [joinText, setJoinText] = useState("");
   const [joinNotice, setJoinNotice] = useState<JoinNotice | null>(null);
-  const [addingInstance, setAddingInstance] = useState(false);
 
   const joinBlank = joinText.trim() === "";
 
@@ -50,23 +43,11 @@ export function Landing() {
     event.preventDefault();
     if (joinBlank) return; // the button is disabled, Enter must idle too
 
-    // Browsers are their own instance; the desktop shell targets its
-    // chosen one — either way that's what "same-origin" means here.
-    const ownOrigin = currentInstanceOrigin() || window.location.origin;
-    const parsed = parseJoinInput(joinText, ownOrigin);
+    // The page's own origin IS the instance.
+    const parsed = parseJoinInput(joinText, window.location.origin);
 
     if (parsed.kind === "room") navigate(`/r/${parsed.roomId}`);
     else setJoinNotice(parsed);
-  }
-
-  async function onAddForeignInstance(origin: string) {
-    setAddingInstance(true);
-
-    const verdict = await connectInstance(origin);
-
-    // "ok" reloads into the new instance and never comes back here.
-    setAddingInstance(false);
-    if (verdict !== "ok") setJoinNotice({ kind: "probeFailed", origin });
   }
 
   return (
@@ -102,29 +83,14 @@ export function Landing() {
 
       {joinNotice?.kind === "foreign" && (
         <p role="status" className="mt-3 text-sm text-neutral-400">
+          {/* A foreign link belongs to another instance — a browser
+              can only open it there. */}
           {t("landing.joinForeign")}{" "}
-          {/* Only the desktop can act on another instance — a browser
-              IS its instance. Feeds the picker's probe → commit path. */}
-          {isDesktopClient() && (
-            <button
-              type="button"
-              onClick={() => void onAddForeignInstance(joinNotice.origin)}
-              disabled={addingInstance}
-              className="text-primary-strong underline transition hover:text-primary disabled:opacity-50"
-            >
-              {t("landing.joinForeignAdd")}
-            </button>
-          )}
         </p>
       )}
       {joinNotice?.kind === "invalid" && (
         <p role="alert" className="mt-3 text-sm text-red-400">
           {t("landing.joinInvalid")}
-        </p>
-      )}
-      {joinNotice?.kind === "probeFailed" && (
-        <p role="alert" className="mt-3 text-sm text-red-400">
-          {t("landing.joinForeignFailed", { origin: joinNotice.origin })}
         </p>
       )}
 
@@ -151,11 +117,6 @@ export function Landing() {
         <p role="alert" className="mt-4 text-sm text-red-400">
           {t(
             error === "full" ? "landing.errorFull" : "landing.errorUnreachable",
-          )}{" "}
-          {/* The unreachable case may be a wrong/dead instance choice —
-              only the desktop can do anything about that. */}
-          {error === "unreachable" && isDesktopClient() && (
-            <ChangeInstanceButton />
           )}
         </p>
       )}

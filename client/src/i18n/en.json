@@ -23,8 +23,6 @@
     "join": "Join",
     "joinInvalid": "That doesn't look like a room link or id.",
     "joinForeign": "That's another instance — rooms live on the server that created them.",
-    "joinForeignAdd": "Add instance",
-    "joinForeignFailed": "Couldn't reach {{origin}} — check the address and try again.",
     "joinHint": "Log in to create a room →",
     "create": "Create a room",
     "creating": "Opening…",
@@ -32,37 +30,8 @@
     "errorFull": "This server is full — try again in a little while.",
     "errorUnreachable": "Could not reach the server."
   },
-  "picker": {
-    "title": "Connect to your Amphitheater instance",
-    "body": "This is the desktop client — it needs an Amphitheater server to talk to. Enter the address where yours is hosted.",
-    "listHeading": "Your instances",
-    "placeholder": "https://amphi.example.com",
-    "addLabel": "Add an instance",
-    "add": "Add",
-    "connect": "Connect",
-    "connecting": "Checking…",
-    "current": "current",
-    "remove": "Remove {{origin}}",
-    "removeTitle": "Remove instance",
-    "removeBody": "Forget {{origin}}? You can add it back at any time.",
-    "removeConfirm": "Remove",
-    "removeCancel": "Cancel",
-    "rowUnreachable": "unreachable",
-    "offlineTitle": "{{origin}} is unreachable",
-    "offlineBody": "It may be down, or its address changed. Pick another instance below — or continue and retry from inside the app.",
-    "offlineContinue": "Continue anyway",
-    "errorInvalid": "That doesn't look like a server address — it should start with http:// or https://.",
-    "errorUnreachable": "Couldn't reach that address. Check that the server is running and reachable from this machine.",
-    "errorNotAmphi": "That's a server, but it isn't an Amphitheater instance.",
-    "insecureTitle": "This instance uses plain http://",
-    "insecureBody": "Your sign-in token and everything this app exchanges with {{origin}} will travel across the network unencrypted — anyone in between can read them. On a trusted home LAN that's a normal setup; on any other network, it isn't.",
-    "insecureConfirm": "Connect anyway",
-    "insecureCancel": "Cancel",
-    "versionNote": "Desktop client v{{version}}"
-  },
   "settings": {
     "title": "Settings",
-    "changeInstance": "Change instance",
     "back": "Back",
     "layer": {
       "heading": "Audio Layer",
@@ -78,7 +47,6 @@
       "recheck": "Check again",
       "test": "Test connection"
     },
-    "instancesHeading": "Instances",
     "aboutLink": "About Amphitheater →"
   },
   "about": {

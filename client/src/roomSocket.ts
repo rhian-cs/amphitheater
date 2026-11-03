@@ -8,7 +8,7 @@ import type {
   ServerMessage,
   WelcomeMessage,
 } from "@amphi/shared/protocol";
-import { httpUrlFor, wsUrlFor } from "./instance";
+import { wsUrlFor } from "./instance";
 import {
   CLIENT_GIVE_UP_MS,
   CLIENT_RETRY_CLOSE_CODE,
@@ -95,7 +95,7 @@ export type RoomSocket = {
 function sendLeaveReceipt(roomId: string, resumeToken: string | null): void {
   if (resumeToken === null) return;
 
-  void fetch(httpUrlFor(`/api/rooms/${roomId}/leave`), {
+  void fetch(`/api/rooms/${roomId}/leave`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ resumeToken }),
@@ -139,9 +139,9 @@ export type HeartbeatOptions = {
 
 /**
  * Opens a room socket and walks the join handshake under the peer's
- * identity. A non-null token (audit L3) asks the server to join as
- * the account — the server stamps the name; `displayName` stands only
- * for visitors and token-less joins. The SocketCtor parameter exists
+ * identity: an account joins under the server-stamped wire name
+ * (resolved via the upgrade cookie — audit L3), a visitor under the
+ * client-sent display name. The SocketCtor parameter exists
  * so tests can drive the state machine with a double — production
  * always gets the global WebSocket.
  *
@@ -158,9 +158,8 @@ export type HeartbeatOptions = {
  * there; TCP's opinion of a half-open link is not waited for).
  */
 /**
- * The room ws URL: same-origin in browsers (ws/wss mirrors the page,
- * and dev's Vite proxies ws too), the chosen instance in the desktop
- * shell — instance.ts owns the rule.
+ * The room ws URL: same-origin (ws/wss mirrors the page; dev's Vite
+ * proxies ws too).
  */
 function roomSocketUrl(roomId: string): string {
   return wsUrlFor(`/api/rooms/${roomId}/ws`);
@@ -189,7 +188,6 @@ export type ReconnectHandlers = RoomSocketHandlers & {
 export function connectToRoom(
   roomId: string,
   displayName: string,
-  token: string | null,
   handlers: RoomSocketHandlers,
   SocketCtor: typeof WebSocket = WebSocket,
   opts: ConnectOptions = {},
@@ -203,7 +201,6 @@ export function connectToRoom(
         type: "join",
         protocolVersion: PROTOCOL_VERSION,
         displayName,
-        ...(token !== null ? { token } : {}),
         ...(resumeToken !== null ? { resumeToken } : {}),
       }),
     );
@@ -459,7 +456,6 @@ const DEFAULT_BACKOFF_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 export function openRoomSession(
   roomId: string,
   displayName: string,
-  token: string | null,
   handlers: ReconnectHandlers,
   SocketCtor: typeof WebSocket = WebSocket,
   schedule: ReconnectSchedule = {},
@@ -544,7 +540,6 @@ export function openRoomSession(
     attempt = connectToRoom(
       roomId,
       displayName,
-      token,
       {
         onJoined: (welcome) => {
           if (finished || gen !== generation) return;
@@ -569,8 +564,7 @@ export function openRoomSession(
           if (gen === generation) handlers.onPeerReconnected(peerId);
         },
         onPeerRenamed: (peerId, displayName_) => {
-          if (gen === generation)
-            handlers.onPeerRenamed(peerId, displayName_);
+          if (gen === generation) handlers.onPeerRenamed(peerId, displayName_);
         },
         onProducerEvent: (event) => {
           if (gen === generation) handlers.onProducerEvent(event);

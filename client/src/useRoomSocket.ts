@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  ProducerView,
-  ServerMessage,
-} from "@amphi/shared/protocol";
+import type { ProducerView, ServerMessage } from "@amphi/shared/protocol";
 import { useSessionUser } from "./auth";
-import { currentInstanceOrigin, readAuthToken } from "./instance";
 import { accountDisplayName, ensureDisplayName } from "./displayName";
 import {
   openRoomSession,
@@ -144,86 +140,71 @@ export function useRoomSocket(
 
     let isLive = true;
 
-    // The token read is async (the shell's vault lives behind the
-    // bridge) — resolve it before opening the socket so the FIRST
-    // join frame carries it. A visitor (or a browser account, whose
-    // token reads "") has no token to offer — `|| null` keeps the
-    // join frame clean of an empty string.
-    void (async () => {
-      const token = user
-        ? (await readAuthToken(currentInstanceOrigin())) || null
-        : null;
+    // Frame handlers must die with the effect: `live` wraps each
+    // in the isLive guard (variadic — renames carry two arguments).
+    const live =
+      <A extends unknown[]>(apply: (...args: A) => void) =>
+      (...args: A): void => {
+        if (isLive) apply(...args);
+      };
 
-      if (!isLive) return;
+    socketRef.current = openRoomSession(
+      roomId,
+      joinName,
+      {
+        onJoined: live((welcome) => {
+          setConnection(connectionFromWelcome(welcome));
+          // Late-join catch-up: shares that started before this peer
+          // arrived, already shape-validated by the parser. On RESUME
+          // (ROOM4) this snapshot is also the truth that rebuilds the
+          // watcher — own producers included, idempotent by design.
+          setProducers(welcome.producers);
+          setReconnectDeadline(null);
+        }),
+        onPeerJoined: live((peer) =>
+          setConnection((current) => applyPeerJoined(current, peer)),
+        ),
+        onPeerLeft: live((peerId) =>
+          setConnection((current) => applyPeerLeft(current, peerId)),
+        ),
+        onPeerDisconnected: live((peerId) =>
+          setConnection((current) => applyPeerDisconnected(current, peerId)),
+        ),
+        onPeerReconnected: live((peerId) =>
+          setConnection((current) => applyPeerReconnected(current, peerId)),
+        ),
+        onPeerRenamed: live((peerId, displayName) =>
+          setConnection((current) =>
+            applyPeerRenamed(current, peerId, displayName),
+          ),
+        ),
+        onProducerEvent: live((event) =>
+          setProducers((current) => applyProducerEvent(current, event)),
+        ),
+        // Fatal error frames only — the media codes answer requests
+        // and never reach this handler (roomSocket sorts them).
+        onRejected: live((code) => {
+          setConnection({ phase: "ended", reason: code });
+          setReconnectDeadline(null);
+        }),
+        // The loop's first drop of an outage: freeze the joined view
+        // under the reconnecting phase and start the countdown.
+        onReconnecting: live((deadline) => {
+          setConnection((current) => applyClosed(current));
+          setReconnectDeadline(deadline);
+        }),
+        // The loop gave up (its deadline passed): the one client-made
+        // ended state. Manual retry is the way back.
+        onClosed: live(() => {
+          setConnection((current) => applyGaveUp(current));
+          setReconnectDeadline(null);
+        }),
+      },
+      SocketCtor,
+    );
 
-      // Frame handlers must die with the effect: `live` wraps each
-      // in the isLive guard (variadic — renames carry two arguments).
-      const live = <A extends unknown[]>(apply: (...args: A) => void) =>
-        (...args: A): void => {
-          if (isLive) apply(...args);
-        };
-
-      socketRef.current = openRoomSession(
-        roomId,
-        joinName,
-        token,
-        {
-          onJoined: live((welcome) => {
-            setConnection(connectionFromWelcome(welcome));
-            // Late-join catch-up: shares that started before this peer
-            // arrived, already shape-validated by the parser. On RESUME
-            // (ROOM4) this snapshot is also the truth that rebuilds the
-            // watcher — own producers included, idempotent by design.
-            setProducers(welcome.producers);
-            setReconnectDeadline(null);
-          }),
-          onPeerJoined: live((peer) =>
-            setConnection((current) => applyPeerJoined(current, peer)),
-          ),
-          onPeerLeft: live((peerId) =>
-            setConnection((current) => applyPeerLeft(current, peerId)),
-          ),
-          onPeerDisconnected: live((peerId) =>
-            setConnection((current) =>
-              applyPeerDisconnected(current, peerId),
-            ),
-          ),
-          onPeerReconnected: live((peerId) =>
-            setConnection((current) => applyPeerReconnected(current, peerId)),
-          ),
-          onPeerRenamed: live((peerId, displayName) =>
-            setConnection((current) =>
-              applyPeerRenamed(current, peerId, displayName),
-            ),
-          ),
-          onProducerEvent: live((event) =>
-            setProducers((current) => applyProducerEvent(current, event)),
-          ),
-          // Fatal error frames only — the media codes answer requests
-          // and never reach this handler (roomSocket sorts them).
-          onRejected: live((code) => {
-            setConnection({ phase: "ended", reason: code });
-            setReconnectDeadline(null);
-          }),
-          // The loop's first drop of an outage: freeze the joined view
-          // under the reconnecting phase and start the countdown.
-          onReconnecting: live((deadline) => {
-            setConnection((current) => applyClosed(current));
-            setReconnectDeadline(deadline);
-          }),
-          // The loop gave up (its deadline passed): the one client-made
-          // ended state. Manual retry is the way back.
-          onClosed: live(() => {
-            setConnection((current) => applyGaveUp(current));
-            setReconnectDeadline(null);
-          }),
-        },
-        SocketCtor,
-      );
-    })();
-
-    // ROOM4b: the page going away for good (window/tab close —
-    // browser OR desktop shell) is a deliberate leave: receipt the
+    // ROOM4b: the page going away for good (window/tab close) is a
+    // deliberate leave: receipt the
     // seat (keepalive beacon) so no grace ghost outlives the window.
     // A bfcache put is NOT a leave — the page may yet return.
     const onPageHide = (event: PageTransitionEvent): void => {

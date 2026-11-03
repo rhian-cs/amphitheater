@@ -3,41 +3,33 @@ import {
   generateDisplayName,
   isValidDisplayName,
 } from "@amphi/shared/names";
-import { currentInstanceOrigin } from "./instance";
 import { createStore, type StorageDeclaration } from "./storage";
 /**
  * The guest identity: whatever is stored, or a freshly minted
  * adjective-noun name. Stored garbage (tampering, old formats) is
  * regenerated, never trusted — the server validates anyway. v0 was a
  * bare string (pre-storage-layer); the wrap migration validates it.
- *
- * Browsers keep the historical bare key — their storage is already
- * scoped by origin. The desktop shell namespaces per instance
- * (5b-2): switching servers switches identity, and coming back
- * restores the one you left.
+ * The key is the historical bare one — browser storage is already
+ * scoped by origin, so no namespacing is needed (the desktop
+ * shell's per-instance namespacing died with it, DR3).
  */
-function displayNameDeclaration(origin: string): StorageDeclaration<string> {
-  return {
-    key: origin === "" ? "amphi.displayName" : `amphi.displayName.${origin}`,
-    entry: {
-      version: 1,
-      fallback: "",
-      migrations: [
-        (raw) => {
-          if (typeof raw === "string" && isValidDisplayName(raw)) return raw;
+const displayNameDeclaration: StorageDeclaration<string> = {
+  key: "amphi.displayName",
+  entry: {
+    version: 1,
+    fallback: "",
+    migrations: [
+      (raw) => {
+        if (typeof raw === "string" && isValidDisplayName(raw)) return raw;
 
-          throw new Error("stored display name is invalid");
-        },
-      ],
-    },
-  };
-}
+        throw new Error("stored display name is invalid");
+      },
+    ],
+  },
+};
 
 function nameStore(storage?: Storage) {
-  return createStore(
-    displayNameDeclaration(currentInstanceOrigin()),
-    storage ?? undefined,
-  );
+  return createStore(displayNameDeclaration, storage ?? undefined);
 }
 
 export function ensureDisplayName(storage?: Storage): string {

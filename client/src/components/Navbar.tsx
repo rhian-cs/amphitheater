@@ -1,34 +1,23 @@
 import { Link } from "react-router";
 import whiteLogo from "../assets/logo-white.png";
-import { currentInstanceOrigin } from "../instance";
 import { NavbarMenu } from "./NavbarMenu";
 
 /**
- * The app-wide navbar (D1): where you are on the left (the
+ * The app-wide navbar (D1): where you are on the left (this
  * instance's host, port stripped — clicking goes home); the right
  * side (identity, admin, settings, auth) is NavbarMenu's —
  * mobile-first, behind a hamburger below `sm`, inline from `sm` up.
- * Every page renders it; the desktop's first-run/offline picker
- * gate is the deliberate exception — it must work before anything
- * here is loadable.
  */
 
-/** Where this client talks to: the instance's host with the port
+/** Where this client talks to: the page's own host with the port
  * stripped (my-instance.duckdns.org:5555 reads as
  * my-instance.duckdns.org); the full origin rides the title for when
  * the port actually matters. */
 function instanceHost(): { host: string; origin: string } {
-  const origin = currentInstanceOrigin();
-
-  // "" = a browser: the page's own origin IS the instance.
-  if (origin === "") {
-    return {
-      host: window.location.hostname,
-      origin: window.location.origin,
-    };
-  }
-
-  return { host: new URL(origin).hostname, origin };
+  return {
+    host: window.location.hostname,
+    origin: window.location.origin,
+  };
 }
 
 export function Navbar() {

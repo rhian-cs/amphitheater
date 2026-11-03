@@ -33,7 +33,7 @@ function lastSocket(): FakeWebSocket {
 }
 
 function connect(displayName = "quiet-falcon"): void {
-  connectToRoom(ROOM_ID, displayName, null, NOOP_HANDLERS, FAKE_WEBSOCKET);
+  connectToRoom(ROOM_ID, displayName, NOOP_HANDLERS, FAKE_WEBSOCKET);
 }
 
 describe("connectToRoom", () => {
@@ -55,29 +55,11 @@ describe("connectToRoom", () => {
     ]);
   });
 
-  it("sends the bearer token on the join when it has one (L3)", () => {
-    connectToRoom(
-      ROOM_ID,
-      "quiet-falcon",
-      "tok-1",
-      NOOP_HANDLERS,
-      FAKE_WEBSOCKET,
-    );
-
-    lastSocket().open();
-
-    expect(JSON.parse(lastSocket().sent[0]!)).toMatchObject({
-      type: "join",
-      token: "tok-1",
-    });
-  });
-
   it("translates frames into handler calls", () => {
     const calls: string[] = [];
     connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       {
         onJoined: (welcome) =>
           calls.push(`joined:${welcome.you.id}:${welcome.you.displayName}`),
@@ -170,7 +152,6 @@ describe("connectToRoom", () => {
     connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       {
         ...NOOP_HANDLERS,
         onJoined: () => calls.push("joined"),
@@ -200,7 +181,6 @@ describe("connectToRoom", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
     );
@@ -237,7 +217,6 @@ describe("media requests over the room socket", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       { ...NOOP_HANDLERS, ...handlers },
       FAKE_WEBSOCKET,
     );
@@ -386,7 +365,6 @@ describe("media requests over the room socket", () => {
     const notOpen = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
     );
@@ -614,7 +592,6 @@ describe("heartbeat (ROOM4)", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
       { ping },
@@ -652,16 +629,9 @@ describe("heartbeat (ROOM4)", () => {
   });
 
   it("never pings before the welcome (pre-join frames are policy errors)", async () => {
-    connectToRoom(
-      ROOM_ID,
-      "quiet-falcon",
-      null,
-      NOOP_HANDLERS,
-      FAKE_WEBSOCKET,
-      {
-        ping: { intervalMs: 5, timeoutMs: 1_000, now: () => 0 },
-      },
-    );
+    connectToRoom(ROOM_ID, "quiet-falcon", NOOP_HANDLERS, FAKE_WEBSOCKET, {
+      ping: { intervalMs: 5, timeoutMs: 1_000, now: () => 0 },
+    });
     const socket = lastSocket();
     socket.open();
 
@@ -676,7 +646,6 @@ describe("heartbeat (ROOM4)", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       NOOP_HANDLERS,
       FAKE_WEBSOCKET,
       {
@@ -715,7 +684,6 @@ describe("heartbeat (ROOM4)", () => {
     const roomSocket = connectToRoom(
       ROOM_ID,
       "quiet-falcon",
-      null,
       { ...NOOP_HANDLERS, onClosed: () => (closed = true) },
       FAKE_WEBSOCKET,
       { ping: { intervalMs: 5, timeoutMs: 60, now: () => clock } },
@@ -765,7 +733,6 @@ describe("openRoomSession — the retry loop (ROOM4)", () => {
     const session = openRoomSession(
       ROOM_ID,
       "quiet-falcon",
-      null,
       {
         ...NOOP_HANDLERS,
         onJoined: handlers.onJoined ?? (() => {}),

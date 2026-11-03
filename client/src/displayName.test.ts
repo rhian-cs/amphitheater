@@ -1,15 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import type { DesktopBridge as Bridge } from "@amphi/shared/desktop";
+import { describe, expect, it } from "vitest";
 import { MAX_DISPLAY_NAME_LENGTH } from "@amphi/shared/names";
-import { fakeDesktopBridge } from "./testing/fakeDesktopBridge";
 import {
   accountDisplayName,
   ensureDisplayName,
   forgetDisplayName,
-  storeDisplayName,
 } from "./displayName";
-import { clearInstance, setInstance } from "./instance";
 
 /** Full in-memory Storage — the layer takes Storage, not a Pick of it. */
 function memoryStorage(): Storage & { dump: Map<string, string> } {
@@ -86,44 +82,6 @@ describe("ensureDisplayName", () => {
     forgetDisplayName(storage);
 
     expect(storage.dump.has("amphi.displayName")).toBe(false);
-  });
-});
-
-describe("per-instance identity (desktop shell)", () => {
-  const DESKTOP: Bridge = fakeDesktopBridge();
-
-  afterEach(() => {
-    delete (window as { amphiDesktop?: Bridge }).amphiDesktop;
-    clearInstance();
-  });
-
-  it("namespaces the stored name under the instance origin", () => {
-    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
-    setInstance("https://a.example");
-
-    const storage = memoryStorage();
-
-    storeDisplayName("bold-heron", storage);
-    expect(storage.dump.has("amphi.displayName.https://a.example")).toBe(true);
-    expect(ensureDisplayName(storage)).toBe("bold-heron");
-  });
-
-  it("keeps instances independent — switching switches identity", () => {
-    (window as { amphiDesktop?: Bridge }).amphiDesktop = DESKTOP;
-    setInstance("https://a.example");
-
-    const storage = memoryStorage();
-
-    storeDisplayName("bold-heron", storage);
-
-    setInstance("https://b.example");
-
-    expect(ensureDisplayName(storage)).not.toBe("bold-heron");
-    // The first instance's identity is still there, untouched.
-    expect(
-      JSON.parse(storage.dump.get("amphi.displayName.https://a.example")!)
-        .value,
-    ).toBe("bold-heron");
   });
 });
 

@@ -4,7 +4,6 @@ import { Check, Copy } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
-import { currentInstanceOrigin } from "../../instance";
 import { Roster } from "./Roster";
 import { ShareControls } from "./ShareControls";
 import { ShareDialog } from "./ShareDialog";
@@ -23,9 +22,9 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
   useEffect(() => () => clearTimeout(timer.current), []);
 
   function onCopy(): void {
-    // Browsers are their own instance; the desktop targets its chosen
-    // one — the same "own origin" the landing's join parser uses.
-    const url = `${currentInstanceOrigin() || window.location.origin}/r/${roomId}`;
+    // This instance's own origin — the same "own origin" the
+    // landing's join parser uses.
+    const url = `${window.location.origin}/r/${roomId}`;
 
     void navigator.clipboard?.writeText(url).catch(() => {});
     setCopied(true);
