@@ -196,6 +196,12 @@ crate's lone suite was autostart's and left with it), no e2e
 re-run this time — no TS-side change since v0.3.2 (last run,
 on the v0.3.2 tree: browser 10/10, desktop 3/3), dependencies
 unchanged since the v0.2.3 audit-clean tree.
+**2026-11-03: desktop removal series started (DR, plan at
+`.scratch/DESKTOP-REMOVAL.md`; branch `desktop-removal`) — DR1
+landed: the release pipeline no longer builds or ships the
+AppImage; the `layer` job creates the GitHub Release. DR2+
+(package deletion, client/server/shared surgery, docs) pending
+review.**
 (lint warnings pre-existing or mirroring the sanctioned
 set-state-in-effect pattern).
 **2026-10-12: host mode promoted from backlog to Task 10 (ACTIVE)** —
@@ -465,18 +471,17 @@ This section keeps the internal notes.
   one shared bucket, logged on first hit); `BETTER_AUTH_URL` (public
   origin) silences better-auth's base-URL warning. Verified in-container.
 - **Release pipeline** (`.github/workflows/release.yml`, tag push
-  `v*`): `checks` (full install → typecheck + lint + test) gates two
-  publishers — `docker` pushes `rhianmoraes/amphitheater:<version>`
+  `v*`): `checks` (full install → typecheck + lint + test) gates the
+  two publishers — `docker` pushes `rhianmoraes/amphitheater:<version>`
   + `:latest` (Docker Hub repo is PUBLIC, maintainer call 2026-10-10;
-  the image carries no Relay-derived code), `appimage` builds via
-  `pnpm dist:linux` and opens the GitHub Release with the AppImage +
-  sha256 (release notes: curated `.github/release-notes/<tag>.md`
-  wins, `--generate-notes` falls back). `layer` (pinned
-  `ubuntu-24.04`) builds the Rust daemon twice — native Linux
-  (PipeWire engine) and Windows cross via cargo-xwin — and uploads
-  the Linux tar.gz, the Windows exe BARE (no zip wrapper —
-  maintainer call 2026-11-02 after the SmartScreen/zip flags) and
-  both sha256s into the same release (sign-in-only, rule 5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
+  the image carries no Relay-derived code) and `layer` (pinned
+  `ubuntu-24.04`), which builds the Rust daemon twice — native Linux
+  (PipeWire engine) and Windows cross via cargo-xwin — CREATES the
+  GitHub Release once its own gates pass (release notes: curated
+  `.github/release-notes/<tag>.md` wins, `--generate-notes` falls
+  back) and uploads the Linux tar.gz, the Windows exe BARE (no zip
+  wrapper — maintainer call 2026-11-02 after the SmartScreen/zip
+  flags) and both sha256s into it (sign-in-only, rule 5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
   default is 18 — apt `clang-tools-19`/`llvm-19` symlinked to the
   plain names, the v0.3.0 first-run fix). The Windows exe carries
   embedded resources — build.rs via `winresource`, compiled by
@@ -491,8 +496,8 @@ This section keeps the internal notes.
   missing metadata; the exe remains UNSIGNED, reputation stays
   per-hash, and Authenticode signing is a pending maintainer
   decision. Versions move in all seven
-  package.jsons together; root drives `/api/health` + About, desktop
-  drives the artifact name. amd64-only for now. Prerequisites
+  package.jsons together; root drives `/api/health` + About.
+  amd64-only for now. Prerequisites
   (maintainer, one-time): Docker Hub repo + access token, secrets
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
 - **Container verification (reusable recipe)**: run the image with host

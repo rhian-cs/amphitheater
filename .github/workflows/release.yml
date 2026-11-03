@@ -3,16 +3,16 @@
 # upstream repository — the pin makes a supply-chain takeover visible
 # as a diff instead of silent. The version comment after each SHA is
 # the readable form; bump both together.
-# The release pipeline. One tag push (v*) runs four jobs: green
+# The release pipeline. One tag push (v*) runs three jobs: green
 # gates first (releases deserve them as much as reviews), then the
-# Docker image onto Docker Hub, the Linux AppImage and the Rust
-# Audio Layer binaries onto a GitHub Release. Publishing decisions
-# live in CONTEXT.md (Deployment): the Docker Hub repo is public
-# (maintainer call, 2026-10-10 — the image carries no Relay-derived
-# code); this GitHub repo stays private for now, so release assets
-# are sign-in-only downloads until the repo — and the
-# upstream-license question that gates the desktop build and the
-# layer's vendored engines — is settled.
+# Docker image onto Docker Hub and the Rust Audio Layer binaries
+# onto a GitHub Release (the layer job creates it). Publishing
+# decisions live in CONTEXT.md (Deployment): the Docker Hub repo is
+# public (maintainer call, 2026-10-10 — the image carries no
+# Relay-derived code); this GitHub repo stays private for now, so
+# release assets are sign-in-only downloads until the repo — and the
+# upstream-license question that gates the layer's vendored
+# engines — is settled.
 name: release
 
 on:
@@ -70,77 +70,19 @@ jobs:
           push: true
           tags: ${{ steps.tags.outputs.tags }}
 
-  appimage:
-    needs: checks
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # gh release create
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # The root (by name) supplies generate-license-file for
-      # dist:linux's notices step; the three closures are everything
-      # dist:linux builds. Server/e2e/docs stay out — nothing on
-      # this job needs them (same filter pattern the Dockerfile
-      # proved for its closure).
-      - name: Install (desktop closure + workspace root)
-        run: >
-          pnpm install --frozen-lockfile
-          --filter amphitheater
-          --filter "@amphi/shared..."
-          --filter "@amphi/client..."
-          --filter "@amphi/desktop..."
-
-      - name: Build the AppImage
-        run: pnpm dist:linux
-
-      # Curated notes win when present (.github/release-notes/<tag>.md,
-      # committed with the release slice); GitHub's generated notes
-      # are the fallback, not the default.
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          appimage="desktop/release/amphitheater-${version}-x86_64.AppImage"
-          checksum="${appimage}.sha256"
-          sha256sum "$appimage" > "$checksum"
-
-          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
-          # Flags as separate words (set -- + "$@"), never one
-          # string: "--notes-file <path>" expanded as a single
-          # argument is rejected as an unknown flag (v0.1.0 run one).
-          if [ -f "$notes" ]; then
-            set -- --notes-file "$notes"
-          else
-            set -- --generate-notes
-          fi
-
-          gh release create "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Amphitheater ${version}" \
-            "$@" \
-            "$appimage" "$checksum"
-
   # The Audio Layer daemon: one Rust build twice — native Linux with
   # the PipeWire engine, Windows cross via cargo-xwin (clang-cl +
-  # llvm-lib; build.rs picks them when host ≠ target). Needs the
-  # appimage job first only because that one creates the release.
+  # llvm-lib; build.rs picks them when host ≠ target). This job also
+  # creates the GitHub release — after its own gates pass, so a red
+  # layer never leaves an empty release — and uploads into it.
   layer:
-    needs: [checks, appimage]
+    needs: checks
     # Pinned: this job's apt packages are validated on 24.04, and
     # ubuntu-latest is announced to flip to 26.04 in Nov 2026 —
     # move deliberately after validating there, not mid-release.
     runs-on: ubuntu-24.04
     permissions:
-      contents: write # gh release upload
+      contents: write # gh release create + upload
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -184,6 +126,33 @@ jobs:
           cargo xwin build --release -p amphitheater-layer-app \
             --features engine --target x86_64-pc-windows-msvc
 
+      # Curated notes win when present (.github/release-notes/<tag>.md,
+      # committed with the release slice); GitHub's generated notes
+      # are the fallback, not the default. No working-directory: this
+      # step runs from the repo root, so the notes path resolves; and
+      # the create is idempotent by construction — an existing
+      # release is left exactly as it is.
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          # Flags as separate words (set -- + "$@"), never one
+          # string: "--notes-file <path>" expanded as a single
+          # argument is rejected as an unknown flag (v0.1.0 run one).
+          if [ -f "$notes" ]; then
+            set -- --notes-file "$notes"
+          else
+            set -- --generate-notes
+          fi
+
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Amphitheater ${version}" \
+              "$@"
+
       - name: Package and upload
         working-directory: layer
         env:
@@ -204,8 +173,8 @@ jobs:
           sha256sum "$linux" > "${linux}.sha256"
           sha256sum "$windows" > "${windows}.sha256"
 
-          # Sign-in-only assets while the repo is private — same
-          # license posture as the AppImage (rule 5).
+          # Sign-in-only assets while the repo is private — the
+          # vendored engines are unlicensed upstream (rule 5).
           gh release upload "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             "$linux" "${linux}.sha256" "$windows" "${windows}.sha256"

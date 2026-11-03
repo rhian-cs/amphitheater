@@ -5804,3 +5804,43 @@ the lane policy (brief fullness drops silently; sustained reaps
 exactly once; a recovered reader restarts the clock); the
 never-reads teardown test covers the end-to-end path through the
 new lanes.
+
+## 2026-11-03 · DR1 — release pipeline drops the AppImage; layer creates the release
+
+First slice of the desktop removal series (plan at
+`.scratch/DESKTOP-REMOVAL.md`, branch `desktop-removal`; series
+decision: host mode parked on `auto-hosted`, bearer/clean-break
+defaults per plan §2). CI-only: no code, no types, no suites touched.
+
+`.github/workflows/release.yml`: the `appimage` job is deleted
+(its filtered desktop-closure install went with it — `checks`
+always ran the full install and is unchanged). Release creation,
+which that job owned, moves into `layer`: a new "Create the
+GitHub release" step between the layer gates and packaging — the
+create is idempotent (`gh release view` first; an existing
+release is left exactly as it is), keeps the curated-notes-wins
+rule (`.github/release-notes/<tag>.md` over `--generate-notes`)
+and the v0.1.0 flags-as-separate-words lesson, and runs WITHOUT
+working-directory so the notes path resolves from the repo root
+(every other layer step runs in `layer/` — a relative notes path
+there would have silently missed the file and fallen back to
+generated notes). `layer` now `needs: checks` only; its
+permissions comment reads "gh release create + upload".
+
+One deliberate ordering change: the release object now appears
+only after the layer gates (fmt/clippy/test) pass — previously
+appimage created it in parallel, so a red layer could leave an
+empty release behind; now a red layer means no release at all
+(Docker may already have pushed by then, same exposure as the
+old appimage-after-docker ordering — noted, accepted).
+
+Header prose updated (three jobs; the upstream-license sentence
+now names only the layer's vendored engines as the public-flip
+gate — the desktop build is leaving). CONTEXT Deployment
+paragraph rewritten to match (layer creates the release; the
+"desktop drives the artifact name" clause dropped with the
+artifact); CONTEXT status gains the series line. YAML validated
+by parse; the next tag run is the live proof.
+
+Next: DR2 (delete the `desktop/` package + workspace/scripts/
+e2e-desktop wiring + the layer icon-source move).
