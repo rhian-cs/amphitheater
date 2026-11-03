@@ -5747,3 +5747,28 @@ Tests: the v99 test now pre-allows its origin (it was silently
 testing the ungated path); new test pins ungated mismatch → no
 upgrade. This is audit fix 1 of 3; next: send timeout on the
 session loop, then the bounded frame lane (memory-DoS fix).
+
+## 2026-11-03 · layer: a parked send times out — the session loop can always observe control
+
+Audit fix 2 of 3 (the memory-DoS series): every daemon→client WS
+send now funnels through one 5s timeout (SEND_TIMEOUT in
+session.rs — send_ws/send_text). A send parks indefinitely when
+the peer stops reading (frozen tab, wedged TCP), and while parked
+the session loop can neither drain frames nor observe control —
+the single-client slot was held forever with nothing watching it.
+The timeout converts a park into a failure the loop already knew
+how to treat: teardown, untap, slot freed (CaptureGuard).
+
+Prerequisite for fix 3 (the bounded frame lane): a reaped
+session's StopAndClose can only be observed once the loop
+un-parks, which is exactly what this timeout does. Alone it
+already bounds each stall incident to ~5s of audio instead of
+forever.
+
+Test: a_client_that_never_reads_is_torn_down — flood big frames
+at a client that is never read; teardown is observed daemon-side
+(taps clear, a second client takes the slot). Lesson: the close
+can't be asserted from the wedged client — READING it un-parks
+the send and cancels the timeout; until_engine/connect_allowed are
+the observation points (until_engine grew a budget variant for
+this).

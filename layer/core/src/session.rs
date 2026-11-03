@@ -95,6 +95,13 @@ impl Registry {
 /// client. After the handshake the session may idle forever.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// A daemon→client WS send parked this long means the peer stopped
+/// reading (frozen tab, wedged TCP) — and while parked, the loop can
+/// neither drain frames nor observe control. The timeout converts
+/// the park into a failure the loop already knows how to treat:
+/// teardown, untap, slot freed.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub struct SessionCtx {
     /// The origin that passed the gate (from the WS Origin header).
     pub origin: String,
@@ -148,18 +155,12 @@ pub async fn run_session(
     let client_version = client;
     tracing::info!("session: connected origin={origin:?} client={client_version:?}");
 
-    if send_text(&mut socket, DaemonMessage::welcome(&ctx.daemon_version))
-        .await
-        .is_err()
-    {
+    if !send_text(&mut socket, DaemonMessage::welcome(&ctx.daemon_version)).await {
         tracing::warn!("session: welcome send failed");
         return;
     }
     let snapshot = ctx.core.list_sources();
-    if send_text(&mut socket, DaemonMessage::Sources { sources: snapshot })
-        .await
-        .is_err()
-    {
+    if !send_text(&mut socket, DaemonMessage::Sources { sources: snapshot }).await {
         tracing::warn!("session: snapshot send failed");
         return;
     }
@@ -172,21 +173,21 @@ pub async fn run_session(
             item = to_client.recv() => {
                 match item {
                     Some(ToClient::Message(message)) => {
-                        if send_text(&mut socket, message).await.is_err() {
+                        if !send_text(&mut socket, message).await {
                             tracing::warn!("session: message send failed");
                             break;
                         }
                     }
                     Some(ToClient::Frame(frame)) => {
                         let bytes = encode_frame(&frame);
-                        if socket.send(Message::Binary(bytes.into())).await.is_err() {
+                        if !send_ws(&mut socket, Message::Binary(bytes.into())).await {
                             tracing::warn!("session: frame send failed");
                             break;
                         }
                     }
                     Some(ToClient::StopAndClose) | None => {
                         tracing::info!("session: stopped by control");
-                        let _ = socket.send(Message::Close(None)).await;
+                        let _ = send_ws(&mut socket, Message::Close(None)).await;
                         break;
                     }
                 }
@@ -276,9 +277,25 @@ fn match_hello(message: Option<Result<Message, axum::Error>>) -> Option<ClientMe
     Some(hello)
 }
 
-async fn send_text(socket: &mut WebSocket, message: DaemonMessage) -> Result<(), axum::Error> {
+/// One WS message, delivered — or false on error OR timeout. The
+/// timeout is the point: axum's send parks silently on a peer that
+/// stopped reading, and nothing else was watching.
+async fn send_ws(socket: &mut WebSocket, message: Message) -> bool {
+    let sent = tokio::time::timeout(SEND_TIMEOUT, socket.send(message)).await;
+
+    match sent {
+        Ok(Ok(())) => true,
+        Ok(Err(_)) => false,
+        Err(_) => {
+            tracing::warn!("session: send parked for {SEND_TIMEOUT:?} — client wedged");
+            false
+        }
+    }
+}
+
+async fn send_text(socket: &mut WebSocket, message: DaemonMessage) -> bool {
     let text = serde_json::to_string(&message).unwrap_or_default();
-    socket.send(Message::Text(text.into())).await
+    send_ws(socket, Message::Text(text.into())).await
 }
 
 /// Drop = untap + free the registry slot, whichever way the session

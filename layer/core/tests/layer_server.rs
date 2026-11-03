@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use amphitheater_layer_core::{
-    AudioSource, ServerConfig, ServerHandle, ServerState, mock_engine,
+    AudioSource, EngineEvent, ServerConfig, ServerHandle, ServerState, mock_engine,
     protocol::{
         AudioFrame, LAYER_BUSY_MESSAGE, LAYER_NOT_ALLOWED_MESSAGE, LAYER_PROTOCOL_VERSION,
         decode_frame, layer_subprotocol,
@@ -183,7 +183,13 @@ async fn next_frame(client: &mut Client) -> AudioFrame {
 /// Waits for the engine to reach a state (the session applies
 /// selections asynchronously).
 async fn until_engine(daemon: &TestDaemon, want: &[u32]) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    until_engine_within(daemon, want, Duration::from_secs(2)).await
+}
+
+/// Teardown tests pass a longer budget: a parked send only unwinds
+/// through SEND_TIMEOUT (5s) before the untap is observable.
+async fn until_engine_within(daemon: &TestDaemon, want: &[u32], budget: Duration) {
+    let deadline = tokio::time::Instant::now() + budget;
 
     loop {
         if daemon.engine.selected() == want {
@@ -378,6 +384,44 @@ async fn hello_with_a_spoofed_origin_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_never_reads_is_torn_down() {
+    let mut daemon = spawn().await;
+    let mut client = connect_allowed(&mut daemon).await;
+
+    hello(&mut client).await;
+    send_json(
+        &mut client,
+        serde_json::json!({
+            "type": "select", "mode": "all"
+        }),
+    )
+    .await;
+    until_engine(&daemon, &[5, 9]).await;
+
+    // Flood big frames at a client that is NEVER read (reading it
+    // would un-park the send and cancel the timeout). Teardown is
+    // observed daemon-side: SEND_TIMEOUT converts the parked send
+    // into a break — the engine untaps and the slot frees.
+    let big = AudioFrame {
+        source_id: "5".to_owned(),
+        samples: vec![0.5; 4096],
+        channels: 2,
+        sample_rate: 48_000,
+    };
+    for _ in 0..3_000 {
+        daemon.engine.emit(EngineEvent::Data(big.clone()));
+    }
+
+    until_engine_within(&daemon, &[], Duration::from_secs(15)).await;
+
+    // The slot is free again: a second client connects and welcomes.
+    let mut second = connect_allowed(&mut daemon).await;
+    hello(&mut second).await;
+
+    let _ = daemon.server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn select_maps_ids_and_frames_flow_only_while_sharing() {
     let mut daemon = spawn().await;
     let mut client = connect_allowed(&mut daemon).await;
@@ -518,7 +562,6 @@ async fn garbage_text_is_dropped_without_killing_the_session() {
 /// tungstenite delivers as a message) or the stream ending/erroring.
 async fn closed_eventually(client: &mut Client) {
     let deadline = Duration::from_secs(2);
-
     loop {
         let message = tokio::time::timeout(deadline, client.next())
             .await
