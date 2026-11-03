@@ -5952,3 +5952,34 @@ DR status line.
 
 Next: DR4 — About's desktop notices + version line, credits
 cleanup, main.tsx boot log, comment touch-ups.
+
+## 2026-11-03 · DR4 — About goes web-only; the last shell-isms leave the UI
+
+Fourth slice of the desktop removal, small by design (the instance
+UI moved into DR3 at review). The About page loses every
+bridge-shaped surface: the `getDesktopNotices` fetch + its
+details section, the `about.versionDesktop` two-line (the page
+always shows the plain version), and the curated-credits block —
+which took `client/src/about/credits.ts` with it: both entries
+(Electron & Chromium, Relay-derived modules) were `desktopOnly`,
+so with the shell gone the layer had zero web-side entries and
+the file was the dead weight it described. `main.tsx` drops the
+shell boot log. i18n: `about.versionDesktop` + `about.notices`
+pruned. Comment touch-ups: joinInput (the foreign notice has no
+in-page action anymore), ShareControls/RoomHeader ("app audio",
+not "desktop app audio" — the picker is bridge-generic).
+
+Tests: the desktop About case (shell version, bridge notices,
+curated credits) deleted; the web case lost its now-impossible
+absence assertions ("no shell text" can't fail when the code
+can't render it) and just pins version + fetched licenses.
+Client 383 → 382.
+
+Gates (DR4 tree): typecheck PASS, lint PASS (warnings
+pre-existing), server 198 + client 382 green, browser e2e 10/10.
+CONTEXT: attribution section (curated layer + notices bridge
+gone), DR status line, gate counts.
+
+Next: DR5 — per-app audio: the layer becomes the only bridge
+(`media/desktopAudio.ts` and RoomLive's shell sourcing die,
+`desktop.ts` itself finally goes).

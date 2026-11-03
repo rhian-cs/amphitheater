@@ -189,8 +189,8 @@ dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
 Gate counts at last full run (DR3 tree, 2026-11-03): server 198,
-client 383 (the instance model's suites went at DR3; the desktop
-suite went at DR2), typecheck + lint green (pre-existing warnings
+client 382 (the instance model's suites went at DR3, the shell
+notices test at DR4; the desktop suite went at DR2), typecheck + lint green (pre-existing warnings
 only), browser e2e 10/10; layer cargo suites green (39) and
 untouched by the removal.
 **2026-11-03: desktop removal series (DR, plan at
@@ -205,8 +205,11 @@ gone — `instance.ts` is same-origin plumbing only (apiFetch +
 wsUrlFor), the picker/chooser UI, bearer vault, probe, and the
 join frame's auth token are deleted, auth.ts is single-branch,
 per-instance display names collapsed to the bare browser key.
-Remaining seams die in DR4–DR7 (About notices, shell audio
-bridge, server bearer/CORS, shared rename); docs cleanup is DR8.
+DR4 landed: About is web-only (version + bundle licenses; the
+notices bridge, shell version line, and curated-credits layer are
+gone), main.tsx's shell boot log removed. Remaining seams die in
+DR5–DR7 (shell audio bridge in RoomLive/shareClient, server
+bearer/CORS, shared rename); docs cleanup is DR8.
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 (lint warnings pre-existing or mirroring the sanctioned
@@ -550,6 +553,6 @@ This section keeps the internal notes.
   (rollup-plugin-license → `dist/third-party-licenses.txt` in the Vite
   build, served by Fastify static; generate-license-file → committed
   `server/THIRD_PARTY_NOTICES.txt`, root `pnpm run licenses`
-  regenerates), and hand-curated `client/src/about/credits.ts`
-  rendered by the About page (version lines, license details; the
-  desktop-notices bridge branch is dead code pending DR4).
+  regenerates) rendered by the About page. The curated-credits layer
+  and the shell's THIRD_PARTY_NOTICES bridge died with the desktop
+  (DR4) — every entry was desktop-only (Electron, Relay modules).

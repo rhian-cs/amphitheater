@@ -53,9 +53,7 @@
     "backSettings": "Settings",
     "title": "About Amphitheater",
     "version": "Amphitheater {{version}}",
-    "versionDesktop": "Amphitheater {{version}} · shell {{shell}}",
     "licenses": "Open-source licenses (web client)",
-    "notices": "Desktop notices",
     "licensesMissing": "License list not available — generated at build time (run pnpm run build)."
   },
   "admin": {

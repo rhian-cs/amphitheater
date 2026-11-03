@@ -52,7 +52,7 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
 /**
  * The room's only chrome (D4): identity on the left (Room ID + copy),
  * the roster and THE share button on the right. The share button
- * opens the pre-share dialog (quality + desktop app audio) instead
+ * opens the pre-share dialog (quality + app audio) instead
  * of starting cold — the choices ride along at confirm, so they
  * can't be forgotten; mid-share there is no path back in (the
  * button is Stop sharing by then), which is exactly the set-once

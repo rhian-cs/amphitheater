@@ -1,35 +1,26 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { version } from "../../package.json";
-import { CURATED_CREDITS } from "../about/credits";
 import { BackLink } from "../components/BackLink";
-import { desktopBridge } from "../desktop";
 
 /**
  * About & open-source licenses (§4.11 layer 3; D3: own page at
- * /about, linked from Settings): the one surface for attribution,
- * web and desktop alike. Generated license text is fetched (client
- * bundle licenses same-origin; the shell's notices over the bridge)
- * and the curated credits render below it. Dev builds have no
- * generated files yet — the page says so instead of pretending.
+ * /about, linked from Settings): the one surface for attribution.
+ * Generated license text is fetched same-origin and rendered under
+ * the details toggle. Dev builds have no generated file yet — the
+ * page says so instead of pretending.
  */
 export function AboutPage() {
   const { t } = useTranslation();
-  const bridge = desktopBridge();
   const [bundleLicenses, setBundleLicenses] = useState<string | null>(null);
-  const [notices, setNotices] = useState<string | null>(null);
 
   useEffect(() => {
-    // Relative on purpose: works at /, /about, and app://shell/…
+    // Relative on purpose: works at / and /about alike.
     fetch("third-party-licenses.txt")
       .then((r) => (r.ok ? r.text() : null))
       .catch(() => null)
       .then(setBundleLicenses);
-    bridge?.getDesktopNotices().then(
-      (text) => setNotices(text),
-      () => setNotices(null),
-    );
-  }, [bridge]);
+  }, []);
 
   return (
     <main className="w-full max-w-md">
@@ -42,9 +33,7 @@ export function AboutPage() {
       </h1>
 
       <p className="mt-3 text-sm text-neutral-300">
-        {bridge
-          ? t("about.versionDesktop", { version, shell: bridge.appVersion })
-          : t("about.version", { version })}
+        {t("about.version", { version })}
       </p>
 
       <details className="mt-4">
@@ -53,28 +42,6 @@ export function AboutPage() {
         </summary>
         <LicenseText text={bundleLicenses} />
       </details>
-
-      {bridge && notices !== null && notices !== "" && (
-        <details className="mt-2">
-          <summary className="cursor-pointer text-sm text-primary-strong">
-            {t("about.notices")}
-          </summary>
-          <LicenseText text={notices} />
-        </details>
-      )}
-
-      {bridge && (
-        <ul className="mt-4 flex flex-col gap-2 text-left">
-          {CURATED_CREDITS.filter((c) => c.desktopOnly).map((credit) => (
-            <li key={credit.name}>
-              <p className="text-sm font-medium text-neutral-200">
-                {credit.name}
-              </p>
-              <p className="text-xs text-neutral-400">{credit.note}</p>
-            </li>
-          ))}
-        </ul>
-      )}
     </main>
   );
 }

@@ -37,7 +37,7 @@ export const ERROR_COPY_KEYS = {
  * working Cancel on purpose: portal flavors can strand a capture,
  * and the escape hatch must always be one click (the spinner says
  * "in flight", the label says what clicking does). Share screen and
- * Try again open the pre-share dialog (quality + desktop app audio);
+ * Try again open the pre-share dialog (quality + app audio);
  * the capture itself starts at the dialog's confirm.
  */
 export function ShareControls({

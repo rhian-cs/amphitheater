@@ -2,8 +2,7 @@
  * The landing join row's whole brain (D2): one paste box that accepts
  * whatever a friend actually sends you — a bare room id, or a full
  * http(s) link. Same-origin links to /r/:id navigate; foreign links
- * are flagged (the notice + the desktop add-instance action consume
- * that); everything else is invalid. Pure on purpose: the origin is
+ * are flagged (the notice consumes that); everything else is invalid. Pure on purpose: the origin is
  * injected, so tests need no DOM.
  */
 import { isRoomId } from "@amphi/shared/rooms";
