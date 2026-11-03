@@ -67,7 +67,9 @@ origin — http/https only, userinfo/path dropped; malformed input
 gets an error dialog; `--allow-origin` stays the headless path);
 an unknown origin's WS completes the upgrade, is told the pinned
 `origin not allowed` literal (mirrored TS/Rust + golden, like
-`LAYER_BUSY_MESSAGE`) and closed; the client maps it to a
+`LAYER_BUSY_MESSAGE`) and closed — when the offer speaks our number;
+since the 2026-11-03 audit fix the gate answers first, so a mismatched
+offer from a stranger is a plain 403 — the client maps it to a
 `not-allowed` state whose copy points at the tray, with retry;
 the pairing machinery (PairingPolicy trait, DialogPolicy, the
 `Pending` tray state, the client's minutes-long pairing window)

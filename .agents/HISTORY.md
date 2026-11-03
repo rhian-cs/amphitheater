@@ -5720,3 +5720,30 @@ its inode); app-grid icon verified 512. Note for reviewers: the
 desktop app itself was uninstalled from this machine earlier the
 same session — unrelated to this change, script-only fix stands
 alone.
+
+## 2026-11-03 · layer: the origin gate answers before the version-mismatch talk
+
+Audit finding (full Audio Layer security audit, this session): the
+session endpoint completed the WS upgrade and sent the
+`unsupported-protocol` talking refusal BEFORE the origin gate — the
+one place a stranger got a structured, daemon-specific answer other
+than the deliberately CORS-open /health body. Marginal leak ≈ zero
+(health already tells everyone name+version+protocol), but it broke
+the gate's clean invariant and produced a messaging bug: a stale
+page from a not-yet-allowed origin heard "update the layer" when
+the real state was "site not added in the tray".
+
+session_endpoint now checks in this order: subprotocol family
+(400, unchanged) → Origin present (403) → allowlist → version. The
+not-allowed talking refusal is unchanged for offers that speak our
+number; a mismatched offer from a not-allowlisted origin is a plain
+403 (that frame was undeliverable anyway — the browser fails
+subprotocol negotiation before reading it); the mismatch talk now
+fires only for allowlisted origins, behavior-identical to before
+for every gated client. No wire change, no protocol bump — old
+daemons and pages interop across every intermediate state.
+
+Tests: the v99 test now pre-allows its origin (it was silently
+testing the ungated path); new test pins ungated mismatch → no
+upgrade. This is audit fix 1 of 3; next: send timeout on the
+session loop, then the bounded frame lane (memory-DoS fix).

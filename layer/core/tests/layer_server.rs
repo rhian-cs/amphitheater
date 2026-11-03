@@ -739,13 +739,16 @@ async fn hello_from(client: &mut Client, origin: &str) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_newer_client_gets_the_daemons_number_not_a_refusal() {
     let daemon = spawn().await;
+    daemon.server.allow(ALLOWED_ORIGIN).await;
 
-    // A v99 client (us, after a bump, talking to an old daemon):
-    // the upgrade completes, the daemon names its number, closes.
+    // A v99 client (us, after a bump, talking to an old daemon)
+    // from an ALLOWED origin: the upgrade completes, the daemon
+    // names its number, closes. The gate answers first — the
+    // version talk is for callers it knows.
     let (mut client, response) =
         connect_raw(&daemon, ALLOWED_ORIGIN, "amphitheater-audio-v99".to_owned())
             .await
-            .expect("mismatched family still upgrades");
+            .expect("mismatched family still upgrades for an allowed origin");
 
     // Their subprotocol is echoed back — the browser needs the echo
     // to open at all.
@@ -760,6 +763,23 @@ async fn a_newer_client_gets_the_daemons_number_not_a_refusal() {
     let first = next_message(&mut client).await;
     assert_eq!(first["type"], "unsupported-protocol");
     assert_eq!(first["protocol"], LAYER_PROTOCOL_VERSION);
+
+    let _ = daemon.server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mismatched_client_from_an_unknown_origin_gets_no_upgrade() {
+    let daemon = spawn().await;
+
+    // The gate answers first: a stranger offering a wrong number
+    // gets no talking refusal — no upgrade at all, just the 403.
+    // (The frame would be undeliverable anyway: the browser fails
+    // subprotocol negotiation before reading it.)
+    let refused = connect_raw(&daemon, OTHER_ORIGIN, "amphitheater-audio-v99".to_owned()).await;
+    assert!(
+        refused.is_err(),
+        "no upgrade for an ungated version mismatch"
+    );
 
     let _ = daemon.server.shutdown().await;
 }

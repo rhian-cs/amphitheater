@@ -2,7 +2,8 @@
 //! for the browser probe (CORS-open: the body is tenant-proof) and
 //! the WS session endpoint behind the origin gate (allowlist only —
 //! origins are added by hand in the tray, an unknown one is told so
-//! on the wire), the subprotocol check, and the single-client rule.
+//! on the wire), then the subprotocol/version check and the
+//! single-client rule — in that order: the gate answers first.
 //!
 //! axum owns the HTTP half (hand-rolled HTTP parsing is exactly the
 //! kind of code this repo doesn't hand-write); the WS upgrade is
@@ -248,30 +249,22 @@ async fn session_endpoint(
     upgrade: WsUpgrade,
 ) -> Response {
     // The subprotocol names the client's protocol number (the one
-    // version the system has). Not ours at all → not our tenant. Ours
-    // but a different number → complete the upgrade and say which
-    // number we speak, so the client can tell which side is stale.
+    // version the system has). Not ours at all → not our tenant.
     let offered = headers
         .get(header::SEC_WEBSOCKET_PROTOCOL)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    let offered_version = parse_subprotocol(offered);
-    let Some(client_version) = offered_version else {
+    let Some(client_version) = parse_subprotocol(offered) else {
         tracing::warn!("session: refused — wrong subprotocol ({offered:?})");
         return error_page(StatusCode::BAD_REQUEST, "wrong subprotocol");
     };
-    if client_version != LAYER_PROTOCOL_VERSION {
-        tracing::warn!(
-            "session: protocol mismatch — client v{client_version}, daemon v{LAYER_PROTOCOL_VERSION}"
-        );
-        // Echo THEIR subprotocol so the browser opens the socket;
-        // the first frame carries our number, then we close.
-        let echo = offered.to_owned();
-        return upgrade.protocols([echo]).on_upgrade(refuse_protocol);
-    }
 
-    // The origin gate: the browser always sends Origin on WS; the
-    // allowlist is the whole answer (hand-added, never prompted).
+    // The origin gate answers FIRST — before any talking refusal.
+    // The browser always sends Origin on WS; the allowlist is the
+    // whole answer (hand-added, never prompted). Everything a
+    // stranger can hear from this endpoint ends at this gate — the
+    // only pre-gate structured answer the daemon gives anyone is
+    // /health's deliberately tenant-proof body.
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -281,16 +274,35 @@ async fn session_endpoint(
         return error_page(StatusCode::FORBIDDEN, "missing origin");
     };
 
-    // The origin gate: the allowlist is the whole answer. Origins
-    // are added by hand (the tray's Add site…, or --allow-origin) —
-    // never from the network — so an unknown origin is simply told
-    // so, busy-style: the page can name the state and point at the
-    // tray instead of guessing at a dead socket.
+    // An unknown origin is told so on the wire, busy-style, so the
+    // page can name the state and point at the tray — but only when
+    // the offer speaks our number (that frame rides the subprotocol
+    // echo). A mismatched offer from a stranger is a plain 403: the
+    // mismatch frame is undeliverable anyway (the browser fails
+    // subprotocol negotiation before reading it), and a structured
+    // answer to an ungated caller is exactly what the gate exists
+    // to prevent.
     if !state.allowlist.is_allowed(&origin).await {
         tracing::warn!("session: refused — {origin} not allowed (add it from the tray)");
+        if client_version != LAYER_PROTOCOL_VERSION {
+            return error_page(StatusCode::FORBIDDEN, "origin not allowed");
+        }
         return upgrade
             .protocols([layer_subprotocol()])
             .on_upgrade(refuse_not_allowed);
+    }
+
+    // A gated caller with a stale number still gets the talking
+    // refusal: complete the upgrade and say which number we speak,
+    // so the client can tell which side is stale. Echo THEIR
+    // subprotocol so the browser opens the socket; the first frame
+    // carries our number, then we close.
+    if client_version != LAYER_PROTOCOL_VERSION {
+        tracing::warn!(
+            "session: protocol mismatch — client v{client_version}, daemon v{LAYER_PROTOCOL_VERSION}"
+        );
+        let echo = offered.to_owned();
+        return upgrade.protocols([echo]).on_upgrade(refuse_protocol);
     }
 
     let ctx = SessionCtx {
@@ -326,9 +338,8 @@ fn error_page(status: StatusCode, reason: &str) -> Response {
     (status, reason.to_owned()).into_response()
 }
 
-// The version-mismatch client's answer: our protocol number, then
-// close. No origin gate first — the origin doesn't matter to a
-// client we'll immediately drop.
+// The version-mismatch client's answer (gated callers only — the
+// allowlist has already passed): our protocol number, then close.
 async fn refuse_protocol(mut socket: WebSocket) {
     let _ = socket
         .send(Message::Text(

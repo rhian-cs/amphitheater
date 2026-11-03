@@ -87,8 +87,11 @@ subprotocol is derived from it). A client offering a different
 number still completes the handshake — the daemon sends one
 `unsupported-protocol` frame naming its own number and closes, so
 the page can say which side is stale ("update the layer" vs "reload
-the page"). A subprotocol outside the `amphitheater-audio-v*`
-family is a plain 400: not our tenant.
+the page"). That talk is gate-addressed: it answers allowlisted
+origins; a mismatched offer from an origin you haven't allowed is a
+plain 403 (the frame is undeliverable anyway — subprotocol
+negotiation would fail first). A subprotocol outside the
+`amphitheater-audio-v*` family is a plain 400: not our tenant.
 
 ## Windows cross-build
 

@@ -72,6 +72,9 @@ carried by the WebSocket subprotocol and the welcome message. If the
 daemon and a page ever disagree, the daemon says which number it
 speaks and the page tells you which side to update — "the Audio
 Layer is too old" or "reload this page". Nothing breaks silently.
+The version talk is gated like everything else: it answers sites
+you've allowed — a site you haven't added is refused whatever
+number it offers.
 
 ## Privacy notes
 
