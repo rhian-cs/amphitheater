@@ -1,5 +1,4 @@
 import { Device } from "mediasoup-client";
-import { isDesktopClient } from "../desktop";
 import type {
   MediaKind,
   RoomErrorCode,
@@ -10,7 +9,7 @@ import type {
   AppAudioBridge,
   DesktopAudioSelection,
 } from "@amphi/shared/desktop";
-import { createDesktopAudioTrack } from "./desktopAudio";
+import { createAppAudioTrack } from "./appAudio";
 import {
   DEFAULT_SHARE_PROFILE_ID,
   SHARE_PROFILES,
@@ -118,10 +117,10 @@ export function toShareError(err: unknown): ShareError {
 export type StartScreenShare = typeof startScreenShare;
 
 /**
- * The shell's default capture: video only. Electron's display-media
- * handler path has no screen audio on Linux — per-app audio arrives
- * via the desktop audio module (5c), so requesting it here would only
- * invite a rejection. Browsers keep requesting tab/system audio.
+ * The default capture: screen video at the profile plus whatever
+ * tab/system audio the picker offers. Per-app audio never rides
+ * this path — it arrives via the AppAudioBridge feeder — but the
+ * browser's screen audio does, so audio is requested always.
  */
 export function defaultCapture(
   profile: ShareProfile,
@@ -130,7 +129,7 @@ export function defaultCapture(
     navigator.mediaDevices?.getDisplayMedia
       ? navigator.mediaDevices.getDisplayMedia({
           video: profile.capture,
-          audio: !isDesktopClient(),
+          audio: true,
         })
       : Promise.reject(
           new DOMException("getDisplayMedia unavailable", "NotFoundError"),
@@ -139,8 +138,8 @@ export function defaultCapture(
 
 /**
  * Captures the screen and produces every track (screen video, plus
- * tab/system audio if the picker included it — or, in the desktop
- * shell, a per-app audio track from the 5c feeder) on one send
+ * tab/system audio if the picker included it — or a per-app audio
+ * track from the 5c feeder when a choice is active) on one send
  * transport. On any failure everything captured is torn back down and
  * a ShareError with a copy-ready code is thrown.
  */
@@ -151,12 +150,12 @@ export async function startScreenShare(
     /** Screen + screen-audio capture — injectable so tests never touch real capture. */
     capture?: () => Promise<MediaStream>;
     createDevice?: () => DeviceLike;
-    /** The per-app audio choice (5c; the Linux shell or a
-     * connected Audio Layer). */
+    /** The per-app audio choice (5c; a connected Audio Layer). */
     audio?: DesktopAudioSelection;
-    /** The bridge the choice came from — the shell or the layer.
-     * The feeder needs it to tap; without it a layer share
-     * silently drops to video-only. */
+    /** The bridge the choice came from. The feeder needs it to
+     * tap; a selection without a bridge (the layer dropped between
+     * picking and Share) is a wiring bug — warn and go video-only,
+     * never a dead share. */
     bridge?: AppAudioBridge;
     /** Builds the feeder track — injectable so tests never touch the bridge. */
     attachAudio?: () => Promise<{
@@ -177,13 +176,21 @@ export async function startScreenShare(
     deps.createDevice ?? (() => new Device());
   // The per-app feeder (5c): default builds from the audio choice
   // plus the bridge it came from — a feeder failure is its own null
-  // (logged there), never a dead share. `audio: {mode: "none"}`
-  // attaches nothing.
+  // (logged there), never a dead share. A choice with no bridge
+  // behind it (the layer dropped mid-dialog) is loud and video-only.
+  // `audio: {mode: "none"}` attaches nothing.
   const attachAudio =
     deps.attachAudio ??
-    (deps.audio
-      ? () => createDesktopAudioTrack(deps.audio!, { bridge: deps.bridge })
-      : null);
+    (deps.audio && deps.bridge
+      ? () => createAppAudioTrack(deps.audio!, { bridge: deps.bridge! })
+      : deps.audio
+        ? () => {
+            console.warn(
+              "[app-audio] selection without a bridge — sharing video-only",
+            );
+            return null;
+          }
+        : null);
 
   let stream: MediaStream;
 

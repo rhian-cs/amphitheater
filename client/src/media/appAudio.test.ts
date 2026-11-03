@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  AppAudioBridge,
   DesktopAudioFrame,
   DesktopAudioSelection,
-  DesktopBridge,
 } from "@amphi/shared/desktop";
-import { createDesktopAudioTrack } from "./desktopAudio";
-import type { AudioContextLike, WorkletNodeLike } from "./desktopAudio";
+import { createAppAudioTrack } from "./appAudio";
+import type { AudioContextLike, WorkletNodeLike } from "./appAudio";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -47,13 +47,6 @@ function fakeBridge() {
   return {
     calls,
     bridge: {
-      isDesktop: true,
-      platform: "linux",
-      appVersion: "0",
-      getAuthToken: async () => "",
-      storeAuthToken: async () => {},
-      clearAuthToken: async () => {},
-      getDesktopNotices: async () => "",
       getAudioApps: async () => [],
       refreshAudioApps: async () => [],
       onAudioApps: () => () => {},
@@ -66,30 +59,19 @@ function fakeBridge() {
       setAudioDataHandler: (cb: ((f: DesktopAudioFrame) => void) | null) => {
         calls.handlers.push(cb);
       },
-    } satisfies DesktopBridge,
+    } satisfies AppAudioBridge,
   };
 }
 
 const SELECTION: DesktopAudioSelection = { mode: "ids", ids: ["80"] };
 
-describe("createDesktopAudioTrack", () => {
-  it("attaches nothing without a bridge or a real selection", async () => {
+describe("createAppAudioTrack", () => {
+  it("attaches nothing for a none selection", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { bridge } = fakeBridge();
 
-    expect(
-      await createDesktopAudioTrack({ mode: "none" }, { bridge }),
-    ).toBeNull();
+    expect(await createAppAudioTrack({ mode: "none" }, { bridge })).toBeNull();
     expect(warn).not.toHaveBeenCalled();
-
-    // A real selection with no bridge behind it is a wiring bug —
-    // loud, never a silent video-only share.
-    expect(
-      await createDesktopAudioTrack(SELECTION, { bridge: undefined }),
-    ).toBeNull();
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("no audio bridge"),
-    );
   });
 
   it("builds the graph, taps, and returns the live track", async () => {
@@ -97,8 +79,7 @@ describe("createDesktopAudioTrack", () => {
     const graph = fakeGraph();
     const { bridge, calls } = fakeBridge();
 
-
-    const result = await createDesktopAudioTrack(SELECTION, {
+    const result = await createAppAudioTrack(SELECTION, {
       bridge,
       createAudioContext: () => graph.ctx as unknown as AudioContextLike,
       createWorkletNode: () => graph.node as unknown as WorkletNodeLike,
@@ -108,9 +89,7 @@ describe("createDesktopAudioTrack", () => {
     expect(graph.addModule).toHaveBeenCalledWith("/app-audio-worklet.js");
     expect(graph.node.connect).toHaveBeenCalledWith(graph.dest);
     expect(calls.started).toEqual([SELECTION]);
-    expect(info).toHaveBeenCalledWith(
-      expect.stringContaining("track live"),
-    );
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("track live"));
 
     // The frame sink posts straight through to the worklet.
     const handler = calls.handlers.at(-1);
@@ -143,7 +122,7 @@ describe("createDesktopAudioTrack", () => {
     graph.addModule.mockRejectedValue(new Error("no worklet"));
     const { bridge, calls } = fakeBridge();
 
-    const result = await createDesktopAudioTrack(SELECTION, {
+    const result = await createAppAudioTrack(SELECTION, {
       bridge,
       createAudioContext: () => graph.ctx as unknown as AudioContextLike,
       createWorkletNode: () => graph.node as unknown as WorkletNodeLike,

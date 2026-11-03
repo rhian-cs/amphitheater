@@ -5983,3 +5983,48 @@ gone), DR status line, gate counts.
 Next: DR5 — per-app audio: the layer becomes the only bridge
 (`media/desktopAudio.ts` and RoomLive's shell sourcing die,
 `desktop.ts` itself finally goes).
+
+## 2026-11-03 · DR5 — per-app audio is layer-only; the client forgets shells exist
+
+Fifth slice of the desktop removal. `RoomLive` sources
+`layer.bridge` alone (the `shellAudio ?? layer.bridge` precedence
+and `platform === "linux"` check are gone), `defaultCapture`
+requests `audio: true` unconditionally (the video-only-shell
+branch died with its reason — Electron's getDisplayMedia had no
+screen audio on Linux), and `src/desktop.ts` + `desktop.test.ts`
++ `testing/fakeDesktopBridge.ts` are deleted: no client code
+reads `window.amphiDesktop` anymore.
+
+**Plan divergence, flagged for review:** the plan said "delete
+`media/desktopAudio.ts`", but that file was never the shell's
+adapter — it is the generic PCM→worklet feeder the *layer* path
+reuses by design (layerBridge.ts surfaces as an AppAudioBridge so
+"useAppAudioChoice and the feeder work unchanged in a plain
+browser"). Literal deletion would have broken layer audio.
+Instead it was renamed `media/appAudio.ts` with `createAppAudioTrack`
+(+ `AppAudioTrack`/`AppAudioDeps`, log tags `[app-audio]`), the
+bridge parameter made required, and the `desktopBridge()` fallback
+deleted — which is what the plan's line *meant*: nothing
+shell-shaped remains. The "selection without a bridge" wiring-bug
+guard moved to shareClient (now `deps.audio && deps.bridge` builds
+the feeder, else a loud video-only warn — the loudness survives).
+
+The feeder's fake in its own test slimmed from a full DesktopBridge
+to the AppAudioBridge surface (the layer's shape). shareClient
+tests: mock re-pointed at `./appAudio`, the shell defaultCapture
+case deleted (audio is always true now), and a new
+selection-without-bridge warn case pins the moved guard.
+ShareAudioPicker/useAppAudioChoice comments re-pointed at the
+layer ("the layer's boot enumeration", "a connected Audio Layer").
+The upstream attribution header on the feeder survives the rename
+verbatim (derived from the predecessor's createDesktopAudioTrack —
+rule 5). Client 382 → 380.
+
+Gates (DR5 tree): typecheck PASS, lint PASS (warnings
+pre-existing), server 198 + client 380 green, browser e2e 10/10.
+CONTEXT: share-dialog copy (picker gate = layer), DR status line,
+gate counts.
+
+Next: DR6 — the server contract (bearer plugin, set-auth-token,
+DESKTOP_ALLOWED_ORIGINS + CORS, the join-token path) + shared
+`JoinMessage.token`.

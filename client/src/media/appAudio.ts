@@ -1,7 +1,7 @@
 /**
- * Desktop per-app audio feeder (5c): the main process taps apps
- * (relay/appAudio) and forwards interleaved PCM frames over the
- * bridge; this module drains them through the vendored upstream
+ * Per-app audio feeder (5c): an AppAudioBridge (the Audio Layer,
+ * AL2) taps apps (relay/appAudio) and forwards interleaved PCM
+ * frames; this module drains them through the vendored upstream
  * worklet (client/public/app-audio-worklet.js) into a live
  * MediaStreamTrack — so app audio rides the normal produce path
  * exactly like tab audio. Derived from the predecessor's
@@ -16,9 +16,8 @@ import type {
   DesktopAudioFrame,
   DesktopAudioSelection,
 } from "@amphi/shared/desktop";
-import { desktopBridge } from "../desktop";
 
-export type DesktopAudioTrack = {
+export type AppAudioTrack = {
   track: MediaStreamTrack;
   /** Full teardown: bridge stop + handler clear + graph close. */
   dispose: () => void;
@@ -46,27 +45,21 @@ export interface WorkletNodeLike extends AudioNodeLike {
   };
 }
 
-export type DesktopAudioDeps = {
-  /** Defaults to the live bridge; tests inject a fake. */
-  bridge?: AppAudioBridge;
+export type AppAudioDeps = {
+  /** The bridge the selection came from; tests inject a fake. */
+  bridge: AppAudioBridge;
   createAudioContext?: () => AudioContextLike;
   createWorkletNode?: (ctx: AudioContextLike) => WorkletNodeLike;
 };
 
 const WORKLET_URL = "/app-audio-worklet.js";
 
-export async function createDesktopAudioTrack(
+export async function createAppAudioTrack(
   selection: DesktopAudioSelection,
-  deps: DesktopAudioDeps = {},
-): Promise<DesktopAudioTrack | null> {
-  const bridge = deps.bridge ?? desktopBridge();
+  deps: AppAudioDeps,
+): Promise<AppAudioTrack | null> {
+  const bridge = deps.bridge;
   if (selection.mode === "none") return null;
-  if (!bridge) {
-    // A selection without a bridge is a wiring bug upstream — the
-    // picker offered apps no feeder ever saw. Say it, don't hide it.
-    console.warn("[desktop-audio] no audio bridge — sharing video-only");
-    return null;
-  }
 
   const createAudioContext =
     deps.createAudioContext ??
@@ -126,7 +119,7 @@ export async function createDesktopAudioTrack(
       if (!node || !frame.samples.length) return;
       if (++frames === 1) {
         console.info(
-          `[desktop-audio] first frame: ${frame.channels}ch @ ${frame.sampleRate}`,
+          `[app-audio] first frame: ${frame.channels}ch @ ${frame.sampleRate}`,
         );
       }
       // Transfer the buffer — it is the hot path, every ~21ms.
@@ -140,12 +133,12 @@ export async function createDesktopAudioTrack(
     if (!track) throw new Error("MediaStreamDestination yielded no track");
 
     console.info(
-      `[desktop-audio] track live (selection: ${JSON.stringify(selection)})`,
+      `[app-audio] track live (selection: ${JSON.stringify(selection)})`,
     );
     return { track, dispose };
   } catch (err) {
     dispose();
-    console.warn("[desktop-audio] unavailable — sharing video-only:", err);
+    console.warn("[app-audio] unavailable — sharing video-only:", err);
     return null;
   }
 }

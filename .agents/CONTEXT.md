@@ -134,9 +134,9 @@ protocol changes; all packages at 0.2.5.**
 v0.2.6 (2026-11-01) shipped the pre-share dialog (`600d679`):
 Share your screen / Try again opens a modal (native `<dialog>`,
 ConfirmDialog pattern — Escape, backdrop click, and Cancel all
-close) with the quality select and, Linux desktop shell only, the
-app-audio picker (custom-styled radios/checkboxes); the capture
-starts at Start sharing; the header quality/app-audio popovers and
+close) with the quality select and, when an Audio Layer is
+connected, the app-audio picker (custom-styled radios/checkboxes);
+the capture starts at Start sharing; the header quality/app-audio popovers and
 their disabled-mid-share rule are gone (set-once by construction —
 the dialog opens only from idle/failed); picks persist on change,
 confirm calls the existing onStart; no wire or protocol changes;
@@ -188,11 +188,11 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (DR3 tree, 2026-11-03): server 198,
-client 382 (the instance model's suites went at DR3, the shell
-notices test at DR4; the desktop suite went at DR2), typecheck + lint green (pre-existing warnings
-only), browser e2e 10/10; layer cargo suites green (39) and
-untouched by the removal.
+Gate counts at last full run (DR5 tree, 2026-11-03): server 198,
+client 380 (instance-model suites DR3, shell-notice test DR4,
+shell bridge tests DR5; desktop suite DR2), typecheck + lint
+green (pre-existing warnings only), browser e2e 10/10; layer
+cargo suites green (39) and untouched by the removal.
 **2026-11-03: desktop removal series (DR, plan at
 `.scratch/DESKTOP-REMOVAL.md`; branch `desktop-removal`) — DR1
 landed: the release pipeline no longer builds or ships the
@@ -207,9 +207,15 @@ join frame's auth token are deleted, auth.ts is single-branch,
 per-instance display names collapsed to the bare browser key.
 DR4 landed: About is web-only (version + bundle licenses; the
 notices bridge, shell version line, and curated-credits layer are
-gone), main.tsx's shell boot log removed. Remaining seams die in
-DR5–DR7 (shell audio bridge in RoomLive/shareClient, server
-bearer/CORS, shared rename); docs cleanup is DR8.
+gone), main.tsx's shell boot log removed. DR5 landed: per-app
+audio is layer-only — RoomLive sources `layer.bridge` alone,
+`defaultCapture` requests `audio: true` always, the feeder module
+is `media/appAudio.ts` (bridge required — it was always the
+layer's worklet drain, misnamed desktop; shell fallback gone),
+and `src/desktop.ts` + `fakeDesktopBridge` are deleted: nothing
+in the client knows a shell ever existed. Remaining seams die in
+DR6–DR7 (server bearer/CORS + JoinMessage.token, shared rename);
+docs cleanup is DR8.
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 (lint warnings pre-existing or mirroring the sanctioned

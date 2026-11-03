@@ -5,7 +5,6 @@ import { useScreenShare } from "../../media/useScreenShare";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
-import { desktopBridge } from "../../desktop";
 import { useLayerAudio } from "../../layer/useLayerAudio";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
@@ -29,16 +28,13 @@ export function RoomLive({ room }: { room: RoomView }) {
 
   // Per-app audio choice (5c): live list + persisted pick + the
   // Share-time selection — owned by the hook, not this page. The
-  // bridge is whichever audio provider is live: the Linux shell, or
-  // (browsers and non-Linux shells, Task 12) a connected Audio Layer.
-  const shell = desktopBridge();
-  const shellAudio = shell && shell.platform === "linux" ? shell : null;
+  // bridge is a connected Audio Layer (Task 12), the only audio
+  // provider a browser has.
   const layer = useLayerAudio();
   // One bridge for both halves of app audio: the picker lists from
   // it and Start taps through it — a picker whose feeder gets a
   // different bridge (or none) shares video-only.
-  const audioBridge = shellAudio ?? layer.bridge;
-  const audio = useAppAudioChoice(audioBridge);
+  const audio = useAppAudioChoice(layer.bridge);
 
   // The peer id while it holds a seat — THROUGH a blip (ROOM4): a
   // reconnecting session keeps its frozen seat, the server-side
@@ -69,7 +65,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         onStartShare={() =>
           start(SHARE_PROFILES[profileId], {
             audio: audio.selection,
-            bridge: audioBridge ?? undefined,
+            bridge: layer.bridge ?? undefined,
           })
         }
         onStopShare={stop}
@@ -84,16 +80,12 @@ export function RoomLive({ room }: { room: RoomView }) {
           onToggleApp: audio.toggleApp,
           onRefresh: audio.refresh,
         }}
-        layer={
-          shellAudio
-            ? undefined
-            : {
-                state: layer.state,
-                permission: layer.permission,
-                onConnect: layer.connect,
-                onDisconnect: layer.disconnect,
-              }
-        }
+        layer={{
+          state: layer.state,
+          permission: layer.permission,
+          onConnect: layer.connect,
+          onDisconnect: layer.disconnect,
+        }}
       />
     </main>
   );

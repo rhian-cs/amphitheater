@@ -3,8 +3,11 @@ import { SHARE_PROFILES } from "./shareProfile";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerMessage } from "@amphi/shared/protocol";
-import type { AppAudioBridge, DesktopAudioSelection } from "@amphi/shared/desktop";
-import { createDesktopAudioTrack } from "./desktopAudio";
+import type {
+  AppAudioBridge,
+  DesktopAudioSelection,
+} from "@amphi/shared/desktop";
+import { createAppAudioTrack } from "./appAudio";
 import {
   defaultCapture,
   startScreenShare,
@@ -13,10 +16,10 @@ import {
   type ShareTransport,
 } from "./shareClient";
 
-// The feeder is desktopAudio's business — here only the handoff is
+// The feeder is appAudio's business — here only the handoff is
 // pinned: what selection and bridge the default attachAudio builds it from.
-vi.mock("./desktopAudio", () => ({
-  createDesktopAudioTrack: vi.fn(async () => null),
+vi.mock("./appAudio", () => ({
+  createAppAudioTrack: vi.fn(async () => null),
 }));
 
 /**
@@ -225,7 +228,7 @@ function startedShare(
 
 describe("the default per-app feeder (the bridge rides along)", () => {
   afterEach(() => {
-    vi.mocked(createDesktopAudioTrack).mockClear();
+    vi.mocked(createAppAudioTrack).mockClear();
   });
 
   it("builds the feeder from the selection AND the bridge — the layer path", async () => {
@@ -243,7 +246,7 @@ describe("the default per-app feeder (the bridge rides along)", () => {
       bridge,
     });
 
-    expect(createDesktopAudioTrack).toHaveBeenCalledWith(audio, {
+    expect(createAppAudioTrack).toHaveBeenCalledWith(audio, {
       bridge,
     });
   });
@@ -258,7 +261,24 @@ describe("the default per-app feeder (the bridge rides along)", () => {
       bridge: fakeAudioBridge(),
     });
 
-    expect(createDesktopAudioTrack).not.toHaveBeenCalled();
+    expect(createAppAudioTrack).not.toHaveBeenCalled();
+  });
+
+  it("a selection without a bridge is loud and video-only", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { stream } = fakeStream("video");
+    const { wire } = fakeWire();
+
+    await startScreenShare(wire, SHARE_PROFILES["1080p30"], {
+      capture: () => Promise.resolve(stream),
+      createDevice: () => fakeDevice(new FakeSendTransport()),
+      audio: { mode: "ids", ids: ["80"] },
+    });
+
+    expect(createAppAudioTrack).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("selection without a bridge"),
+    );
   });
 });
 
@@ -569,9 +589,7 @@ describe("republish (ROOM6: a restart is a fresh join)", () => {
   });
 });
 
-describe("defaultCapture (the shell/browser split)", () => {
-  type Bridge = { isDesktop: true; platform: "linux"; appVersion: "0" };
-
+describe("defaultCapture", () => {
   function stubGetDisplayMedia() {
     const calls: Array<Record<string, unknown>> = [];
     Object.defineProperty(navigator, "mediaDevices", {
@@ -588,29 +606,12 @@ describe("defaultCapture (the shell/browser split)", () => {
     return calls;
   }
 
-  afterEach(() => {
-    delete (window as { amphiDesktop?: Bridge }).amphiDesktop;
-  });
-
-  it("browsers request screen audio with the video", () => {
+  it("requests screen audio with the video — tab/system audio rides it", () => {
     const calls = stubGetDisplayMedia();
 
     void defaultCapture(SHARE_PROFILES["1080p30"])();
 
     expect(calls[0]?.audio).toBe(true);
-  });
-
-  it("the desktop shell requests video only — its audio comes from 5c", () => {
-    (window as { amphiDesktop?: Bridge }).amphiDesktop = {
-      isDesktop: true,
-      platform: "linux",
-      appVersion: "0",
-    };
-    const calls = stubGetDisplayMedia();
-
-    void defaultCapture(SHARE_PROFILES["1080p30"])();
-
-    expect(calls[0]?.audio).toBe(false);
   });
 
   it("rejects honestly where getDisplayMedia is missing", async () => {

@@ -13,8 +13,8 @@ import {
 
 /**
  * The room's per-app audio choice (5c): the live app list off an
- * audio-capable bridge (Task 12: the Linux shell or a connected
- * Audio Layer — null means "no picker here"), the persisted choice,
+ * audio-capable bridge (Task 12: a connected Audio Layer —
+ * null means "no picker here"), the persisted choice,
  * and the Share-time tap selection derived from both. RoomLive
  * owns nothing but the wiring.
  */
@@ -98,9 +98,7 @@ export function useAppAudioChoice(
 }
 
 /** One snapshot request; null keeps whatever the push channel gave. */
-function pull(
-  bridge: AppAudioBridge,
-): Promise<DesktopAudioApp[] | null> {
+function pull(bridge: AppAudioBridge): Promise<DesktopAudioApp[] | null> {
   return bridge.refreshAudioApps().catch(() => null);
 }
 

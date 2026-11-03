@@ -4,9 +4,9 @@ import type { DesktopAudioApp } from "@amphi/shared/desktop";
 import { audioAppKey, type ShareAudioMode } from "../../media/shareAudio";
 
 /**
- * The desktop shell's per-app audio choice (5c): none / all / pick,
- * with a live checklist of apps actually playing audio. The names
- * are comm/binary-resolved by the shell (real app names, never
+ * The per-app audio choice (5c): none / all / pick, with a live
+ * checklist of apps actually playing audio. The names are
+ * comm/binary-resolved by the Audio Layer (real app names, never
  * Chromium's stream naming). Purely presentational — the choice
  * lives in useAppAudioChoice.
  *
@@ -25,7 +25,7 @@ export type ShareAudioPickerProps = {
   onModeChange: (mode: ShareAudioMode) => void;
   onToggleApp: (key: string) => void;
   /** Manual re-enumeration — the escape hatch when a stream raced
-   *  the shell's boot enumeration (paused app, late start). */
+   *  the layer's boot enumeration (paused app, late start). */
   onRefresh: () => void;
 };
 
