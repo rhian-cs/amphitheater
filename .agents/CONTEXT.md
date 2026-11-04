@@ -14,7 +14,8 @@ update the relevant section here.
 
 **User-facing docs** live in `docs/` (VitePress site — complete: what-is
 + home, Getting Started ×2, Architecture ×3, Usage, Administration,
-Desktop; plus the root README). Docs are public-safe prose: no task
+Extras (the Audio Layer page); plus the root README). Docs are
+public-safe prose: no task
 numbers, no `.scratch/` paths, no HISTORY narrative, no upstream-project
 naming; pages state what the system IS, never how it was built (hygiene
 rules: `.scratch/DOCS-PLAN.md` §2.2). CONTEXT feeds docs; docs never
@@ -225,7 +226,17 @@ refusal, the ws origin gate, and set-auth-token never being
 emitted. DR7 landed: the shared contract is buried —
 `desktop.ts` → `appaudio.ts`, `DesktopBridge` + the
 `window.amphiDesktop` typing deleted, exports map re-pointed,
-all 16 importers follow. Remaining: DR8 (docs).
+all 16 importers follow. DR8 landed: the docs site drops its
+desktop page (nav group "Desktop" → "Extras", the Audio Layer
+alone; usage/architecture pages re-anchored on the layer —
+per-app audio is layer-only everywhere prose speaks), README
+loses the desktop bullet + dev:desktop, the capture checklist's
+desktop sections are cut (the Task 8 real-host deploy row
+rescued), this file's stale seams are rewritten, and
+AGENTS.md rule 9 loses its moot "no default desktop instance"
+clause (maintainer-approved in review; rule 5 unchanged). Series
+COMPLETE — DR1–DR8, eight commits on `desktop-removal`; v0.4.0
+release pending (notes at `.github/release-notes/v0.4.0.md`).
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 (lint warnings pre-existing or mirroring the sanctioned
@@ -252,7 +263,8 @@ target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
 queue (maintainer): trademark search, upstream license conversation
-(gates the public flip: repo + AppImage downloads). Publishing home
+(gates the public flip: repo + Docker image + layer artifacts).
+Publishing home
 settled for v0.1.0 — see Deployment + Attribution.
 
 Full design rationale lives in the predecessor project's notes (outside
@@ -274,16 +286,15 @@ the room page (`/r/<id>`). Room identity + TTL bookkeeping persist
 across restarts (survives deploys); rosters and media rebuild from
 rejoins. Accounts
 gate room _creation_; joining needs only the link — the room id is the
-capability. A React SPA serves browsers (the Electron desktop
-shell was removed 2026-11-03, DR2 — its native powers are covered
-by browser portal capture and the Audio Layer; residual client
-seams pending DR3–DR7).
+capability. A React SPA serves browsers — the only client (the Electron
+desktop shell was removed 2026-11-03, DR1–DR8; its native powers
+are covered by browser portal capture and the Audio Layer).
 
 ## Hard limits and non-goals
 
 - **Microphone audio: never.** The only audio this app ever carries is
   screen audio (tab/system) captured as part of a screen share. No mic
-  capture anywhere, browser or desktop; mic paths in borrowed Relay code
+  capture anywhere, browser or layer; mic paths in borrowed Relay code
   stay unwired.
 - **No p2p mesh in v1** — centralized SFU only (may return post-v1 with
   its own room-id prefix).
@@ -368,8 +379,8 @@ TTL, ROOM1); mediasoup v3 SFU with plain `ws` JSON signaling
 error). The room socket survives drops both ways: server holds
 seats 75 s for token resumes, client retries 60 s under the same
 identity, ping/pong catches half-open links.
-`GET /api/health` carries instance identity (name + version) for the
-desktop's instance/version handshake.
+`GET /api/health` carries instance identity (name + version) — the
+About card and deploy smoke checks read it.
 
 Testing: vitest (unit + integration incl. `app.inject()`) per package,
 Playwright web e2e against the served build. `getDisplayMedia` stays out of CI (manual capture checklist:

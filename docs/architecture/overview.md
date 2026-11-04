@@ -12,7 +12,6 @@ flowchart TB
     subgraph participants["Participants"]
         direction LR
         B["Browser<br/>(any OS)"]
-        D["Desktop app (Linux)<br/>the same UI + native powers"]
     end
 
     P["TLS reverse proxy (Caddy)<br/>HTTPS + WSS"]
@@ -53,13 +52,12 @@ pass through the proxy. That split is the one networking decision that
 shapes deployment; [the networking page](/architecture/networking)
 covers it properly.
 
-**The browser is a first-class citizen.** Everything works in a plain
-browser: sharing a screen (including its audio), watching, rooms,
-identity. The desktop app wraps the same UI in a native shell and adds
-capture superpowers the browser can't offer on Linux — per-application
-audio and a cleaner screen picker — through a deliberately narrow
-bridge. Nothing is browser-only; the desktop extras arrive on top, and
-their page is on the way.
+**The browser is the client.** Everything works in a plain browser:
+sharing a screen (including its audio), watching, rooms, identity.
+One optional native companion exists — [the Audio
+Layer](/audio-layer), a tray daemon that adds per-application audio
+to shares on Linux — spoken to through a deliberately narrow bridge;
+nothing in the app depends on it.
 
 **Almost nothing persists.** The database holds users, sessions, and
 one small rooms table: room identity and lifetime only, so a deploy

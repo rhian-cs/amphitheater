@@ -94,11 +94,10 @@ API. Pinning shares to the spotlight is viewer-local too — everyone
 arranges their own stage. Audio arrives as **screen audio**: what the
 sharer's screen is playing, never a microphone feed.
 
-## In the desktop app
+## In the Audio Layer
 
-On Linux, the desktop app adds what the browser can't: a share can
-carry **per-application audio** (the game, but not your notification
-chimes) and the screen picker integrates with the system portal on
-Wayland. Under the hood it's still the same SFU — the desktop app is
-the same client with a better microphone-free microphone. Its full
-guide has its own page.
+With [the Audio Layer](/audio-layer) connected, a share can carry
+**per-application audio** — the game, but not your notification
+chimes. Under the hood it's still the same SFU; the layer only
+changes where the audio frames come from. Its full guide has its own
+page.

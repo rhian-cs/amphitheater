@@ -3,8 +3,8 @@
 The Audio Layer is a small tray daemon that gives the **browser** the
 one power it doesn't have on its own: capturing the audio of
 *individual applications* — one app's sound in a share, without the
-rest of the desktop. It is the browser-side twin of the desktop
-app's per-app audio, built on the same captured-audio path, and it
+rest of the desktop. It is Amphitheater's only per-app audio path
+(there was once an Electron shell with its own — retired), and it
 never touches the microphone (screen audio only, same rule as
 everywhere in Amphitheater).
 

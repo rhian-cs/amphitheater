@@ -49,11 +49,8 @@ export default withMermaid({
         items: [{ text: "Accounts and oversight", link: "/administration" }],
       },
       {
-        text: "Desktop",
-        items: [
-          { text: "The desktop app (Linux)", link: "/desktop" },
-          { text: "The Audio Layer", link: "/audio-layer" },
-        ],
+        text: "Extras",
+        items: [{ text: "The Audio Layer", link: "/audio-layer" }],
       },
     ],
 

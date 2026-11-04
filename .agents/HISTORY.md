@@ -6103,3 +6103,43 @@ CONTEXT: AL1 line, shared row, DR status line.
 Next: DR8 — docs site, README, capture checklist, CONTEXT final
 rewrite, HISTORY series entry, AGENTS.md rule 5/9 wording
 proposal.
+
+## 2026-11-03 · DR8 — the records catch up: docs, README, and the series closes
+
+Eighth and final slice of the desktop removal — prose only, no
+code. `docs/desktop.md` is deleted; the nav's "Desktop" group
+becomes "Extras" holding the Audio Layer alone. usage.md re-anchors
+on the layer: the browser asks for capture (no shell aside), the
+app-audio choice appears "when the Audio Layer daemon is
+connected", and the tip block sells the layer, linking its page.
+audio-layer.md's intro stops calling itself "the browser-side twin
+of the desktop app's per-app audio" — it IS the per-app audio
+path, with the retired shell as a parenthetical. architecture/
+overview.md loses the mermaid desktop node and gains "the browser
+is the client" (the layer is the one optional native companion);
+screensharing.md's "In the desktop app" section becomes "In the
+Audio Layer". README: the Linux-desktop bullet becomes a per-app
+audio (Linux, via the layer) bullet, dev:desktop and the
+@amphi/desktop filter mention are gone. The manual capture
+checklist loses its 5a/5b/5c/AppImage sections — the Task 8
+real-host deploy row buried among them was rescued into its own
+section (it tests the Docker deployment, not the desktop).
+CONTEXT: docs list (Extras), DR status line (series COMPLETE,
+v0.4.0 pending), SPA sentence (DR1–DR8, no "pending DR3–DR7"),
+mic rule ("browser or layer"), /api/health purpose (About card,
+not a desktop handshake), publishing gate (Docker image + layer
+artifacts, not AppImage downloads). Release-history mentions of
+AppImages stay — they're what shipped, history is history.
+
+AGENTS.md: maintainer approved the proposal in review — rule 9's
+"no default desktop instance" clause is struck (the app it guarded
+against no longer exists); rule 5 unchanged (the vendored
+Relay-derived modules live on).
+
+Gates: docs build PASS (dead-link check included), root build +
+typecheck PASS, workspace tests untouched by prose (server 188,
+client 380 from DR7 tree). Series landed as eight commits on
+`desktop-removal`: DR1 c4fea2f · DR2 18e6583 · DR3 d1357cd ·
+DR4 80c59c2 · DR5 109e737 · DR6 2437bc5 · DR7 1d408d4 · DR8 (this).
+
+Next: tag v0.4.0 with curated notes (plan §6).

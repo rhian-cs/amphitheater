@@ -112,8 +112,8 @@ as a shared commitment is the classic failure — ask.
   screen audio (tab/system) captured as part of a screen share. Never
   call `getUserMedia` for audio, and keep mic paths in borrowed Relay
   code unwired.
-- No p2p mesh, no chat/recording/TURN, no multi-server, no default
-  desktop instance, no public release of Relay-derived builds (rule 5)
+- No p2p mesh, no chat/recording/TURN, no multi-server, no public
+  release of Relay-derived builds (rule 5)
   — CONTEXT.md's non-goals list is binding, no matter how tempting.
 
 ## 10. Code style

@@ -21,8 +21,9 @@ app, anywhere.
   uptime, memory, and CPU, plus per-room network history with a graph
   ("did my provider's traffic alert come from a watch party?"), at a
   glance
-- **Linux desktop app** — the same client in a native shell with
-  per-application audio and the Wayland system picker
+- **Per-app audio (Linux)** — with the optional Audio Layer tray
+  daemon, a share can carry one app's sound instead of the whole
+  desktop's
 - **One Docker image** (published at
   `rhianmoraes/amphitheater`) behind any TLS proxy; SQLite, no
   external services
@@ -65,13 +66,11 @@ pnpm install
 
 pnpm dev:server   # API on loopback
 pnpm dev:client   # Vite dev server + HMR (proxies /api to it)
-pnpm dev:desktop  # Electron shell on the Vite dev server (dev:client first)
 
 pnpm test         # workspace tests
 pnpm typecheck
 pnpm lint
 ```
 
-Desktop app, e2e suite, and the docs site live in the same workspace —
-`pnpm --filter @amphi/desktop`, `@amphi/e2e`, and `docs:dev`
-respectively.
+The e2e suite and the docs site live in the same workspace —
+`pnpm test:e2e` and `pnpm docs:dev` respectively.

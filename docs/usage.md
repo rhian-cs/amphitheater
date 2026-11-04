@@ -43,8 +43,8 @@ with **(you)** next to your own entry.
 
 Hit **Share your screen** and a small dialog appears with the two
 choices that used to be easy to forget — make them and hit **Start
-sharing**. Your browser (or system, on the desktop app) then asks
-what to capture — a whole screen, a window, or a browser tab.
+sharing**. Your browser then asks what to capture — a whole screen,
+a window, or a browser tab.
 Picking a **tab or screen with audio** is the whole trick to watch
 parties: viewers hear exactly what the shared surface is playing. A
 microphone is never part of the capture.
@@ -61,9 +61,10 @@ aims for and the upload it promises:
 | 720p · 60 fps | 1280×720 @ 60 | 2 Mbps | motion on a thinner uplink |
 | 720p · 30 fps (lowest bandwidth) | 1280×720 @ 30 | 1.2 Mbps | metered connections |
 
-The second choice, on the desktop app, is which **apps** share their
-sound (see the tip below); browsers offer only the quality preset,
-and capture audio through the browser's own picker as ever.
+The second choice is which **apps** share their sound — it appears
+when the [Audio Layer](/audio-layer) daemon is connected, and is
+the layer's whole point; without it, audio comes from the browser's
+own picker as ever (pick a tab or screen with sound).
 
 The dialog comes up before every share — retries included, where
 dropping a preset is the first thing to try — and **Cancel** (or a
@@ -118,8 +119,8 @@ still end honestly — *this room is full*; *this room is gone* (it sat
 empty long enough to be cleaned up) — and leaving is instant and
 clean: close the tab and you're out.
 
-::: tip Desktop bonus
-The desktop app adds a per-application audio picker (share the game's
-sound but not your notification chimes) and the system screen picker
-on Linux. Its page has the details.
+::: tip Per-app audio
+The [Audio Layer](/audio-layer) — a small tray daemon on the sharer's
+Linux machine — lets the browser share the game's sound but not your
+notification chimes. Its page has the details.
 :::
