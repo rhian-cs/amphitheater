@@ -22,12 +22,12 @@ RUN apt-get update \
 RUN corepack enable
 # Manifests first: this layer is the install cache — sources change
 # far more often than dependencies do. Filtered to the server +
-# client dependency closures (the desktop shell is not in this image).
+# client dependency closures; e2e is not in this image, but its
+# manifest stays — pnpm validates the whole workspace.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json tsconfig.base.json ./
 COPY client/package.json client/
 COPY server/package.json server/
 COPY shared/package.json shared/
-COPY desktop/package.json desktop/
 COPY e2e/package.json e2e/
 RUN pnpm install --frozen-lockfile \
   --filter "@amphi/server..." --filter "@amphi/client..."

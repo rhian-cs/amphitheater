@@ -175,6 +175,12 @@ jobs:
 
           # Sign-in-only assets while the repo is private — the
           # vendored engines are unlicensed upstream (rule 5).
+          # Idempotent re-runs: --clobber overwrites same-named assets.
+          # A re-pointed tag (v0.4.0's docker fix) re-uploads identical
+          # asset names into the existing release; without it the
+          # upload dies on "already exists" — create was idempotent,
+          # upload wasn't.
           gh release upload "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
+            --clobber \
             "$linux" "${linux}.sha256" "$windows" "${windows}.sha256"

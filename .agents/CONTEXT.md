@@ -236,9 +236,12 @@ rescued), this file's stale seams are rewritten, and
 AGENTS.md rule 9 loses its moot "no default desktop instance"
 clause (maintainer-approved in review; rule 5 unchanged). Series
 COMPLETE — DR1–DR8, eight commits on `desktop-removal`. The v0.4.0
-version slice is in (six package.jsons at 0.4.0, layer Cargo stays
-0.1.0, notes at `.github/release-notes/v0.4.0.md`); tag + push are
-the maintainer's action.
+release is out: six package.jsons at 0.4.0, layer Cargo its own
+0.1.0, notes at `.github/release-notes/v0.4.0.md`. The first tag
+run's docker job died on a Dockerfile the DR series missed (stale
+desktop COPY) — fixed, the tag re-pointed onto the fix commit
+(maintainer-directed; no 0.4.1), and the release upload made
+--clobber-idempotent for re-runs.
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

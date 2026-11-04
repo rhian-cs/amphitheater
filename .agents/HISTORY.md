@@ -6200,3 +6200,29 @@ layer protocol ride unchanged.
 The tag + push are the maintainer's action (rule 8): first tag
 after DR1 validates the re-pointed pipeline (layer job owns the
 GitHub Release, AppImage job gone).
+
+## 2026-11-04 · v0.4.0 docker fix — the tag moves, not the number
+
+The v0.4.0 run's docker job died 11 s in: `COPY desktop/package.json
+desktop/` — DR2 deleted the package, but the DR series never touched
+the Dockerfile (DR1 re-pointed the workflow, DR8 the docs; the
+Dockerfile fell between the slices). Nothing broken published: the
+build fails before push, so Docker Hub simply has no 0.4.0 (latest
+stayed 0.3.3); checks and the layer job were green, and the GitHub
+Release with its four assets stands.
+
+Fix (maintainer-directed: repair v0.4.0 itself, no 0.4.1 — the
+broken-tag-stands precedent is waived by the maintainer's call): the
+Dockerfile drops the desktop COPY (e2e's manifest still rides for
+workspace validation, comments updated); .dockerignore drops
+desktop/release + desktop/vendor and its stale comment. Release
+upload becomes idempotent — `gh release upload --clobber` — because
+the re-run uploads the same four asset names into the existing
+release (create was idempotent, upload wasn't; the overwritten
+assets are functionally identical, layer source unchanged). Verified
+locally before pushing: the image builds end-to-end and boots
+(health reports 0.4.0, SPA serves, the secret guard refuses
+secretless).
+
+The v0.4.0 tag force-moves onto this commit; 65c4920 stands in
+history as the original release commit.
