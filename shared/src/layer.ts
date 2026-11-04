@@ -3,7 +3,7 @@
  * wire contract between the browser client and the loopback tray
  * daemon. One WebSocket, subprotocol-versioned; text frames are JSON
  * control messages, binary frames are PCM. It deliberately mirrors
- * the DesktopBridge audio types (`@amphi/shared/desktop`) — zero new
+ * the app-audio types (`@amphi/shared/appaudio`) — zero new
  * concepts, the client maps messages onto AppAudioBridge one-to-one.
  *
  * Constants are the single source of truth for both sides (the Rust
@@ -13,7 +13,7 @@
 
 // The frame IS a DesktopAudioFrame on the wire — same package,
 // same shape, one import keeps them from drifting.
-import type { DesktopAudioFrame } from "./desktop.js";
+import type { DesktopAudioFrame } from "./appaudio.js";
 
 /** Bumped on any breaking wire change; the welcome carries it. */
 export const LAYER_PROTOCOL_VERSION = 1;

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
-import type { DesktopAudioApp } from "@amphi/shared/desktop";
+import type { DesktopAudioApp } from "@amphi/shared/appaudio";
 import { audioAppKey, type ShareAudioMode } from "../../media/shareAudio";
 
 /**

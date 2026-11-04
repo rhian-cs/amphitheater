@@ -15,7 +15,7 @@ import type {
   AppAudioBridge,
   DesktopAudioFrame,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 
 export type AppAudioTrack = {
   track: MediaStreamTrack;

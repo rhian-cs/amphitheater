@@ -6075,3 +6075,31 @@ seam), DR status line, gate counts.
 
 Next: DR7 — shared contract burial (desktop.ts → appaudio.ts,
 DesktopBridge deleted, exports map re-point).
+
+## 2026-11-03 · DR7 — shared contract burial: desktop.ts → appaudio.ts
+
+Seventh slice, pure mechanics (typecheck-proven rename).
+`shared/src/desktop.ts` is now `shared/src/appaudio.ts`; the
+exports map entry follows (`./desktop` → `./appaudio`, dist paths
+included); stale `dist/desktop.*` removed. `DesktopBridge` and its
+`declare global` `window.amphiDesktop` typing are deleted — nothing
+has imported the type since DR5, and nothing reads the window flag
+either; the file keeps only the provider-agnostic surface:
+`AppAudioBridge` + `DesktopAudioApp/Selection/Frame` (names kept —
+they are the layer's wire vocabulary; renaming types would be
+churn without a design win, and DR7 is the mechanics slice).
+Headers/comments rewritten to say "the Amphitheater Audio Layer
+implements this; the Electron shell once did" instead of
+describing a live preload bridge. All 16 importers re-pointed
+(the plan's list of four was stale — every media/* and layer/*
+audio file imports the module). `shared/src/layer.ts`'s internal
+import + its history note follow. No wire, no Rust change; layer
+untouched.
+
+Gates (DR7 tree): typecheck PASS, lint PASS (warnings
+pre-existing), server 188 + client 380 green, browser e2e 10/10.
+CONTEXT: AL1 line, shared row, DR status line.
+
+Next: DR8 — docs site, README, capture checklist, CONTEXT final
+rewrite, HISTORY series entry, AGENTS.md rule 5/9 wording
+proposal.

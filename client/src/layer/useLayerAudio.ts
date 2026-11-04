@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import type { AppAudioBridge } from "@amphi/shared/desktop";
+import type { AppAudioBridge } from "@amphi/shared/appaudio";
 import {
   createLayerConnection,
   type LayerConnectionDeps,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DesktopAudioApp } from "@amphi/shared/desktop";
+import type { DesktopAudioApp } from "@amphi/shared/appaudio";
 import { createStore } from "../storage";
 import {
   audioAppKey,

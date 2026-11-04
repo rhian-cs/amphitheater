@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import {
   startScreenShare,
   toShareError,

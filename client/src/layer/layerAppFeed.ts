@@ -6,7 +6,7 @@
  * next publish — or on `settle`, when the wire dies mid-refresh).
  */
 
-import type { DesktopAudioApp } from "@amphi/shared/desktop";
+import type { DesktopAudioApp } from "@amphi/shared/appaudio";
 import type { LayerSource } from "@amphi/shared/layer";
 
 export type AppFeed = {

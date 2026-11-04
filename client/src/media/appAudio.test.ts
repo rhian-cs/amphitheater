@@ -3,7 +3,7 @@ import type {
   AppAudioBridge,
   DesktopAudioFrame,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import { createAppAudioTrack } from "./appAudio";
 import type { AudioContextLike, WorkletNodeLike } from "./appAudio";
 

@@ -11,7 +11,7 @@
  * problem degrades to "no layer here" — never a broken share.
  */
 
-import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/desktop";
+import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/appaudio";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,

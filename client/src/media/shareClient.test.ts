@@ -6,7 +6,7 @@ import type { ServerMessage } from "@amphi/shared/protocol";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import { createAppAudioTrack } from "./appAudio";
 import {
   defaultCapture,

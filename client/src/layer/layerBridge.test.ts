@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesktopAudioApp } from "@amphi/shared/desktop";
+import type { DesktopAudioApp } from "@amphi/shared/appaudio";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,

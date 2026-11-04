@@ -3,7 +3,7 @@ import type {
   AppAudioBridge,
   DesktopAudioApp,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import { useStoredValue } from "../../useStoredValue";
 import {
   resolveAudioSelection,

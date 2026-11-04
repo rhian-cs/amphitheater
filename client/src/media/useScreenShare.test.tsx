@@ -9,7 +9,7 @@ import {
   type ShareTransport,
 } from "./shareClient";
 import { useScreenShare } from "./useScreenShare";
-import type { AppAudioBridge, DesktopAudioSelection } from "@amphi/shared/desktop";
+import type { AppAudioBridge, DesktopAudioSelection } from "@amphi/shared/appaudio";
 
 const TRANSPORT: ShareTransport = {
   request: () => Promise.reject(new Error("not used here")),

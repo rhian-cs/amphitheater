@@ -7,7 +7,7 @@
 import type {
   DesktopAudioApp,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import type { StorageDeclaration } from "../storage";
 
 /** The picker's three answers, in order. */

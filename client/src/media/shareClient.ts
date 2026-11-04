@@ -8,7 +8,7 @@ import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
-} from "@amphi/shared/desktop";
+} from "@amphi/shared/appaudio";
 import { createAppAudioTrack } from "./appAudio";
 import {
   DEFAULT_SHARE_PROFILE_ID,

@@ -8,7 +8,7 @@
  * thrown: a bad frame must not cost the session.
  */
 
-import type { DesktopAudioFrame } from "@amphi/shared/desktop";
+import type { DesktopAudioFrame } from "@amphi/shared/appaudio";
 import {
   LAYER_PROTOCOL_VERSION,
   decodeLayerFrame,
