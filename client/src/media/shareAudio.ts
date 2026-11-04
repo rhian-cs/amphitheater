@@ -1,7 +1,7 @@
 /**
- * The share's audio choice (5c): what the desktop picker stores and
- * how it becomes a tap selection at Share time. Browsers never see
- * this — the picker only renders in the Linux desktop shell.
+ * The share's audio choice (5c): what the picker stores and how it
+ * becomes a tap selection at Share time. Browsers never see this
+ * — the picker only renders with a connected Audio Layer.
  */
 
 import type {
@@ -9,9 +9,6 @@ import type {
   DesktopAudioSelection,
 } from "@amphi/shared/appaudio";
 import type { StorageDeclaration } from "../storage";
-
-/** The picker's three answers, in order. */
-export type ShareAudioMode = "none" | "all" | "pick";
 
 /** Stable identity for a group across source-id churn. */
 export function audioAppKey(app: DesktopAudioApp): string {
@@ -21,26 +18,24 @@ export function audioAppKey(app: DesktopAudioApp): string {
 }
 
 /**
- * Maps the picker's choice to a share selection, resolving checked
- * apps against the CURRENT group list — source ids churn as apps
- * restart streams, keys don't. A picked app that vanished taps
- * nothing; "pick" with nothing left is exactly `ids: []`.
+ * Maps checked apps to a share selection, resolving them against the
+ * CURRENT group list — source ids churn as apps restart streams,
+ * keys don't. A checked app that vanished taps nothing; nothing
+ * checked is no app audio at all (`mode: "none"`).
  */
 export function resolveAudioSelection(
-  mode: ShareAudioMode,
   picked: readonly string[],
   apps: readonly DesktopAudioApp[],
 ): DesktopAudioSelection {
-  if (mode !== "pick") return { mode };
   const keys = new Set(picked);
   const ids = apps
     .filter((app) => keys.has(audioAppKey(app)))
     .flatMap((app) => app.sourceIds);
-  return { mode: "ids", ids };
+
+  return ids.length > 0 ? { mode: "ids", ids } : { mode: "none" };
 }
 
 export type StoredAudioChoice = {
-  mode: ShareAudioMode;
   /** Checked app keys (audioAppKey), not source ids. */
   picked: string[];
 };
@@ -49,7 +44,27 @@ export type StoredAudioChoice = {
 export const shareAudioStorage: StorageDeclaration<StoredAudioChoice> = {
   key: "amphi.shareAudio",
   entry: {
-    version: 1,
-    fallback: { mode: "none", picked: [] },
+    version: 2,
+    fallback: { picked: [] },
+    // v1 kept a none/all/pick mode beside the picks; the radios are
+    // gone, so only a "pick" choice carries its checks forward —
+    // none/all have no checkbox equivalent worth guessing at. No v0
+    // form ever existed under this key (born v1 on the layer): a bare
+    // value is corruption, and the fallback is the answer.
+    migrations: [
+      (): never => {
+        throw new Error("bare amphi.shareAudio predates the storage layer");
+      },
+      (previous: unknown): unknown => {
+        const { mode, picked } = (previous ?? {}) as {
+          mode?: unknown;
+          picked?: unknown;
+        };
+
+        return mode === "pick" && Array.isArray(picked)
+          ? { picked }
+          : { picked: [] };
+      },
+    ],
   },
 };

@@ -46,9 +46,7 @@ function layerOffer(
 function desktopAudio(overrides: Partial<ShareAudioPickerProps> = {}) {
   return {
     apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
-    mode: "pick",
     picked: [],
-    onModeChange: vi.fn(),
     onToggleApp: vi.fn(),
     onRefresh: vi.fn(),
     ...overrides,
@@ -135,10 +133,10 @@ describe("ShareDialog", () => {
 
     renderDialog(audio);
 
-    // The section is live: mode radios resolve, checked apps resolve.
-    fireEvent.click(screen.getByRole("radio", { name: "All apps" }));
-
-    expect(audio.onModeChange).toHaveBeenCalledWith("all");
+    // The checklist is the whole choice now: no mode radios, apps
+    // resolve, and the checked one carries its key.
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "firefox" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "firefox" }));
 
@@ -149,7 +147,7 @@ describe("ShareDialog", () => {
     renderDialog();
 
     expect(screen.queryByText("App audio")).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("opens an idle layer on the share click itself (the LNA gesture)", () => {
@@ -177,9 +175,7 @@ describe("ShareDialog", () => {
     const layer = layerOffer({ state: "busy" });
     renderDialog(undefined, layer);
 
-    expect(
-      screen.getByText(/already connected in another tab/u),
-    ).toBeDefined();
+    expect(screen.getByText(/already connected in another tab/u)).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(layer.onConnect).toHaveBeenCalledTimes(1);
@@ -210,7 +206,7 @@ describe("ShareDialog", () => {
     );
     expect(
       screen.getByText(/Connecting the Audio Layer…/),
-      "the connecting note leads with the base status"
+      "the connecting note leads with the base status",
     ).toBeDefined();
     expect(
       screen.queryByRole("button", { name: "Connect the Audio Layer" }),
@@ -253,9 +249,7 @@ describe("ShareDialog", () => {
     renderDialog(
       {
         apps: [],
-        mode: "none",
         picked: [],
-        onModeChange: vi.fn(),
         onToggleApp: vi.fn(),
         onRefresh: vi.fn(),
       },

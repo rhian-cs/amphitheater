@@ -74,9 +74,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         onShareProfileChange={setProfileId}
         audio={{
           apps: audio.apps,
-          mode: audio.mode,
           picked: audio.picked,
-          onModeChange: audio.setMode,
           onToggleApp: audio.toggleApp,
           onRefresh: audio.refresh,
         }}

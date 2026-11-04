@@ -1,87 +1,36 @@
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import type { DesktopAudioApp } from "@amphi/shared/appaudio";
-import { audioAppKey, type ShareAudioMode } from "../../media/shareAudio";
+import { audioAppKey } from "../../media/shareAudio";
 
 /**
- * The per-app audio choice (5c): none / all / pick, with a live
- * checklist of apps actually playing audio. The names are
- * comm/binary-resolved by the Audio Layer (real app names, never
- * Chromium's stream naming). Purely presentational — the choice
- * lives in useAppAudioChoice.
+ * The per-app audio choice (5c): a live checklist of apps actually
+ * playing audio — checked apps are tapped, unchecked aren't, nothing
+ * checked is no app audio. The names are comm/binary-resolved by the
+ * Audio Layer (real app names, never Chromium's stream naming).
+ * Purely presentational — the choice lives in useAppAudioChoice.
  *
- * The radios and checkboxes are native inputs wearing app skin: the
- * input stays in the layout (sr-only) so keyboard focus, form state
- * and AT keep working, while a sibling span draws the visual —
- * dark track, amber when checked, focus ring and hover through
- * peer-* so the hidden input drives it all.
+ * The checkboxes are native inputs wearing app skin: the input stays
+ * in the layout (sr-only) so keyboard focus, form state and AT keep
+ * working, while a sibling span draws the visual — dark track, amber
+ * when checked, focus ring and hover through peer-* so the hidden
+ * input drives it all.
  */
 export type ShareAudioPickerProps = {
   /** null = no audio-capable bridge; the picker hides. */
   apps: DesktopAudioApp[] | null;
-  mode: ShareAudioMode;
   /** Checked app keys (audioAppKey), resolved to taps at Share time. */
   picked: readonly string[];
-  onModeChange: (mode: ShareAudioMode) => void;
   onToggleApp: (key: string) => void;
   /** Manual re-enumeration — the escape hatch when a stream raced
    *  the layer's boot enumeration (paused app, late start). */
   onRefresh: () => void;
 };
 
-const MODES = [
-  { value: "none", key: "room.live.share.audio.none" },
-  { value: "all", key: "room.live.share.audio.all" },
-  { value: "pick", key: "room.live.share.audio.pick" },
-] as const satisfies readonly { value: ShareAudioMode; key: string }[];
-
 /** Visual classes every peer span shares, whatever its state. */
 const CONTROL_VISUAL_SHARED =
   "size-4 shrink-0 peer-focus-visible:ring-2 peer-focus-visible:ring-primary " +
   "peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-neutral-900";
-
-function ModeRadios({
-  mode,
-  onModeChange,
-}: {
-  mode: ShareAudioMode;
-  onModeChange: (mode: ShareAudioMode) => void;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      {MODES.map(({ value, key }) => (
-        // One line per name, always — the row wraps whole labels.
-        <label
-          key={value}
-          className="flex cursor-pointer items-center gap-2 whitespace-nowrap"
-        >
-          <input
-            type="radio"
-            name="share-audio"
-            value={value}
-            checked={mode === value}
-            onChange={() => onModeChange(value)}
-            className="peer sr-only"
-          />
-          {/* Checked = a 5px amber ring: fixed size + border-box means
-              the wider border grows inward — a dot, no layout shift. */}
-          <span
-            aria-hidden
-            className={
-              `${CONTROL_VISUAL_SHARED} rounded-full border transition ` +
-              (mode === value
-                ? "border-[5px] border-primary"
-                : "border-2 border-neutral-600 bg-neutral-900 peer-hover:border-neutral-400")
-            }
-          />
-          {t(key)}
-        </label>
-      ))}
-    </div>
-  );
-}
 
 function AppRow({
   app,
@@ -153,9 +102,7 @@ function AppList({
 
 export function ShareAudioPicker({
   apps,
-  mode,
   picked,
-  onModeChange,
   onToggleApp,
   onRefresh,
 }: ShareAudioPickerProps) {
@@ -163,7 +110,7 @@ export function ShareAudioPicker({
 
   return (
     <fieldset className="flex w-full flex-col gap-2.5 text-sm text-neutral-300">
-      <legend className="flex items-center gap-3 text-neutral-400">
+      <legend className="flex items-center gap-3 text-neutral-400 mb-1.5">
         {t("room.live.share.audio.legend")}
         <button
           type="button"
@@ -174,11 +121,7 @@ export function ShareAudioPicker({
         </button>
       </legend>
 
-      <ModeRadios mode={mode} onModeChange={onModeChange} />
-
-      {mode === "pick" && apps && (
-        <AppList apps={apps} picked={picked} onToggle={onToggleApp} />
-      )}
+      {apps && <AppList apps={apps} picked={picked} onToggle={onToggleApp} />}
     </fieldset>
   );
 }

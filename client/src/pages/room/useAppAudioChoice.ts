@@ -8,23 +8,20 @@ import { useStoredValue } from "../../useStoredValue";
 import {
   resolveAudioSelection,
   shareAudioStorage,
-  type ShareAudioMode,
 } from "../../media/shareAudio";
 
 /**
  * The room's per-app audio choice (5c): the live app list off an
- * audio-capable bridge (Task 12: a connected Audio Layer —
- * null means "no picker here"), the persisted choice,
- * and the Share-time tap selection derived from both. RoomLive
- * owns nothing but the wiring.
+ * audio-capable bridge (Task 12: a connected Audio Layer — null
+ * means "no picker here"), the persisted checked-app keys, and the
+ * Share-time tap selection derived from both. RoomLive owns nothing
+ * but the wiring.
  */
 
 export type AppAudioChoice = {
   /** Live app groups; null when no audio-capable bridge. */
   apps: DesktopAudioApp[] | null;
-  mode: ShareAudioMode;
   picked: readonly string[];
-  setMode: (mode: ShareAudioMode) => void;
   toggleApp: (key: string) => void;
   /** Manual re-enumeration — the picker's Refresh button. */
   refresh: () => void;
@@ -61,9 +58,6 @@ export function useAppAudioChoice(
   // list holds the "enumerating…" seat until the first push/pull.
   const apps = bridge ? (liveApps ?? EMPTY_APPS) : null;
 
-  const setMode = (mode: ShareAudioMode): void =>
-    setChoice({ ...choice, mode });
-
   const toggleApp = (key: string): void =>
     setChoice({
       ...choice,
@@ -82,15 +76,11 @@ export function useAppAudioChoice(
   // Without a bridge, browsers share plain (tab/system audio via
   // the browser picker, as ever) — no selection rides along.
   const selection =
-    apps !== null
-      ? resolveAudioSelection(choice.mode, choice.picked, apps)
-      : undefined;
+    apps !== null ? resolveAudioSelection(choice.picked, apps) : undefined;
 
   return {
     apps,
-    mode: choice.mode,
     picked: choice.picked,
-    setMode,
     toggleApp,
     refresh,
     selection,

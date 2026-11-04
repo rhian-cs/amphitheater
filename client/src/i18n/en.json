@@ -225,9 +225,6 @@
         "audio": {
           "legend": "App audio",
           "refresh": "Refresh",
-          "none": "No audio",
-          "all": "All apps",
-          "pick": "Choose apps",
           "empty": "No apps are playing audio right now."
         },
         "layer": {

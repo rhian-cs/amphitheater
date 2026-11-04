@@ -6143,3 +6143,34 @@ client 380 from DR7 tree). Series landed as eight commits on
 DR4 80c59c2 · DR5 109e737 · DR6 2437bc5 · DR7 1d408d4 · DR8 (this).
 
 Next: tag v0.4.0 with curated notes (plan §6).
+
+## 2026-11-03 · App-audio picker is checkboxes-only — the mode radios are gone
+
+Maintainer-directed UX slice, one change. The pre-share dialog's
+app-audio section for Audio Layer users drops the "No audio" /
+"All apps" / "Choose apps" radios — the checklist IS the choice
+now: checked apps are tapped, unchecked aren't, nothing checked
+is no app audio (`resolveAudioSelection` maps an empty resolve to
+`{ mode: "none" }`, so no feeder/AudioContext spins up and the
+layer's frame lane detaches — exactly the old "No audio"
+behavior, expressed by unchecking everything).
+
+Shape: `ShareAudioMode` deleted; `ModeRadios` deleted;
+`ShareAudioPickerProps` loses mode/onModeChange; the app list
+renders unconditionally under the legend (still Refresh + the
+"enumerating…" empty seat). `amphi.shareAudio` moves to v2
+`{ picked }` — the migration carries checks forward ONLY from a
+v1 "pick" choice; "none"/"all" had no durable checks (and "all"
+has no checkbox equivalent — snapshotting current apps at
+migration time is impossible from storage), so they start fresh.
+No v0 bare form ever existed under this key (born v1 on the
+layer), so the chain's first step throws → fallback. The layer
+protocol is untouched: `select` mode "all" stays legal on the
+wire (the daemon accepts it; this client just never sends it
+anymore). i18n keys `room.live.share.audio.none/all/pick`
+removed (typed keys made the removal a compile matter). Docs
+untouched — usage.md and audio-layer.md already described
+checkbox picking. Tests: shareAudio suite rewritten for the new
+signature (+ migration case: pick carries, none/all drop),
+ShareDialog/RoomStatus fixtures de-moded; client 380 green,
+typecheck + lint green, prettier clean. No new dependencies.

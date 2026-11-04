@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
@@ -224,9 +230,7 @@ describe("RoomStatus", () => {
 
     renderStatus(JOINED, { phase: "sharing", stream }, [], {
       apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
-      mode: "none",
       picked: [],
-      onModeChange: vi.fn(),
       onToggleApp: vi.fn(),
       onRefresh: vi.fn(),
     });
@@ -322,9 +326,7 @@ describe("RoomStatus", () => {
   it("carries the app-audio section in the dialog when the shell reports apps", () => {
     renderStatus(JOINED, { phase: "idle" }, [], {
       apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
-      mode: "pick",
       picked: [],
-      onModeChange: vi.fn(),
       onToggleApp: vi.fn(),
       onRefresh: vi.fn(),
     });
