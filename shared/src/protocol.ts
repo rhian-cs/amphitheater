@@ -12,9 +12,9 @@ import { isValidDisplayName } from "./names.js";
  * (task 4a): media signaling — transport/produce/consume pairs, router
  * capabilities, and welcome's late-join producer snapshot. v4 (audit
  * L3): peers carry `isVisitor` (server-stamped — a name is either
- * server-guaranteed or honestly visitor-badged), join accepts an
- * optional bearer token, and welcome's `you` is a full PeerView so
- * the client learns its server-stamped name. v5 (task 11): presence
+ * server-guaranteed or honestly visitor-badged) and welcome's `you` is
+ * a full PeerView so the client learns its server-stamped name. v5
+ * (task 11): presence
  * and survival — peers carry `connected`, join may carry a
  * `resumeToken`, welcome answers with one, a dropped peer shows as
  * `peer-disconnected` (not left) during the server's grace window,
@@ -180,17 +180,14 @@ export interface JoinMessage {
   /** The client's PROTOCOL_VERSION; a mismatch gets a clean upgrade error. */
   protocolVersion: number;
   /** The display name this peer wears; validated by isValidDisplayName.
-   * For token joins the server IGNORES this and stamps the account's
-   * wire name (audit L3) — it stands only for visitors and for the
-   * rare account whose name fits no wire rule. */
+   * For account joins the server IGNORES this and stamps the
+   * account's wire name (audit L3) — it stands only for visitors and
+   * for the rare account whose name fits no wire rule. */
   displayName: string;
-  /** Optional bearer token (audit L3): present = "resolve my session
-   * and join me as the account". Absent or unresolvable = visitor. */
-  token?: string;
   /** Optional opaque resume token from a previous welcome (task 11):
    * present = "my socket behind that peer died — re-attach me to it".
-   * Absent, unknown, or past-grace = plain fresh join. Same rule as
-   * `token`: present-but-not-a-string is malformed. */
+   * Absent, unknown, or past-grace = plain fresh join. Optional, but
+   * present-but-not-a-string is malformed. */
   resumeToken?: string;
 }
 
@@ -308,7 +305,7 @@ export interface WelcomeMessage {
   /** The server's PROTOCOL_VERSION (the client checks its own side of the skew). */
   protocolVersion: number;
   /** This connection, as the server sees it (audit L3): id plus the
-   * STAMPED name — for token joins that's the account's wire name,
+   * STAMPED name — for account joins that's the account's wire name,
    * whatever the client asked to be called — and the server's verdict
    * on whether this join is a visitor. The client's own idea of its
    * name is never authoritative. */
@@ -542,7 +539,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 }
 
 function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
-  const { protocolVersion, displayName, token, resumeToken } = candidate;
+  const { protocolVersion, displayName, resumeToken } = candidate;
 
   if (
     typeof protocolVersion !== "number" ||
@@ -555,10 +552,9 @@ function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
     return null;
   }
 
-  // A token is optional, but present-but-not-a-string is malformed
-  // (undefined slips through JSON.parse as absent — the honest cases).
-  // Same rule for the resume token (task 11).
-  if (token !== undefined && typeof token !== "string") return null;
+  // The resume token is optional, but present-but-not-a-string is
+  // malformed (undefined slips through JSON.parse as absent — the
+  // honest cases).
   if (resumeToken !== undefined && typeof resumeToken !== "string") {
     return null;
   }
@@ -567,7 +563,6 @@ function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
     type: "join",
     protocolVersion,
     displayName,
-    ...(token !== undefined ? { token } : {}),
     ...(resumeToken !== undefined ? { resumeToken } : {}),
   };
 }

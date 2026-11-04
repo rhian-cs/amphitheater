@@ -19,17 +19,15 @@ export async function readSession(auth: Auth, request: FastifyRequest) {
 /**
  * The ws-join road (audit L3): resolves join credentials to the
  * account they belong to — the same sessions HTTP auth accepts, read
- * through whichever header the joining client could offer (the
- * desktop's bearer token in the join frame, or the browser's session
- * cookie on the ws upgrade). The returned shape matches roomWs's
- * structural resolver on purpose (that file never imports better-auth);
- * app.ts just names this factory.
+ * from the session cookie on the ws upgrade. The returned shape
+ * matches roomWs's structural resolver on purpose (that file never
+ * imports better-auth); app.ts just names this factory.
  */
 export function createJoinIdentityResolver(
   auth: Auth,
-): (
-  headers: { authorization?: string; cookie?: string },
-) => Promise<{ name: string; username: string } | null> {
+): (headers: {
+  cookie?: string;
+}) => Promise<{ name: string; username: string } | null> {
   return async (headers) => {
     const session = await auth.api.getSession({ headers });
 

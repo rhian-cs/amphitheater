@@ -6028,3 +6028,50 @@ gate counts.
 Next: DR6 — the server contract (bearer plugin, set-auth-token,
 DESKTOP_ALLOWED_ORIGINS + CORS, the join-token path) + shared
 `JoinMessage.token`.
+
+## 2026-11-03 · DR6 — the server contract dies: cookie-only auth, one origin model
+
+Sixth slice of the desktop removal, cross-package by design (one
+topic: the auth contract the shell needed). Better Auth loses the
+`bearer()` plugin (no non-cookie client exists); trustedOrigins
+keeps only the dev Vite origins + env extras. `routes/auth.ts`
+forwards Better Auth's response verbatim again — the M2
+set-auth-token gate (the audit finding that had it stripped for
+non-handoff origins) dies with the header that justified it: the
+plugin no longer emits the header at all. `origins.ts` loses
+DESKTOP_ALLOWED_ORIGINS and isTokenHandoffOrigin; CORS loses the
+desktop origins + exposedHeaders (nothing cross-origin needs to
+read a response header anymore — pinned by test so a future plugin
+can't silently reintroduce exposure); the ws origin gate loses its
+app://shell branch; `wsJoin.ts`'s identityHeadersFor collapses to
+the cookie road and the resolver type tightens to `{ cookie }`;
+shared `JoinMessage.token` is deleted (parser included) — protocol
+STAYS v5 per the plan's decision: the field was optional and
+browser-unused in practice, no bump, no skew handling.
+
+A probe pinned better-auth's actual behavior before tests claimed
+it: better-auth's origin check does NOT 403 the app://shell scheme
+(a sign-in POST with real credentials returns 200 + session
+cookie). The retirement is therefore pinned where it is real —
+CORS gives app://shell no grant, the ws origin gate refuses the
+upgrade (1008, replacing the old "admits app://shell" test), and
+no sign-in ever carries set-auth-token. `.env.example` loses its
+"desktop origin ships in code" sentence.
+
+Tests: bearerAuth.test.ts deleted with its subject (10 tests —
+the whole bearer chain + M2 gate table); cors.test.ts rewritten
+around the Vite origins + the three retirement pins above;
+wsJoin's unit table goes cookie-only; ws.test.ts's account joins
+ride the session cookie (joinRoom helper: `{ cookie?, resumeToken?
+}` opts replace the positional token), the stale-credential case
+becomes a stale cookie, and the two-frames test keeps its real-DB
+async gap through the cookie road. Server 198 → 188.
+
+Gates (DR6 tree): typecheck PASS (all packages), lint PASS
+(warnings pre-existing), server 188 + client 380 green, browser
+e2e 10/10 (the admin pane exercises the cookie path end to end).
+CONTEXT: status banner (3f gone), server row (auth family + ws
+seam), DR status line, gate counts.
+
+Next: DR7 — shared contract burial (desktop.ts → appaudio.ts,
+DesktopBridge deleted, exports map re-point).

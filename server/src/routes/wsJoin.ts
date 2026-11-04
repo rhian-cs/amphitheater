@@ -32,7 +32,6 @@ export type JoinIdentity = { name: string; username: string };
 
 /** Resolves join credentials to the account they belong to, or null. */
 export type ResolveJoinIdentity = (headers: {
-  authorization?: string;
   cookie?: string;
 }) => Promise<JoinIdentity | null>;
 
@@ -42,8 +41,7 @@ export type JoinDeps = {
   media: Media;
   roomId: string;
   /** The upgrade request's Cookie header: browsers ride their
-   * session cookie up the ws handshake — the desktop has no cookies
-   * and carries the bearer token in the join frame instead. */
+   * session cookie up the ws handshake — the one credential road. */
   cookie: string | undefined;
   resolveJoinIdentity: ResolveJoinIdentity;
   log: FastifyBaseLogger;
@@ -166,21 +164,14 @@ function tryResume(
 }
 
 /**
- * Two roads to an account join (audit L3): the desktop's bearer token
- * in the join frame, or the browser's session cookie on the upgrade
- * itself. Null = no credential offered = visitor.
+ * The road to an account join (audit L3): the browser's session
+ * cookie on the upgrade itself. Null = no credential offered =
+ * visitor.
  */
 export function identityHeadersFor(
-  message: Pick<JoinMessage, "token">,
   cookie: string | undefined,
-): { authorization: string } | { cookie: string } | null {
-  if (message.token !== undefined) {
-    return { authorization: `Bearer ${message.token}` };
-  }
-
-  if (cookie !== undefined) return { cookie };
-
-  return null;
+): { cookie: string } | null {
+  return cookie !== undefined ? { cookie } : null;
 }
 
 /**
@@ -190,12 +181,13 @@ export function identityHeadersFor(
  * client-sent name (already wire-validated by the parser).
  */
 export async function resolveJoinName(
-  message: Pick<JoinMessage, "token" | "displayName">,
+  message: Pick<JoinMessage, "displayName">,
   deps: Pick<JoinDeps, "roomId" | "cookie" | "resolveJoinIdentity" | "log">,
 ): Promise<JoinName> {
-  const headers = identityHeadersFor(message, deps.cookie);
+  const headers = identityHeadersFor(deps.cookie);
 
-  if (headers === null) return { displayName: message.displayName, isVisitor: true };
+  if (headers === null)
+    return { displayName: message.displayName, isVisitor: true };
 
   const identity = await deps.resolveJoinIdentity(headers);
 

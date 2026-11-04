@@ -123,10 +123,12 @@ function severed(socket: WebSocket): void {
 async function joinRoom(
   roomId: string,
   displayName = "quiet-falcon",
-  token?: string,
-  resumeToken?: string,
+  opts: { cookie?: string; resumeToken?: string } = {},
 ): Promise<{ socket: WebSocket; welcome: WelcomeMessage }> {
-  const socket = connect(roomId);
+  const socket = connect(
+    roomId,
+    opts.cookie ? { cookie: opts.cookie } : undefined,
+  );
 
   await opened(socket);
   socket.send(
@@ -134,32 +136,13 @@ async function joinRoom(
       type: "join",
       protocolVersion: PROTOCOL_VERSION,
       displayName,
-      ...(token !== undefined ? { token } : {}),
-      ...(resumeToken !== undefined ? { resumeToken } : {}),
+      ...(opts.resumeToken !== undefined
+        ? { resumeToken: opts.resumeToken }
+        : {}),
     }),
   );
 
   return { socket, welcome: await nextMessage<WelcomeMessage>(socket) };
-}
-
-/** The admin's bearer token — the same 7-day credential the desktop
- * vault holds; ws joins carry it to become account joins (audit L3). */
-async function adminToken(app: FastifyInstance): Promise<string> {
-  const signIn = await app.inject({
-    method: "POST",
-    url: "/api/auth/sign-in/username",
-    // The desktop shell's origin — the set-auth-token hand-off is
-    // gated to it (audit M2).
-    headers: { origin: "app://shell" },
-    payload: { username: "root", password: BOOTSTRAP_PASSWORD },
-  });
-  const token = signIn.headers["set-auth-token"];
-
-  if (typeof token !== "string" || token === "") {
-    throw new Error("sign-in did not hand out a bearer token");
-  }
-
-  return token;
 }
 
 type ServerFrame = ServerMessage;
@@ -189,7 +172,12 @@ describe("ws room core (2c-1)", () => {
     const second = await joinRoom(roomId, "bold-lynx");
 
     expect(second.welcome.peers).toEqual([
-      { id: first.welcome.you.id, displayName: "amber-otter", isVisitor: true, connected: true },
+      {
+        id: first.welcome.you.id,
+        displayName: "amber-otter",
+        isVisitor: true,
+        connected: true,
+      },
     ]);
 
     const announced = await nextMessage<PeerJoinedMessage>(first.socket);
@@ -422,23 +410,16 @@ describe("ws room core (2c-1)", () => {
     expect(welcome.peers).toEqual([]);
   });
 
-  it("admits the desktop shell origin (app://shell) despite having no http host", async () => {
+  it("refuses the retired desktop origin (app://shell) — no special standing", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
     const socket = connect(roomId, { origin: "app://shell" });
 
+    const closeCode = nextClose(socket);
+
     await opened(socket);
-    socket.send(
-      JSON.stringify({
-        type: "join",
-        protocolVersion: PROTOCOL_VERSION,
-        displayName: "quiet-falcon",
-      }),
-    );
 
-    const welcome = await nextMessage<WelcomeMessage>(socket);
-
-    expect(welcome.type).toBe("welcome");
+    expect(await closeCode).toBe(1008);
   });
 
   it("admits extra origins from the allowlist option", async () => {
@@ -519,7 +500,12 @@ describe("identity: display names + rename (2d)", () => {
     const latecomer = await joinRoom(roomId);
 
     expect(latecomer.welcome.peers).toEqual([
-      { id: first.welcome.you.id, displayName: "swift-heron", isVisitor: true, connected: true },
+      {
+        id: first.welcome.you.id,
+        displayName: "swift-heron",
+        isVisitor: true,
+        connected: true,
+      },
     ]);
   });
 
@@ -574,15 +560,16 @@ describe("identity: display names + rename (2d)", () => {
 });
 
 describe("identity: visitor badge + account joins (L3)", () => {
-  it("stamps a token join with the account name — whatever it asked to be called", async () => {
+  it("stamps a cookie account join with the account name — whatever it asked to be called", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
-    const token = await adminToken(app);
 
     // The client asks to be called "quiet-falcon"; the server's
     // answer is the account's wire name ("Root" — bootstrapAdmin
     // signs up with name "Root", username "root").
-    const { welcome } = await joinRoom(roomId, "quiet-falcon", token);
+    const { welcome } = await joinRoom(roomId, "quiet-falcon", {
+      cookie: sessionCookie,
+    });
 
     expect(welcome.you.displayName).toBe("Root");
     expect(welcome.you.isVisitor).toBe(false);
@@ -591,10 +578,11 @@ describe("identity: visitor badge + account joins (L3)", () => {
   it("announces the account join unbadged; visitors wear the tag", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
-    const token = await adminToken(app);
 
     const visitor = await joinRoom(roomId, "amber-otter");
-    const account = await joinRoom(roomId, "quiet-falcon", token);
+    const account = await joinRoom(roomId, "quiet-falcon", {
+      cookie: sessionCookie,
+    });
 
     const announced = await nextMessage<PeerJoinedMessage>(visitor.socket);
 
@@ -608,7 +596,12 @@ describe("identity: visitor badge + account joins (L3)", () => {
     // The account sees the visitor badged — spoofing "Root" as a
     // visitor can never look like the account.
     expect(account.welcome.peers).toEqual([
-      { id: visitor.welcome.you.id, displayName: "amber-otter", isVisitor: true, connected: true },
+      {
+        id: visitor.welcome.you.id,
+        displayName: "amber-otter",
+        isVisitor: true,
+        connected: true,
+      },
     ]);
   });
 
@@ -635,13 +628,15 @@ describe("identity: visitor badge + account joins (L3)", () => {
     expect(welcome.you.isVisitor).toBe(false);
   });
 
-  it("joins as a visitor when the token no longer resolves", async () => {
+  it("joins as a visitor when the cookie no longer resolves", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
 
     // A stale sign-in must degrade to a visitor join, not a rejection:
-    // the room is a capability, the token is only an upgrade offer.
-    const { welcome } = await joinRoom(roomId, "amber-otter", "stale-token");
+    // the room is a capability, the credential is only an upgrade offer.
+    const { welcome } = await joinRoom(roomId, "amber-otter", {
+      cookie: "better-auth.session_token=stale-token",
+    });
 
     expect(welcome.you.displayName).toBe("amber-otter");
     expect(welcome.you.isVisitor).toBe(true);
@@ -650,9 +645,10 @@ describe("identity: visitor badge + account joins (L3)", () => {
   it("refuses a rename from an account join — the stamped name stands", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
-    const token = await adminToken(app);
 
-    const { socket } = await joinRoom(roomId, "quiet-falcon", token);
+    const { socket } = await joinRoom(roomId, "quiet-falcon", {
+      cookie: sessionCookie,
+    });
     const closeCode = nextClose(socket);
 
     socket.send(JSON.stringify({ type: "rename", displayName: "spoofed" }));
@@ -666,12 +662,11 @@ describe("identity: visitor badge + account joins (L3)", () => {
   it("rejects a second frame while the join is still resolving", async () => {
     const app = await startServer();
     const roomId = await createRoom(app);
-    const token = await adminToken(app);
-    const socket = connect(roomId);
+    const socket = connect(roomId, { cookie: sessionCookie });
 
     await opened(socket);
 
-    // Two frames before any welcome: the token join resolves through
+    // Two frames before any welcome: the cookie join resolves through
     // the real DB (a genuine async gap), and the early frame must not
     // be treated as a second join attempt.
     const closeCode = nextClose(socket);
@@ -681,12 +676,9 @@ describe("identity: visitor badge + account joins (L3)", () => {
         type: "join",
         protocolVersion: PROTOCOL_VERSION,
         displayName: "quiet-falcon",
-        token,
       }),
     );
-    socket.send(
-      JSON.stringify({ type: "rename", displayName: "swift-heron" }),
-    );
+    socket.send(JSON.stringify({ type: "rename", displayName: "swift-heron" }));
 
     const error = await nextMessage<ErrorMessage>(socket);
 
@@ -785,7 +777,10 @@ describe("close-code honesty (ROOM4b)", () => {
 
     for (const miss of [
       { url: `/api/rooms/${roomId}/leave`, payload: { resumeToken: "nope" } },
-      { url: "/api/rooms/0123456789abcdef/leave", payload: { resumeToken: "x" } },
+      {
+        url: "/api/rooms/0123456789abcdef/leave",
+        payload: { resumeToken: "x" },
+      },
       { url: `/api/rooms/${roomId}/leave`, payload: {} },
     ]) {
       const reply = await app.inject({
@@ -864,12 +859,9 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     expect(dropped.peerId).toBe(first.welcome.you.id);
 
     // The token re-attaches: same peerId, same name, NEW token.
-    const resumed = await joinRoom(
-      roomId,
-      "whoever-i-claim-now",
-      undefined,
-      first.welcome.resumeToken,
-    );
+    const resumed = await joinRoom(roomId, "whoever-i-claim-now", {
+      resumeToken: first.welcome.resumeToken,
+    });
 
     expect(resumed.welcome.you.id).toBe(first.welcome.you.id);
     // A resume is a re-attach, not a new identity negotiation — the
@@ -919,7 +911,9 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     const first = await joinRoom(roomId, "amber-otter");
     const witness = await joinRoom(roomId, "bold-lynx");
 
-    const stranger = await joinRoom(roomId, "swift-heron", undefined, "0".repeat(32));
+    const stranger = await joinRoom(roomId, "swift-heron", {
+      resumeToken: "0".repeat(32),
+    });
 
     expect(stranger.welcome.you.id).not.toBe(first.welcome.you.id);
 
@@ -938,7 +932,9 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     // A second client presenting the LIVE peer's token: duplicate or
     // leak — either way the seat is not resumable while attached, and
     // the joiner gets a fresh identity instead.
-    const twin = await joinRoom(roomId, "twin", undefined, first.welcome.resumeToken);
+    const twin = await joinRoom(roomId, "twin", {
+      resumeToken: first.welcome.resumeToken,
+    });
 
     expect(twin.welcome.you.id).not.toBe(first.welcome.you.id);
 
@@ -960,7 +956,10 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
   });
 
   it("terminates a joined peer that goes silent (half-open)", async () => {
-    const app = await startServer({ heartbeatIntervalMs: 20, pongTimeoutMs: 100 });
+    const app = await startServer({
+      heartbeatIntervalMs: 20,
+      pongTimeoutMs: 100,
+    });
     const roomId = await createRoom(app);
     const silent = await joinRoom(roomId, "amber-otter");
     const witness = await joinRoom(roomId, "bold-lynx");
@@ -981,7 +980,10 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
   }, 10_000);
 
   it("keeps a pinging peer alive across watchdog sweeps", async () => {
-    const app = await startServer({ heartbeatIntervalMs: 20, pongTimeoutMs: 150 });
+    const app = await startServer({
+      heartbeatIntervalMs: 20,
+      pongTimeoutMs: 150,
+    });
     const roomId = await createRoom(app);
     const pinger = await joinRoom(roomId, "amber-otter");
 
@@ -991,7 +993,9 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
     for (let i = 0; i < 6; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       pinger.socket.send(JSON.stringify({ type: "ping" }));
-      expect(await nextMessage<PongMessage>(pinger.socket)).toEqual({ type: "pong" });
+      expect(await nextMessage<PongMessage>(pinger.socket)).toEqual({
+        type: "pong",
+      });
     }
   });
 

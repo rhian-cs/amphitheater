@@ -1,6 +1,6 @@
 import { APIError, betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { admin, bearer, username } from "better-auth/plugins";
+import { admin, username } from "better-auth/plugins";
 import { and, count, eq, notExists, sql } from "drizzle-orm";
 import { syntheticEmail } from "@amphi/shared/names";
 import type { Db } from "./db/connection.js";
@@ -10,7 +10,7 @@ import {
   user as userTable,
   verification,
 } from "./db/schema.js";
-import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
+import { DEV_ALLOWED_ORIGINS } from "./origins.js";
 
 /** Users in the database — drives closed registration and first-user-is-admin. */
 async function countUsers(db: Db): Promise<number> {
@@ -53,21 +53,12 @@ export function createAuth(
       },
     }),
     emailAndPassword: { enabled: true },
-    // 3f: bearer() so non-cookie clients (the desktop app is a
-    // different origin — cookies can't cross) authenticate with the
-    // session token in the Authorization header. It also surfaces the
-    // token in a set-auth-token response header on sign-in, which is
-    // how a cross-origin client obtains it in the first place. Ships
-    // in better-auth core — no new dependency. Session lifetime stays
-    // at the Better Auth default (7 days): the desktop re-signs-in
-    // when it lapses rather than us stretching expiry for every
-    // session, web included.
-    plugins: [username(), admin(), bearer()],
-    trustedOrigins: [
-      ...DEV_ALLOWED_ORIGINS,
-      ...DESKTOP_ALLOWED_ORIGINS,
-      ...(options.allowedOrigins ?? []),
-    ],
+    // Every client is a same-origin browser carrying the httpOnly
+    // session cookie — no non-cookie auth path exists (the desktop
+    // app's bearer plugin died with the app, DR6). Session lifetime
+    // stays at the Better Auth default (7 days).
+    plugins: [username(), admin()],
+    trustedOrigins: [...DEV_ALLOWED_ORIGINS, ...(options.allowedOrigins ?? [])],
     // Behind a reverse proxy (the deployment shape — Caddy on the
     // host), better-auth cannot see real client IPs and warns that
     // rate limiting degrades to ONE shared bucket for everyone.

@@ -5,7 +5,7 @@ import {
   SERVER_GRACE_MS,
 } from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
-import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "../origins.js";
+import { DEV_ALLOWED_ORIGINS } from "../origins.js";
 import type { Media } from "../media/index.js";
 import { announceTeardown } from "../mediaSignaling/index.js";
 import type { RoomRegistry } from "../rooms.js";
@@ -87,12 +87,6 @@ export function isOriginAllowed(
   return (
     origin === `http://${host}` ||
     origin === `https://${host}` ||
-    // The desktop shell joins rooms from app://shell — same standing
-    // as the dev Vite origins (its Origin has no http host, so the
-    // same-host checks can't cover it).
-    DESKTOP_ALLOWED_ORIGINS.includes(
-      origin as (typeof DESKTOP_ALLOWED_ORIGINS)[number],
-    ) ||
     extraOrigins.includes(origin)
   );
 }
@@ -112,28 +106,24 @@ export function registerRoomWebSocket(
   const now = opts.now ?? Date.now;
   const resolveJoinIdentity = opts.resolveJoinIdentity;
 
-  app.get(
-    "/api/rooms/:id/ws",
-    { websocket: true },
-    (socket, request) => {
-      const { id } = request.params as { id: string };
-      const { origin, host, cookie } = request.headers;
+  app.get("/api/rooms/:id/ws", { websocket: true }, (socket, request) => {
+    const { id } = request.params as { id: string };
+    const { origin, host, cookie } = request.headers;
 
-      handleConnection(socket, rooms, media, id, {
-        origin,
-        host,
-        cookie: typeof cookie === "string" ? cookie : undefined,
-        extraOrigins,
-        resolveJoinIdentity,
-        joinTimeoutMs,
-        graceMs,
-        heartbeatIntervalMs,
-        pongTimeoutMs,
-        now,
-        log: app.log,
-      });
-    },
-  );
+    handleConnection(socket, rooms, media, id, {
+      origin,
+      host,
+      cookie: typeof cookie === "string" ? cookie : undefined,
+      extraOrigins,
+      resolveJoinIdentity,
+      joinTimeoutMs,
+      graceMs,
+      heartbeatIntervalMs,
+      pongTimeoutMs,
+      now,
+      log: app.log,
+    });
+  });
 }
 
 /** One connection's life: gate, join, frames, teardown — in order. */
@@ -289,10 +279,7 @@ function handleConnection(
       peerId,
     });
 
-    gate.log.info(
-      { roomId, peerId },
-      "peer disconnected — grace armed",
-    );
+    gate.log.info({ roomId, peerId }, "peer disconnected — grace armed");
 
     const graceTimer = setTimeout(() => {
       // Re-check what became of the seat: a resume re-attached a new

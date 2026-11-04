@@ -1,10 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { describe, expect, it, vi } from "vitest";
 import type { JoinIdentity } from "../src/routes/wsJoin.js";
-import {
-  identityHeadersFor,
-  resolveJoinName,
-} from "../src/routes/wsJoin.js";
+import { identityHeadersFor, resolveJoinName } from "../src/routes/wsJoin.js";
 
 /**
  * Unit tests for the join handshake's pure seams (the ws split): the
@@ -22,22 +19,13 @@ const DEPS = {
   log: LOG,
 };
 
-describe("identityHeadersFor (which road to an account join)", () => {
-  it("prefers the join-frame token — the desktop road", () => {
-    expect(identityHeadersFor({ token: "tok-1" }, "session=x")).toEqual({
-      authorization: "Bearer tok-1",
-    });
-  });
-
-  it("falls back to the upgrade cookie — the browser road", () => {
-    expect(identityHeadersFor({}, "session=x")).toEqual({ cookie: "session=x" });
-    expect(identityHeadersFor({ token: undefined }, "session=x")).toEqual({
-      cookie: "session=x",
-    });
+describe("identityHeadersFor (the road to an account join)", () => {
+  it("rides the upgrade cookie — the browser road", () => {
+    expect(identityHeadersFor("session=x")).toEqual({ cookie: "session=x" });
   });
 
   it("null = no credential offered = visitor", () => {
-    expect(identityHeadersFor({}, undefined)).toBeNull();
+    expect(identityHeadersFor(undefined)).toBeNull();
   });
 });
 
@@ -51,9 +39,10 @@ describe("resolveJoinName (what the joiner is called)", () => {
   it("a resolved identity stamps the account name, badge-less", async () => {
     await expect(
       resolveJoinName(
-        { token: "tok-1", displayName: "impostor" },
+        { displayName: "impostor" },
         {
           ...DEPS,
+          cookie: "session=x",
           resolveJoinIdentity: async () => ({
             name: "Root",
             username: "root",
@@ -75,8 +64,12 @@ describe("resolveJoinName (what the joiner is called)", () => {
 
     await expect(
       resolveJoinName(
-        { token: "tok-1", displayName: "amber-otter" },
-        { ...DEPS, resolveJoinIdentity: async () => unwireable },
+        { displayName: "amber-otter" },
+        {
+          ...DEPS,
+          cookie: "session=x",
+          resolveJoinIdentity: async () => unwireable,
+        },
       ),
     ).resolves.toEqual({ displayName: "amber-otter", isVisitor: false });
   });
@@ -86,10 +79,10 @@ describe("resolveJoinName (what the joiner is called)", () => {
 
     await expect(
       resolveJoinName(
-        { token: "stale", displayName: "amber-otter" },
+        { displayName: "amber-otter" },
         {
           roomId: "r1",
-          cookie: undefined,
+          cookie: "session=stale",
           resolveJoinIdentity: async () => null,
           log,
         },

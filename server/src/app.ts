@@ -10,14 +10,18 @@ import type { Db } from "./db/connection.js";
 import { createRoomStore } from "./db/roomStore.js";
 import { createMedia } from "./media/index.js";
 import { createNetHistory } from "./netHistory.js";
-import { DESKTOP_ALLOWED_ORIGINS, DEV_ALLOWED_ORIGINS } from "./origins.js";
+import { DEV_ALLOWED_ORIGINS } from "./origins.js";
 import { createRegistry, type RegistryOptions } from "./rooms.js";
 import { createJoinIdentityResolver } from "./session.js";
 import { registerAdminApi } from "./routes/admin.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerRoomRoutes } from "./routes/rooms.js";
-import { registerRoomWebSocket, closeAllRoomSockets, type WsOptions } from "./routes/roomWs.js";
+import {
+  registerRoomWebSocket,
+  closeAllRoomSockets,
+  type WsOptions,
+} from "./routes/roomWs.js";
 import { registerStaticSpa } from "./routes/static.js";
 import { registerSetupRoute } from "./routes/setup.js";
 
@@ -74,7 +78,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     onRestore: (summary) => {
       const total = summary.adopted.length + summary.reArmed.length;
       if (total > 0) {
-        app.log.info({ total, adopted: summary.adopted.length, reArmed: summary.reArmed.length }, "rooms restored from disk");
+        app.log.info(
+          {
+            total,
+            adopted: summary.adopted.length,
+            reArmed: summary.reArmed.length,
+          },
+          "rooms restored from disk",
+        );
       }
       if (summary.dropped.length > 0) {
         app.log.info(
@@ -170,15 +181,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     },
   });
 
-  // Cross-origin REST for the desktop shell (5b): the app://shell
-  // origin — plus the dev Vite origins and any env extras — gets real
-  // CORS. credentials stay on (harmless for token auth, correct for
-  // any cookie flow), and set-auth-token must be EXPOSED or the
-  // desktop could never read its sign-in token (3f). Same-origin
+  // Cross-origin REST for the dev Vite client (and any env extras):
+  // credentials stay on (the session cookie is the auth). Same-origin
   // browsers never send an Origin on GET and are untouched.
   const corsOrigins = new Set<string>([
     ...DEV_ALLOWED_ORIGINS,
-    ...DESKTOP_ALLOWED_ORIGINS,
     ...(opts.allowedOrigins ?? []),
   ]);
 
@@ -191,7 +198,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       callback(null, corsOrigins.has(origin));
     },
     credentials: true,
-    exposedHeaders: ["set-auth-token"],
   });
 
   // `options` lands in the ws server constructor: oversized frames are
@@ -202,7 +208,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   registerAuthRoutes(app, opts.auth);
   registerSetupRoute(app, opts.db);
-  registerAdminApi(app, { auth: opts.auth, db: opts.db, rooms, media, netHistory });
+  registerAdminApi(app, {
+    auth: opts.auth,
+    db: opts.db,
+    rooms,
+    media,
+    netHistory,
+  });
   registerHealthRoute(app);
   registerRoomRoutes(app, { auth: opts.auth, rooms, media });
   registerRoomWebSocket(app, rooms, media, {
