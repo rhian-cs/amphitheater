@@ -110,12 +110,12 @@ export function ShareAudioPicker({
 
   return (
     <fieldset className="flex w-full flex-col gap-2.5 text-sm text-neutral-300">
-      <legend className="flex items-center gap-3 text-neutral-400 mb-1.5">
+      <legend className="mb-1.5 flex items-center gap-3 text-xs font-medium uppercase tracking-wide text-neutral-500">
         {t("room.live.share.audio.legend")}
         <button
           type="button"
           onClick={onRefresh}
-          className="rounded px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+          className="rounded px-2 py-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
         >
           {t("room.live.share.audio.refresh")}
         </button>
