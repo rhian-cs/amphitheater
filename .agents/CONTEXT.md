@@ -235,8 +235,10 @@ desktop sections are cut (the Task 8 real-host deploy row
 rescued), this file's stale seams are rewritten, and
 AGENTS.md rule 9 loses its moot "no default desktop instance"
 clause (maintainer-approved in review; rule 5 unchanged). Series
-COMPLETE — DR1–DR8, eight commits on `desktop-removal`; v0.4.0
-release pending (notes at `.github/release-notes/v0.4.0.md`).
+COMPLETE — DR1–DR8, eight commits on `desktop-removal`. The v0.4.0
+version slice is in (six package.jsons at 0.4.0, layer Cargo stays
+0.1.0, notes at `.github/release-notes/v0.4.0.md`); tag + push are
+the maintainer's action.
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

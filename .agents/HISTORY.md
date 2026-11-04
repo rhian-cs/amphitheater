@@ -6174,3 +6174,29 @@ checkbox picking. Tests: shareAudio suite rewritten for the new
 signature (+ migration case: pick carries, none/all drop),
 ShareDialog/RoomStatus fixtures de-moded; client 380 green,
 typecheck + lint green, prettier clean. No new dependencies.
+
+## 2026-11-03 · v0.4.0 — the desktop-app discontinuation release
+
+Version slice per plan §6: all six package.jsons move 0.3.3 →
+0.4.0 together (root, server, client, shared, e2e, docs; the
+lockfile records no workspace-own versions, so no churn there);
+layer Cargo stays its own 0.1.0. Curated notes at
+`.github/release-notes/v0.4.0.md` (wins over --generate-notes):
+discontinued, AppImages keep working against servers ≤ v0.3.x and
+are refused flat by v0.4.0 (origin gate + token hand-off gone),
+per-app audio lives in the layer (unchanged, 0.1.0), Docker and
+browser users unaffected, protocol still v5 — verified
+PROTOCOL_VERSION = 5 in shared before claiming it in prose.
+Server health's version line now reads 0.4.0 (pkg.version).
+
+The release carries everything since the v0.3.3 tag: the DR
+series above plus the post-DR share-dialog pair — `9ac1b13` the
+app-audio picker goes checkboxes-only (entry above; the notes
+gained its bullet) and `faeb679` the app-audio legend and Refresh
+adopt the quality-label typography (cosmetic rider, no entry of
+its own — folded here). Both are browser-side; wire, server, and
+layer protocol ride unchanged.
+
+The tag + push are the maintainer's action (rule 8): first tag
+after DR1 validates the re-pointed pipeline (layer job owns the
+GitHub Release, AppImage job gone).
