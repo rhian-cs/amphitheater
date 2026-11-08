@@ -6289,3 +6289,23 @@ keep the convenience.
   legend now matches the picker's — mb-1.5 spacing under it plus
   the dialog's section-heading typography; one legend key, one
   look.
+
+## 2026-11-08 · v0.4.1 released: the layer connect prompt is a click
+
+Single-slice release carrying the connect-UX work above (`4bd5c15`
+— both 2026-11-07 entries plus the legend cosmetic). All six
+package.jsons bumped together (root, server, client, shared, e2e,
+docs; the lockfile records no workspace-own versions, so no
+churn); layer Cargo stays its own 0.1.0. Curated notes at
+`.github/release-notes/v0.4.1.md` (wins over --generate-notes).
+PROTOCOL_VERSION still 5, layer protocol still 1; server health
+reads pkg.version → 0.4.1. Records and versions only — no code
+change. (The "no 0.4.1" in the v0.4.0 docker-fix entry was a
+waiver for moving that tag, not a moratorium on the number.)
+
+Gates measured on the release tree before tagging: server 188/188,
+client 388/388, typecheck PASS, lint PASS (pre-existing warnings
+only); e2e not re-run — a version-strings-and-records commit,
+last green 10/10 on `4bd5c15`, this release's only code.
+
+The tag + push are the maintainer's action (rule 8).

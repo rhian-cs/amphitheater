@@ -190,11 +190,13 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (DR6 tree, 2026-11-03): server 188
-(the bearer/M2 suites went with their subject at DR6; instance/
-shell/notice/bridge suites DR3–DR5; desktop suite DR2), client
-380, typecheck + lint green (pre-existing warnings only), browser
-e2e 10/10; layer cargo suites green (39) and untouched.
+Gate counts at last full run (v0.4.1 release tree, 2026-11-08):
+server 188 (the bearer/M2 suites went with their subject at DR6;
+instance/shell/notice/bridge suites DR3–DR5; desktop suite DR2),
+client 388, typecheck + lint green (pre-existing warnings only),
+browser e2e 10/10 (measured on `4bd5c15` — the release commit
+adds version strings and records only); layer cargo suites green
+(39) and untouched.
 **2026-11-03: desktop removal series (DR, plan at
 `.scratch/DESKTOP-REMOVAL.md`; branch `desktop-removal`) — DR1
 landed: the release pipeline no longer builds or ships the
@@ -242,6 +244,15 @@ run's docker job died on a Dockerfile the DR series missed (stale
 desktop COPY) — fixed, the tag re-pointed onto the fix commit
 (maintainer-directed; no 0.4.1), and the release upload made
 --clobber-idempotent for re-runs.
+**v0.4.1 released 2026-11-08: the layer connect UX pair (`4bd5c15`)
+— the LNA prompt belongs to the Connect click (no prompt without
+one), granted users connect silently from the dialog's open, a
+prompt denied mid-flight lands on remediation copy (never a false
+absent), Firefox 150+ probed like Chrome with 147–149 hedged, the
+button is "Connect to the Desktop Audio Layer", the connect
+offer's legend matches the picker. Client-only: no wire, protocol,
+or daemon change — the server image is version alignment; all
+packages at 0.4.1 (layer Cargo its own 0.1.0).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
