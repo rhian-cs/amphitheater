@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { LAYER_DAEMON_NAME } from "@amphi/shared/layer";
-import { probeLayer, queryLayerPermission } from "./probe";
+import {
+  PENDING_PROMPT_PROBE_TIMEOUT_MS,
+  SILENT_PROBE_TIMEOUT_MS,
+  probeLayer,
+  probeTimeoutMs,
+  queryLayerPermission,
+} from "./probe";
 
 function healthResponse(
   body: unknown = { name: LAYER_DAEMON_NAME, version: "0.1.0", protocol: 1 },
@@ -92,5 +98,21 @@ describe("probeLayer", () => {
     await expect(
       probeLayer({ fetchImpl: never, timeoutMs: 10 }),
     ).resolves.toEqual({ status: "absent" });
+  });
+
+  it("sizes the timeout by permission — a pending prompt outlives a human's read", () => {
+    // Granted (or denied, which never probes): a quiet loopback
+    // request that must not hang the UI.
+    expect(probeTimeoutMs("granted")).toBe(SILENT_PROBE_TIMEOUT_MS);
+
+    // Everything else may be holding the fetch for an unanswered
+    // prompt — the wait is human-paced, not port-paced. That
+    // includes "unsupported": Firefox 147–149 gates loopback with
+    // a prompt their Permissions API can't see.
+    expect(probeTimeoutMs("prompt")).toBe(PENDING_PROMPT_PROBE_TIMEOUT_MS);
+    expect(probeTimeoutMs("unsupported")).toBe(PENDING_PROMPT_PROBE_TIMEOUT_MS);
+    expect(PENDING_PROMPT_PROBE_TIMEOUT_MS).toBeGreaterThan(
+      SILENT_PROBE_TIMEOUT_MS,
+    );
   });
 });

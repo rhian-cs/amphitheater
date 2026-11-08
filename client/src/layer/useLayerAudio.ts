@@ -1,11 +1,13 @@
 /**
  * Room wiring for the Audio Layer (Task 12 AL2): one connection per
- * room mount. Connecting is click-only — the share flow owns the
- * gesture (the pre-share dialog's open kicks an idle layer; its
- * Connect/Retry buttons are the same). A room visit never touches
- * the daemon's single client slot, so tabs can't race for it: the
- * mount effect only reads the permission (the dialog's copy), and
- * unmount closes any session the flow did open.
+ * room mount. Connecting lives in the share flow alone, never a
+ * room visit: the pre-share dialog auto-connects a granted
+ * permission — nothing left to prompt — and hands every other
+ * state the Connect button as its gesture (Retry is the same
+ * click). A room visit never touches the daemon's single client
+ * slot, so tabs can't race for it: the mount effect only reads the
+ * permission (the dialog's copy), and unmount closes any session
+ * the flow did open.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -47,8 +49,9 @@ export function useLayerAudio(deps: LayerConnectionDeps = {}): {
       setBridge(next === "connected" ? connection.bridge : null);
     });
 
-    // Read-only on mount: the permission shapes the dialog's copy.
-    // Connecting is never automatic — no socket from a page load.
+    // Read-only on mount: the permission shapes the dialog's copy
+    // (and gates its auto-connect). Connecting is the share flow's,
+    // never the page load's — no socket from a room visit.
     void (async () => {
       const permissionState = await connection.permission();
 

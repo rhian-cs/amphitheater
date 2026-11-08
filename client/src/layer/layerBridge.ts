@@ -26,6 +26,7 @@ import {
 } from "./layerSocket";
 import {
   probeLayer,
+  probeTimeoutMs,
   queryLayerPermission,
   type LayerPermission,
   type LayerProbeResult,
@@ -69,8 +70,12 @@ export type LayerConnectionDeps = {
   origin?: string;
   clientVersion?: string;
   webSocket?: typeof WebSocket;
-  probe?: () => Promise<LayerProbeResult>;
-  /** Permission source; defaults to the real query. */
+  /** The health probe; gets the permission state so the timeout
+   *  can wait out a pending local-network-access prompt. */
+  probe?: (permission: LayerPermission) => Promise<LayerProbeResult>;
+  /** Permission source; defaults to the real query. Asked up front,
+   *  and again after an absent probe — a prompt denied mid-flight
+   *  must not read as "no daemon". */
   permission?: () => Promise<LayerPermission>;
   connectTimeoutMs?: number;
   log?: (...args: unknown[]) => void;
@@ -84,7 +89,8 @@ export function createLayerConnection(
     origin = typeof location === "undefined" ? "unknown" : location.origin,
     clientVersion = "web",
     webSocket,
-    probe = () => probeLayer({ port }),
+    probe = (permission) =>
+      probeLayer({ port, timeoutMs: probeTimeoutMs(permission) }),
     permission: permissionSource = queryLayerPermission,
     connectTimeoutMs = 4000,
     log = (...args: unknown[]) => console.info("[layer]", ...args),
@@ -195,8 +201,17 @@ export function createLayerConnection(
     const permissionState = await permissionSource();
     if (permissionState === "denied") return setState("denied");
 
-    const probeResult = await probe();
-    if (probeResult.status === "absent") return setState("absent");
+    const probeResult = await probe(permissionState);
+
+    if (probeResult.status === "absent") {
+      // A prompt denied mid-probe fails the fetch exactly like a
+      // dead port — ask the permission again to tell them apart.
+      if ((await permissionSource()) === "denied") {
+        return setState("denied");
+      }
+
+      return setState("absent");
+    }
 
     setState("connecting");
 

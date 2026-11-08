@@ -10,6 +10,7 @@ import {
 } from "@amphi/shared/layer";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
 import { createLayerConnection, type LayerConnectionDeps } from "./layerBridge";
+import type { LayerPermission } from "./probe";
 
 beforeEach(() => {
   FakeWebSocket.instances.length = 0;
@@ -89,6 +90,65 @@ describe("layer connection flow", () => {
 
     expect(connection.state).toBe("absent");
     expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("reads a prompt denied mid-probe as denied, not absent", async () => {
+    // First ask: prompt (the connect proceeds to the probe). The
+    // user answers the browser's prompt with Deny — the probe fails
+    // like a dead port, and the second ask tells the two apart.
+    const answers: LayerPermission[] = ["prompt", "denied"];
+    const connection = createLayerConnection({
+      ...daemonUp,
+      permission: async () => answers.shift() ?? "denied",
+      probe: async () => ({ status: "absent" }),
+    });
+
+    await connection.connect();
+
+    expect(connection.state).toBe("denied");
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("can't tell a declined prompt from silence where the permission is unqueryable", async () => {
+    // Firefox 147–149 gate loopback with a prompt their Permissions
+    // API can't see: a decline fails the probe exactly like a dead
+    // port, and the re-query learns nothing. The state stays
+    // absent — the UI's absent copy hedges for this browser class.
+    const connection = createLayerConnection({
+      ...daemonUp,
+      permission: async () => "unsupported",
+      probe: async () => ({ status: "absent" }),
+    });
+
+    await connection.connect();
+
+    expect(connection.state).toBe("absent");
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  it("hands the probe the permission state — a pending prompt waits on the human", async () => {
+    const seen: LayerPermission[] = [];
+    const connection = createLayerConnection({
+      ...daemonUp,
+      permission: async () => "prompt",
+      probe: async (permission) => {
+        seen.push(permission);
+        return {
+          status: "ok",
+          daemonVersion: "0.1.0",
+          protocol: LAYER_PROTOCOL_VERSION,
+        };
+      },
+    });
+
+    const pending = connection.connect();
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "welcome", daemon: "0.1.0", protocol: 1 });
+    await pending;
+
+    expect(seen).toEqual(["prompt"]);
+    expect(connection.state).toBe("connected");
   });
 
   it("reads an older daemon as daemon-outdated, no bridge", async () => {

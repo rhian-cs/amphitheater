@@ -6226,3 +6226,66 @@ secretless).
 
 The v0.4.0 tag force-moves onto this commit; 65c4920 stands in
 history as the original release commit.
+
+## 2026-11-07 · layer connect: the LNA prompt is a click, never an ambush
+
+The pre-share dialog's open auto-kicked an idle layer connect (the
+share click's gesture was borrowed to satisfy Chrome LNA's
+gesture requirement), so the local-network-access prompt fired the
+instant Share your screen was clicked — mid quality-picking.
+Maintainer-directed redesign: the Connect button is the only
+gesture, and the whole prompt lifecycle is handled honestly.
+
+- ShareDialog: the kick effect is deleted — the dialog opens with
+  quality plus the Connect offer and never touches the daemon.
+- LayerConnect: the probing copy is split — with the permission
+  not granted it tells the user to accept the pending prompt
+  (`layer.promptPending`); granted (and the WS phase past the
+  probe) keep the plain Connecting note. The stale pairing-window
+  comment died with its subject.
+- layerBridge: the probe dep receives the permission state, and
+  probeLayer's timeout is chosen by it (probe.ts:
+  SILENT_PROBE_TIMEOUT_MS 1.5 s granted / PENDING_PROMPT_PROBE_
+  TIMEOUT_MS 90 s otherwise — 1.5 s is shorter than a human
+  reading a prompt). After an absent probe the permission is
+  re-queried: a prompt denied mid-flight reads `denied`
+  (site-settings remediation copy), never the misleading
+  `absent` of a dead port.
+- Firefox, verified against MDN's LNA page + bug 1989920:
+  Firefox 150+ answers the same `loopback-network` query as
+  Chrome, so the whole machinery works there unchanged;
+  Firefox 147–149 (ETP strict since 147, rollout in 149) gate
+  loopback with a prompt their Permissions API can't see —
+  "unsupported", which now carries the promptPending copy while
+  probing, the 90 s clock, and a hedged absent copy
+  (`absentPromptHint`) because a decline is indistinguishable
+  from a silent port there. probe.ts's "Firefox has no prompt
+  machinery" docblock was wrong and is rewritten.
+- docs/audio-layer.md reworded (the connect is the button, not
+  the dialog's open); CONTEXT's client row follows. No wire,
+  protocol, or daemon change. Client 386 green, typecheck + lint
+  green (pre-existing warnings only).
+
+## 2026-11-07 · granted users skip the Connect button; button renamed
+
+Maintainer direction with the intent made explicit: the enemy
+isn't the single-client race, it's the sus permission pop-up for
+people who don't want the layer at all — while returning users
+keep the convenience.
+
+- ShareDialog: a granted-gated kick is back. A granted loopback
+  permission can't prompt, so the dialog's open connects silently
+  — one click per open (Stop connecting stays stopped via the
+  kickedRef guard). Every other permission may hold a prompt
+  behind it and stays behind the Connect click; a quality-only
+  share remains one click on Start sharing, prompt-free.
+- The button is "Connect to the Desktop Audio Layer" now
+  (maintainer rename). The rest of the layer copy still says
+  "Audio Layer" — left alone pending a maintainer call on
+  sweeping it.
+- docs/audio-layer.md + CONTEXT's client row follow. Client 388
+  green, typecheck + lint green; no wire or protocol change.
+- Cosmetic, maintainer-requested: the connect offer's "App audio"
+  legend now matches the picker's — mb-1.5 spacing under it plus
+  the dialog's section-heading typography; one legend key, one
+  look.

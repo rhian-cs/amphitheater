@@ -54,7 +54,7 @@ function desktopAudio(overrides: Partial<ShareAudioPickerProps> = {}) {
 }
 
 describe("ShareDialog layer section", () => {
-  it("offers a way out of the pairing window while connecting", () => {
+  it("offers a way out while connecting", () => {
     const onDisconnect = vi.fn();
 
     renderDialog(undefined, layerOffer({ state: "connecting", onDisconnect }));
@@ -63,6 +63,45 @@ describe("ShareDialog layer section", () => {
     expect(onDisconnect).toHaveBeenCalledTimes(1);
     // The dialog's own cancel is a different button — untouched here.
     expect(ON_CANCEL).not.toHaveBeenCalled();
+  });
+
+  it("tells the user to accept the pending local-network prompt", () => {
+    // Chrome (and Firefox 150+) reports a queryable "prompt"…
+    renderDialog(
+      undefined,
+      layerOffer({ state: "probing", permission: "prompt" }),
+    );
+
+    expect(
+      screen.getByText(/accept the prompt to connect the Audio Layer/u),
+    ).toBeDefined();
+
+    cleanup();
+    // …and Firefox 147–149 prompts with no queryable permission —
+    // "unsupported" must carry the same instruction.
+    renderDialog(
+      undefined,
+      layerOffer({ state: "probing", permission: "unsupported" }),
+    );
+
+    expect(
+      screen.getByText(/accept the prompt to connect the Audio Layer/u),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("button", {
+        name: "Connect to the Desktop Audio Layer",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps the plain connecting note when no prompt can appear", () => {
+    renderDialog(
+      undefined,
+      layerOffer({ state: "probing", permission: "granted" }),
+    );
+
+    expect(screen.getByText(/Connecting the Audio Layer…/)).toBeDefined();
+    expect(screen.queryByText(/accept the prompt/u)).toBeNull();
   });
 });
 
@@ -150,25 +189,60 @@ describe("ShareDialog", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("opens an idle layer on the share click itself (the LNA gesture)", () => {
+  it("never auto-connects when a prompt may appear — the Connect button is the gesture", () => {
     const layer = layerOffer({ state: "idle", permission: "prompt" });
     renderDialog(undefined, layer);
 
-    // The dialog's open IS the gesture — an idle layer starts
-    // connecting without waiting for a second button press.
+    // The dialog's open must not fire the LNA prompt: an idle layer
+    // waits for the click, whatever the permission says.
+    expect(layer.onConnect).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Connect to the Desktop Audio Layer",
+      }),
+    );
+
     expect(layer.onConnect).toHaveBeenCalledTimes(1);
   });
 
-  it("still offers the connect button after a cancelled attempt", () => {
-    const layer = layerOffer({ state: "idle", permission: "prompt" });
+  it("auto-connects a granted permission from the open — no button, no prompt", () => {
+    const layer = layerOffer({ state: "idle", permission: "granted" });
     renderDialog(undefined, layer);
-    expect(layer.onConnect).toHaveBeenCalledTimes(1); // the open kick
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect the Audio Layer" }),
+    // Granted can't prompt — the connect is silent, so it rides the
+    // dialog's open: returning users skip the button entirely.
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("kicks once per open — Stop connecting stays stopped", () => {
+    const layer = layerOffer({ state: "idle", permission: "granted" });
+    const { rerender } = render(
+      <ShareDialog
+        profileId="1080p30"
+        onProfileChange={vi.fn()}
+        layer={layer}
+        onConfirm={ON_CONFIRM}
+        onCancel={ON_CANCEL}
+      />,
     );
 
-    expect(layer.onConnect).toHaveBeenCalledTimes(2);
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+
+    // Stop connecting lands back in idle; the re-render (a fresh
+    // layer object, as RoomLive builds per render) must not undo
+    // the user's stop.
+    rerender(
+      <ShareDialog
+        profileId="1080p30"
+        onProfileChange={vi.fn()}
+        layer={{ ...layer, state: "idle" }}
+        onConfirm={ON_CONFIRM}
+        onCancel={ON_CANCEL}
+      />,
+    );
+
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
   });
 
   it("names the single-client refusal and offers retry", () => {
@@ -195,8 +269,27 @@ describe("ShareDialog", () => {
     const layer = layerOffer({ state: "absent" });
     renderDialog(undefined, layer);
 
+    expect(
+      screen.queryByText(/declined/u),
+      "a queryable permission turns a decline into the denied state",
+    ).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(layer.onConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("hedges the absent copy where a decline can't be told from silence", () => {
+    // Firefox 147–149: the prompt exists, the permission doesn't —
+    // a declined prompt reads absent, so the copy must say so.
+    renderDialog(
+      undefined,
+      layerOffer({ state: "absent", permission: "unsupported" }),
+    );
+
+    expect(screen.getByText(/No Audio Layer detected/u)).toBeDefined();
+    expect(screen.getByText(/declined/u)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   });
 
   it("narrates every dead end instead of a button", () => {
@@ -209,7 +302,9 @@ describe("ShareDialog", () => {
       "the connecting note leads with the base status",
     ).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "Connect the Audio Layer" }),
+      screen.queryByRole("button", {
+        name: "Connect to the Desktop Audio Layer",
+      }),
     ).toBeNull();
 
     cleanup();
@@ -257,7 +352,9 @@ describe("ShareDialog", () => {
     );
     expect(screen.getByText("App audio")).toBeDefined();
     expect(
-      screen.queryByRole("button", { name: "Connect the Audio Layer" }),
+      screen.queryByRole("button", {
+        name: "Connect to the Desktop Audio Layer",
+      }),
     ).toBeNull();
   });
 });

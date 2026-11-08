@@ -1,12 +1,12 @@
 /**
- * The Audio Layer probe (Task 12 AL2): the Chrome Local Network
+ * The Audio Layer probe (Task 12 AL2): the Local Network
  * Access recipe's client half. An HTTPS page may reach a loopback
  * companion service, gated by the granular `loopback-network`
- * permission (Chrome 142+): granted connects freely, prompt demands
- * a user gesture, denied needs site-settings remediation. Browsers
- * without the permission name (Firefox, Safari, older Chrome) are
- * "unsupported" — loopback is exempt from mixed-content blocking
- * there, so connecting still works, just without prompt machinery.
+ * permission — Chrome 142+ and Firefox 150+ answer the query.
+ * Browsers that gate without being queryable (Firefox 147–149;
+ * older browsers may not gate at all) are "unsupported": connecting
+ * still works and the prompt still appears where the browser has
+ * one — only the denial/timeout machinery can't see its state.
  */
 
 import {
@@ -46,6 +46,24 @@ export type LayerProbeResult =
   | { status: "ok"; daemonVersion: string; protocol: number }
   | { status: "absent" };
 
+/** A silent port must not hang the connect UI. */
+export const SILENT_PROBE_TIMEOUT_MS = 1500;
+
+/** While a local-network-access prompt is pending, the human
+ *  answers on their own clock — the probe waits them out. */
+export const PENDING_PROMPT_PROBE_TIMEOUT_MS = 90_000;
+
+/** The probe timeout for a permission state: granted is a quiet
+ *  loopback request, but every other state may be holding the
+ *  fetch for a prompt the user hasn't answered yet — including
+ *  "unsupported" (Firefox 147–149 prompts with no query to see
+ *  it by). */
+export function probeTimeoutMs(permission: LayerPermission): number {
+  return permission === "granted"
+    ? SILENT_PROBE_TIMEOUT_MS
+    : PENDING_PROMPT_PROBE_TIMEOUT_MS;
+}
+
 export type ProbeDeps = {
   port?: number;
   fetchImpl?: typeof fetch;
@@ -65,7 +83,7 @@ export async function probeLayer(
   const {
     port = LAYER_DEFAULT_PORT,
     fetchImpl = fetch,
-    timeoutMs = 1500,
+    timeoutMs = SILENT_PROBE_TIMEOUT_MS,
   } = deps;
 
   const controller = new AbortController();

@@ -5,11 +5,15 @@ import type { LayerPermission } from "../../layer/probe";
 /**
  * The Audio Layer's corner of the pre-share dialog (Task 12 AL2):
  * shown exactly when no audio-capable bridge is connected — i.e. a
- * browser (or non-Linux shell) whose tray daemon isn't talking yet.
- * The Connect button IS the Chrome LNA user gesture; once the daemon
+ * browser whose tray daemon isn't talking yet. A granted
+ * local-network permission connects from the dialog's open
+ * (prompt-free by definition — no button for returning users);
+ * for everyone else the Connect button is the gesture — the
+ * dialog's open never fires the LNA prompt. Once the daemon
  * welcomes, the app-audio picker replaces this section in place.
- * Every dead end says what happened and what to do — degrade, never
- * block (no layer here is today's browser behavior, not an error).
+ * Every dead end says what happened and what to do — degrade,
+ * never block (no layer here is today's browser behavior, not an
+ * error).
  */
 export type LayerConnectProps = {
   state: LayerConnectionState;
@@ -29,7 +33,7 @@ export function LayerConnect({
 
   return (
     <fieldset className="flex w-full flex-col gap-2.5 text-sm text-neutral-300">
-      <legend className="text-neutral-400">
+      <legend className="mb-1.5 text-xs font-medium uppercase tracking-wide text-neutral-500">
         {t("room.live.share.audio.legend")}
       </legend>
       <LayerConnectBody
@@ -59,12 +63,17 @@ function LayerConnectBody({
   switch (state) {
     case "probing":
     case "connecting":
-      // The daemon may be holding the handshake for its pairing
-      // dialog — the copy says where to look, the button is the way
-      // out of the (minutes-long) pairing window.
+      // Probing is where the local-network-access prompt lives:
+      // unless the permission is already granted, the copy tells
+      // the user to answer it — and the button is the way out of
+      // the human-paced wait (the probe waits the prompt out).
       return (
         <div className="flex flex-col gap-2">
-          <LayerNote>{t("room.live.share.layer.connecting")}</LayerNote>
+          <LayerNote>
+            {state === "probing" && permission !== "granted"
+              ? t("room.live.share.layer.promptPending")
+              : t("room.live.share.layer.connecting")}
+          </LayerNote>
           {onDisconnect ? (
             <LayerButton onConnect={onDisconnect}>
               {t("room.live.share.layer.cancel")}
@@ -76,10 +85,15 @@ function LayerConnectBody({
     case "absent":
       // No daemon heard — but "started it just now" is one click
       // away from a fresh probe (click-only connecting means no
-      // page-load re-probe anymore).
+      // page-load re-probe anymore). A browser that prompts without
+      // being queryable (Firefox 147–149) reads a declined prompt
+      // as absent — hedge the copy so the decline isn't buried.
       return (
         <div className="flex flex-col gap-2">
           <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>
+          {permission === "unsupported" ? (
+            <LayerNote>{t("room.live.share.layer.absentPromptHint")}</LayerNote>
+          ) : null}
           <LayerButton onConnect={onConnect}>
             {t("room.live.share.layer.retry")}
           </LayerButton>

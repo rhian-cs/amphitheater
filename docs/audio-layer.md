@@ -22,10 +22,17 @@ while a share is active.
                                                   per-app taps
 ```
 
-- Opening the share dialog connects the layer: the page probes
-  `http://127.0.0.1:58823/health` (Chrome's local-network-access
-  prompt appears the first time). Room visits never touch the
-  daemon — its one client slot belongs to the tab that shares.
+- The share dialog connects the layer. Once local network access
+  is allowed, opening it connects silently — no button, no prompt;
+  the app-audio checklist is just there. Before that, its
+  **Connect to the Desktop Audio Layer** button makes the
+  connection: the page probes `http://127.0.0.1:58823/health`, and
+  the browser's local-network-access prompt (if it shows one) is
+  answered on that click — the dialog tells you to accept it while
+  it waits, and explains what to do if it was declined. People who
+  skip the button never meet a permission prompt at all. Room
+  visits never touch the daemon — its one client slot belongs to
+  the tab that shares.
 - **Sites are added by hand, never prompted.** A site not yet on
   the daemon's allowlist is refused with a clear message — the
   share dialog says so and points here. Open the tray menu:

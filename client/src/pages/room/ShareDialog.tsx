@@ -19,8 +19,14 @@ import {
  * used; confirm closes and hands off to the share start, cancel
  * closes quietly.
  *
- * App audio comes from whichever bridge is live — the shell's
- * picker, or (browsers) the Audio Layer's connect offer (Task 12).
+ * App audio comes from the Audio Layer — the only bridge a
+ * browser has. Its section stays prompt-free by construction: a
+ * granted local-network permission connects from the dialog's
+ * open (nothing left to prompt — returning users never see a
+ * button), every other state waits for the Connect click, and the
+ * prompt belongs to that click, never to the dialog's open
+ * (people who don't want the layer never meet a permission
+ * dialog).
  */
 export function ShareDialog({
   profileId,
@@ -50,14 +56,21 @@ export function ShareDialog({
     if (dialog && !dialog.open) dialog.showModal();
   });
 
-  // Opening the dialog IS the share click's gesture: an idle layer
-  // starts connecting now so the picker fills while quality is
-  // chosen. Kick once per open — a cancelled connect lands back in
-  // idle, and re-kicking on re-render would undo the cancel.
+  // A granted permission can't prompt — the connect is silent, so
+  // it rides the dialog's open and returning users skip the button
+  // entirely. Every other permission may hold a prompt behind it,
+  // and that prompt stays behind the Connect click. Kick once per
+  // open — Stop connecting lands back in idle, and a re-render
+  // must not undo the stop.
   const kickedRef = useRef(false);
 
   useEffect(() => {
-    if (layer && !kickedRef.current && layer.state === "idle") {
+    if (
+      layer &&
+      !kickedRef.current &&
+      layer.state === "idle" &&
+      layer.permission === "granted"
+    ) {
       kickedRef.current = true;
       layer.onConnect();
     }
