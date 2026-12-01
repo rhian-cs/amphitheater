@@ -161,6 +161,6 @@ clean: close the tab and you're out.
 
 ::: tip Per-app audio
 The [Audio Layer](/audio-layer) — a small tray daemon on the sharer's
-Linux machine — lets the browser share the game's sound but not your
+machine — lets the browser share the game's sound but not your
 notification chimes. Its page has the details.
 :::

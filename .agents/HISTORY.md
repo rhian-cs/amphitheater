@@ -7359,3 +7359,75 @@ BL0: the inert URL; coarse-pointer devices never see the button; the
   browser's prompt → *Waiting for the Audio Layer to start…* → *The
   Audio Layer is running.* + Test connection. CONTEXT's Task 12 block
   and gate counts updated.
+
+## 2026-12-01 · BL5: the docs catch up — "Starting it from the browser", and the series closes
+
+Fifth and last slice of the browser-launch series (BL1 `c9eba78`,
+BL2 `b797aa1`, BL3 `56e648a`, BL4 `a055e94`): the words. No code
+changes — the two documents a user or the next agent reads, the
+manual checklist, and these records.
+
+- `docs/audio-layer.md`: a new "Starting it from the browser"
+  section between Getting it and Compatibility — the click, the
+  browser's prompt and the per-site "always allow" box (secure
+  origins), no button on phones; what makes it work, plainly: the
+  daemon registers itself for `amphitheater://` (every start, writes
+  only on change) and that this is an ASSOCIATION — for the user
+  only, no administrator, it does not start the daemon with the
+  computer, the launch address carries no site or instruction, a
+  running daemon quietly exits; the two locations; keep it at one
+  path (the registration follows a move; two copies follow whichever
+  ran last); the nothing-happens hint; the manual undo (regedit /
+  delete the file + update-desktop-database; quitting alone leaves
+  it). In passing, the page's two stale lines: the Windows asset is
+  a bare `.exe` (not a zip — the v0.3.1 SmartScreen lesson), and
+  the tray-menu sentence no longer lists start-with-system (gone at
+  v0.3.3). "How it works" points at the section.
+- `docs/usage.md`: the tip no longer calls the daemon Linux-only —
+  stale since the Windows cross-build.
+- `layer/README.md`: a new "Launching from the browser (BL1–BL2)"
+  section — the launch arg (`[URL]`, equality never parsed, logged
+  by length), bind-before-engine and the quiet exit, the
+  registration (`scheme.rs`: read-compare, write only on change,
+  never fatal; the Windows values through the windows-sys registry
+  API — no reg.exe/cmd.exe/PowerShell; the Linux entry's
+  current-ness rule: same file AND `%u` AND the MIME type), the
+  association-not-persistence note, the move, last-run-wins; the
+  installer's menu entry claims the scheme. Two stale claims fixed:
+  the Windows Add-site input is PowerShell running a static WinForms
+  script (`add-site.ps1`, `include_str!`d) and the OS's own input
+  form — not "a classic dialog built from an in-memory template";
+  and the manifest sentence no longer cites a TaskDialog note that
+  `dialogs.rs` doesn't have.
+- `.scratch/CAPTURE-CHECKLIST.md`: a "Browser launch (BL)" section
+  — setup (daemon quit, dev stack, scheme registered), 11 rows:
+  registration (Linux — done; Windows VM — open, with the Defender
+  protocol), the share dialog flow, prompt cancelled, site not
+  allowlisted, Stop connecting, daemon already running, Settings,
+  Firefox's remember box, touch-only, KDE. The AL4 section's two
+  start-with-system rows marked void.
+- CONTEXT's Task 12 block closed out. Rebased onto main after the
+  series (chat + multi-share in): the gate counts re-read client 535 /
+  server 223 — the per-slice counts above are as measured before it.
+  Gate: `pnpm --filter @amphi/docs build` (dead links) green; the
+  in-page anchor verified in the built HTML.
+
+Release notes — the maintainer's at tag time; a starting list:
+
+- The web app can now START the Audio Layer. When no daemon is
+  running, the share dialog and Settings offer "Open Amphitheater
+  Audio Layer": the browser's prompt, then the daemon starts and the
+  page connects. Phones never show the button.
+- The daemon registers itself for `amphitheater://` on every start
+  (Windows: `HKCU\Software\Classes\amphitheater`; Linux: a menu
+  entry claiming the scheme). It is an association, not persistence:
+  no autostart, nothing starts on its own. It follows the exe when
+  moved — keep it at one path. Details in docs/audio-layer.md.
+- A second start while the daemon runs is a quiet exit (the port is
+  bound before the engine starts), no longer an error.
+- Layer Cargo 0.1.0 → 0.2.0; `install:layer:linux` writes the menu
+  entry that claims the scheme (an older install self-heals on its
+  next start). Wire protocol unchanged (1).
+- Still open before a Windows release: the registration rows and
+  the Defender protocol on a clean VM (CAPTURE-CHECKLIST, "Browser
+  launch (BL)").

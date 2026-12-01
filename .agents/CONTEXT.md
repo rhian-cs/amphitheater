@@ -191,10 +191,11 @@ dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
 Gate counts at last full run (v0.4.1 release tree, 2026-11-08;
-client re-counted 2026-12-01 with BL3):
-server 188 (the bearer/M2 suites went with their subject at DR6;
-instance/shell/notice/bridge suites DR3–DR5; desktop suite DR2),
-client 409 (388 at the release tree; +16 for BL3's launch, +5 for BL4's),
+re-counted 2026-12-01 on `browser-launch` rebased onto main):
+server 223 (188 at the release tree; the bearer/M2 suites went with
+their subject at DR6; instance/shell/notice/bridge suites DR3–DR5;
+desktop suite DR2; chat and multi-share since),
+client 535 (514 on main after MS5; +16 for BL3's launch, +5 for BL4's),
 typecheck + lint green (pre-existing warnings only),
 browser e2e 10/10 (measured on `4bd5c15` — the release commit
 adds version strings and records only); layer cargo suites green
@@ -319,7 +320,18 @@ card's own probe (1.5 s) → `ready` / `missing`. **Check again ends the
 wait** (abort, not disable) and so does unmount. `waitForLayer` hardened:
 a throwing probe reads `absent` instead of leaving the promise unsettled.
 Copy: `settings.layer.missing` revised ("Not running — open it, …"),
-`open`/`opening` new. Client tests 409. BL5 (docs) follows.
+`open`/`opening` new. Client tests 409. BL5 (2026-12-01, docs):
+`docs/audio-layer.md` gains "Starting it from the browser" (the
+prompt, the always-allow box, what the registration is and where it
+lives, keep-it-at-one-path, the manual undo) and loses two stale
+lines (the Windows asset is a bare `.exe`; no start-with-system item
+since v0.3.3); `docs/usage.md` no longer says the daemon is
+Linux-only; `layer/README.md` gains "Launching from the browser
+(BL1–BL2)" and its Add-site claim now matches `dialogs.rs` (PowerShell
++ a static WinForms script); CAPTURE-CHECKLIST has a "Browser launch
+(BL)" section. **Series complete on `browser-launch`**: protocol
+unchanged (still 1), layer Cargo 0.2.0, client tests 535 after the rebase onto main
+(chat + multi-share in; 409 before it).
 Layer cargo suites: 57 green (app 8, core 20, integration 22,
 golden 7; the earlier "39" was a stale count, 45 at `5c7a8be`).
 New gate for the app crate: `cargo xwin clippy -p
