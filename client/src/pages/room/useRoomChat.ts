@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PeerId } from "@amphi/shared/protocol";
-import { currentYou, type ChatLog } from "../../roomState";
+import { currentYou, type ChatEntry, type ChatLog } from "../../roomState";
 import type { RoomSession } from "../../useRoomSocket";
 
 /**
@@ -27,26 +27,36 @@ export type RoomChat = {
  * memory only — a reload starts closed — and lives exactly as long as
  * the tab does (§7 Q11).
  *
- * Unseen is DERIVED from the log's keys, never counted in an effect:
- * the newest key minus the key the reader had seen when the panel last
- * closed. Open means seen — even in a background tab — so closing
- * latches the newest key at that moment; messages that arrived while
- * open never count. Keys restart when the session resets the log, and
- * a seen key newer than the log's newest would swallow the fresh
- * count — hence the reset to zero in that case.
+ * Unseen is DERIVED from the log, never counted in an effect: the
+ * entries after the one latched when the panel last closed — by
+ * identity, not key (keys are only unique within one log, and a
+ * reset replays them). Open means seen — even in a background tab —
+ * so closing latches the newest entry at that moment; messages that
+ * arrived while open never count. A latched entry that has since
+ * been cropped away means everything left is newer — all unseen.
  */
 export function useRoomChat(
   session: Pick<RoomSession, "chatLog" | "chat" | "connection">,
 ): RoomChat {
   const { chatLog, chat, connection } = session;
+  const { entries } = chatLog;
   const [isOpen, setOpen] = useState(false);
-  const [seenKey, setSeenKey] = useState(0);
+  /**
+   * The newest entry at the moment the panel last closed. Entries are
+   * immutable and the fold never rewrites one, so this object is the
+   * reader's bookmark for as long as it stays in the log; a reset
+   * mints new objects even for a replayed key, so the first message
+   * of a fresh log never reads as the one just seen (CHAT5 — keyed
+   * from 0, it was indistinguishable from an empty log, and the first
+   * message of a session never badged).
+   */
+  const [seen, setSeen] = useState<ChatEntry | null>(null);
 
-  const lastKey = chatLog.entries.at(-1)?.key ?? 0;
-  const seenFrom = lastKey < seenKey ? 0 : seenKey;
+  const seenIndex = seen === null ? -1 : entries.lastIndexOf(seen);
+  const unseenCount = isOpen ? 0 : entries.length - (seenIndex + 1);
 
   const close = () => {
-    setSeenKey(lastKey);
+    setSeen(entries.at(-1) ?? null);
     setOpen(false);
   };
 
@@ -54,7 +64,7 @@ export function useRoomChat(
     log: chatLog,
     you: currentYou(connection),
     isOpen,
-    unseenCount: isOpen ? 0 : lastKey - seenFrom,
+    unseenCount,
     toggle: () => (isOpen ? close() : setOpen(true)),
     close,
     send: chat,

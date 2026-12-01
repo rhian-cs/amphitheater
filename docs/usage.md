@@ -107,6 +107,33 @@ need to say it out loud) and **Copy room link** — the full URL, ready
 to paste into a chat. The roster also lives in the header; the
 quality and app-audio choices live in the share dialog.
 
+## Chat
+
+Beside the roster sits **Chat**. It opens a text panel — docked to
+the right of the stage on a desktop, a sheet over most of the screen
+on a phone — and stays open for as long as the tab does. **Enter**
+sends, **Shift+Enter** starts a new line, and a message is plain
+text, up to 500 characters: no markup, no link previews, nothing a
+viewer's browser could be talked into running. The button closes it,
+so does Escape; on a phone the sheet also closes from its ✕ or a tap
+outside it. While it's shut, a red badge counts what you missed —
+and the button's own label carries the exact number for a screen
+reader, where the badge caps at 99+.
+
+Chat is ephemeral, the way rooms are. Nothing is stored: a reload
+empties your copy, and someone who joins later never sees what was
+said before — the room does not replay its history. Each open tab
+keeps the last 10,000 messages and says so, once, if older ones have
+been let go. The server relays messages and forgets them; its log
+notes that a message went through (which room, which peer, how many
+bytes), never what it said.
+
+::: tip Not a backchannel
+Everything you type goes to everyone in the room, including visitors
+— there are no direct messages. If you wouldn't say it over the
+room's microphone, this isn't the place either.
+:::
+
 ## When things end
 
 A dropped connection is an outage the app works, not a page it

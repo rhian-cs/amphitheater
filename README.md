@@ -12,6 +12,8 @@ app, anywhere.
 - **SFU fan-out** — each sharer uploads once, the server relays a copy
   per viewer
 - **Rooms by link** — no account needed to watch or share
+- **Room chat** — an ephemeral text channel beside the stage: Enter
+  to send, a badge for what you missed, nothing stored anywhere
 - **Share profiles** — six quality presets from 720p30 to 1440p60
 - **Sound-on tiles** with per-tile volume, fullscreen, and
   picture-in-picture; pin any number of shares to the spotlight

@@ -354,3 +354,138 @@ test("a shared screen arrives as a live tile on another page", async ({
 
   await viewer.close();
 });
+
+/**
+ * CHAT5: the room chat across the served build — two pages and a
+ * phone. A guest types while the admin's chat is closed: the admin's
+ * toggle grows a badge and its name carries the exact count; opening
+ * it shows the row — the guest's name with the visitor tag, the text
+ * below — and the badge is gone. The admin's reply reaches the
+ * guest's open panel under the account's name. A phone context gets
+ * the sheet, not the dock: ~90% of the viewport, closed by its X and
+ * by a tap on the backdrop.
+ */
+test("a chat message badges a closed chat, the reply lands, and a phone gets the sheet", async ({
+  page,
+  browser,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+  const roomUrl = page.url();
+
+  const guestContext = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
+  const guestPage = await guestContext.newPage();
+  await guestPage.goto(roomUrl);
+  await expect(page.getByRole("button", { name: "In the room" })).toContainText(
+    "2",
+  );
+
+  // The guest opens the chat — the toggle beside the roster — and
+  // types. Enter sends; the echo is the ack, and the row is the
+  // guest's own: the visitor tag and "(you)".
+  await guestPage.getByRole("button", { name: "Chat", exact: true }).click();
+  const guestBox = guestPage.getByRole("textbox", { name: "Write a message…" });
+  await guestBox.fill("can everyone see this?");
+  await guestBox.press("Enter");
+  const guestChat = guestPage.getByRole("log", { name: "Room chat" });
+  await expect(guestChat).toContainText("can everyone see this?");
+  await expect(
+    guestChat.getByRole("listitem").filter({ hasText: "(visitor) (you)" }),
+  ).toHaveCount(1);
+
+  // The admin's chat is closed: the toggle is still collapsed, its
+  // name says "1 unread", and the badge shows the digit.
+  const adminToggle = page.getByRole("button", { name: "Chat — 1 unread" });
+  await expect(adminToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(adminToggle.getByText("1", { exact: true })).toBeVisible();
+
+  // Opening it mounts the dock beside the stage — no dialog, no X —
+  // with the row, and the badge is spent: the name is plain "Chat".
+  await adminToggle.click();
+  const dock = page.getByRole("complementary", { name: "Room chat" });
+  await expect(dock).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Room chat" })).toHaveCount(0);
+  await expect(dock.getByRole("log", { name: "Room chat" })).toContainText(
+    "can everyone see this?",
+  );
+  await expect(
+    dock.getByRole("listitem").filter({ hasText: "(visitor)" }),
+  ).toHaveCount(1);
+  const adminTogglePlain = page.getByRole("button", {
+    name: "Chat",
+    exact: true,
+  });
+  await expect(adminTogglePlain).toHaveAttribute("aria-expanded", "true");
+  await expect(adminTogglePlain.getByText("1", { exact: true })).toHaveCount(0);
+
+  // The admin replies; the guest's open panel gets the row under the
+  // account's name, without a visitor tag.
+  const adminBox = page.getByRole("textbox", { name: "Write a message…" });
+  await adminBox.fill("loud and clear");
+  await adminBox.press("Enter");
+  await expect(guestChat).toContainText("loud and clear");
+  await expect(
+    guestChat.getByRole("listitem").filter({ hasText: "E2E Admin" }),
+  ).toHaveCount(1);
+  await expect(
+    guestChat.getByRole("listitem").filter({ hasText: "(visitor)" }),
+  ).toHaveCount(1);
+
+  // A phone joins the same room. Its log starts empty — chat is
+  // ephemeral and never replayed to a late joiner — so the toggle is
+  // plain until someone speaks.
+  const phoneContext = await browser.newContext({
+    viewport: { width: 360, height: 740 },
+    storageState: { cookies: [], origins: [] },
+  });
+  const phone = await phoneContext.newPage();
+  await phone.goto(roomUrl);
+  await expect(phone.getByRole("button", { name: "In the room" })).toContainText(
+    "3",
+  );
+
+  // On a phone the shell is the sheet: a modal dialog covering 90%
+  // of the viewport (324 × 666 at 360 × 740), never the dock.
+  await phone.getByRole("button", { name: "Chat", exact: true }).click();
+  const sheet = phone.getByRole("dialog", { name: "Room chat" });
+  await expect(sheet).toBeVisible();
+  await expect(
+    phone.getByRole("complementary", { name: "Room chat" }),
+  ).toHaveCount(0);
+  const box = await sheet.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.abs(box!.width - 324)).toBeLessThanOrEqual(2);
+  expect(Math.abs(box!.height - 666)).toBeLessThanOrEqual(2);
+
+  // A message while the sheet is open lands in it, live.
+  await adminBox.fill("for the phone too");
+  await adminBox.press("Enter");
+  await expect(sheet.getByRole("log", { name: "Room chat" })).toContainText(
+    "for the phone too",
+  );
+
+  // The X closes it. A message while it is shut badges the toggle —
+  // the name says "1 unread" — and reopening shows it; opening saw
+  // them, so the name is plain again, and a tap on the backdrop
+  // (outside the dialog's margins) closes it a second time.
+  await sheet.getByRole("button", { name: "Close chat" }).click();
+  await expect(sheet).toHaveCount(0);
+  await adminBox.fill("while the phone was shut");
+  await adminBox.press("Enter");
+  await phone.getByRole("button", { name: "Chat — 1 unread" }).click();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("log", { name: "Room chat" })).toContainText(
+    "while the phone was shut",
+  );
+  await expect(
+    phone.getByRole("button", { name: "Chat", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await phone.mouse.click(5, 5);
+  await expect(sheet).toHaveCount(0);
+
+  await phoneContext.close();
+  await guestContext.close();
+});

@@ -61,8 +61,9 @@ takes the mechanism apart properly.
 
 ## What it isn't, on purpose
 
-- **Not a meeting tool** — no chat, no hand-raise, no grids of faces.
-  It shows screens.
+- **Not a meeting tool** — no hand-raise, no grids of faces, no
+  scheduled anything. It shows screens; the chat it carries is a side
+  channel for "look at the top-left", gone when the room is.
 - **Not a recorder** — nothing is stored, transcoded, or replayable.
 - **Not peer-to-peer** — viewers never connect to each other, and
   nobody's upload carries more than their own share.

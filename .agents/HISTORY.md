@@ -6555,3 +6555,68 @@ click.
 
 Gates: client 452/452, server 205/205, e2e 10/10, typecheck PASS,
 lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · CHAT5 — the e2e that caught the badge, and the docs that say "chat"
+
+The closing slice: the chat across the served build with a real
+browser, and the first user-facing text to mention it. The e2e earned
+its keep before it passed — it found a bug every unit test had
+smiled at.
+
+**The bug.** Two pages, the guest types while the admin's chat is
+shut, and the admin's toggle should read "Chat — 1 unread". It read
+"Chat". The frame had arrived (watched on the websocket), the log had
+the row (the dock showed it once opened) — only the count was wrong.
+`applyChatMessage` numbers keys from 0, and `useRoomChat` derived the
+unseen as *newest key − key latched at the last close*, with 0 as its
+"nothing seen". The first message of a session was keyed 0 and read
+as already seen; three messages badged "2". The unit fixtures were
+hand-keyed from 1, so they never met the real fold's first key; the
+CHAT4 screenshot with "3" messages was read as a badge of 3 when it
+said 2. Re-basing keys to 1 only moved the collision — after a reset
+a fresh first message is keyed like the one just read.
+
+**The fix.** Latch the newest *entry object* at close, not its key:
+entries are immutable, the fold never rewrites one, and a reset mints
+new objects even for a replayed key — identity cannot collide. A
+latched entry that has since been cropped away means everything left
+is newer: all unseen, which is the truth. `entries.lastIndexOf(seen)`
+is a pointer scan, microseconds at the 10,000 cap, per `RoomLive`
+render — not per frame. CHAT2's fold is untouched. The regression
+test builds its log through the real `applyChatMessage`, fresh and
+after a reset; the fixtures that hand-key now keep identity across
+appends the way the fold does (a per-key ledger), with `freshLog` for
+resets, and a crop case joined.
+
+**The e2e** (`room.test.ts`, "a chat message badges a closed chat,
+the reply lands, and a phone gets the sheet"): guest types, Enter
+sends, the echo is the ack — the row is the guest's own, `(visitor)
+(you)`; the admin's toggle is collapsed, named "Chat — 1 unread",
+badged "1"; opening mounts the dock (no dialog, no X) with the row,
+and the name is plain "Chat" again; the admin's reply lands in the
+guest's open panel under "E2E Admin" with no visitor tag. A
+360×740 context joins: its log starts EMPTY — chat is never replayed
+to a late joiner, by spec, and the first draft of this test assumed
+otherwise — opens the sheet (a dialog at 324×666, 90% of the
+viewport, no dock), receives a message live, closes from the X, wears
+"Chat — 1 unread" for a message that arrived shut, reopens, and
+closes from a tap on the backdrop. Two e2e traps worth remembering: a
+manual `browser.newContext()` inherits the project's storageState
+unless handed an empty one (the admin would be "guest" too), and
+`pkill -f` from a harness shell matches the shell itself.
+
+**Docs.** `usage.md` gains a **Chat** section (where it sits, Enter /
+Shift+Enter, 500 chars of plain text, the badge and its 99+ cap with
+the exact count for screen readers, ephemeral by design — reload
+empties it, late joiners see nothing earlier, 10,000 kept per tab
+with one honest marker, the server logs that a message went through
+and never what it said — and a "not a backchannel" tip: no direct
+messages, everyone in the room reads everything). The "Not a meeting
+tool — no chat" line in `what-is-amphitheater.md` now says what it
+always meant: no hand-raise, no grids of faces, no scheduled
+anything — the chat is a side channel for "look at the top-left",
+gone when the room is. A README bullet. The docs never advertised the
+feature before this slice; now that it exists, they do.
+
+Gates: client 454/454, server 205/205, e2e 11/11, typecheck PASS,
+lint PASS (pre-existing warnings only).
