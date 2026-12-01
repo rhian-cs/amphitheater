@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LAYER_PROTOCOL_VERSION } from "@amphi/shared/layer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LAYER_LAUNCH_URL, LAYER_PROTOCOL_VERSION } from "@amphi/shared/layer";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
 import { useLayerAudio } from "./useLayerAudio";
 
@@ -81,5 +81,31 @@ describe("useLayerAudio connect policy", () => {
     expect(result.current.state).toBe("idle");
     expect(result.current.bridge).toBeNull();
     expect(ws.isClosed).toBe(true);
+  });
+
+  it("launches from absent through the bridge, and stops on disconnect", async () => {
+    const openUrl = vi.fn();
+    const { result } = renderHook(() =>
+      useLayerAudio({
+        ...daemonUp,
+        probe: async () => ({ status: "absent" as const }),
+        openUrl,
+      }),
+    );
+
+    act(() => result.current.connect());
+    await waitFor(() => expect(result.current.state).toBe("absent"));
+
+    // jsdom has no matchMedia: a fine pointer by default.
+    expect(result.current.canLaunch).toBe(true);
+
+    act(() => result.current.launch());
+    await waitFor(() => expect(result.current.state).toBe("launching"));
+    expect(openUrl).toHaveBeenCalledWith(LAYER_LAUNCH_URL);
+
+    act(() => result.current.disconnect());
+
+    expect(result.current.state).toBe("idle");
+    expect(FakeWebSocket.instances).toHaveLength(0);
   });
 });

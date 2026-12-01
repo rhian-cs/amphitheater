@@ -7228,3 +7228,81 @@ wizard — the exe stays where the user put it.
   maintainer's — the plan lists them. Defender posture unchanged in
   kind: an association, not persistence; signing + the FP submission
   remain the real remedies.
+
+## 2026-12-01 · BL3: the share dialog offers the launch — "Open Amphitheater Audio Layer"
+
+Third slice of the browser-launch series (BL1 `c9eba78`, BL2
+`b797aa1`), the client's half: when the probe reads absent, the
+pre-share dialog offers **Open Amphitheater Audio Layer**. The click
+navigates to `amphitheater://audio-layer`, the OS starts whichever
+daemon registered the scheme (BL2), and the bridge polls until it
+answers — then connects as usual and the picker replaces the offer.
+Settings gets the same button in BL4. Rulings riding BL0: the
+inert URL; coarse-pointer devices (phones — no daemon to start)
+never see the button; a 60 s budget at a 1 s poll (assumed,
+unobjected); the plan's copy table.
+
+- `shared/src/layer.ts`: `LAYER_LAUNCH_URL` — the TS mirror of the
+  Rust constant (`layerProtocol.test.ts` pins it; the golden fixture
+  pinned the Rust side in BL1).
+- `client/src/layer/launch.ts` (new): `canLaunchFromPage()` — false
+  only when `(pointer: coarse)` is the primary pointer;
+  feature-detected (node: no window; jsdom: no matchMedia).
+  `LAYER_LAUNCH_POLL_INTERVAL_MS` = 1000, `LAYER_LAUNCH_WAIT_MS` =
+  60_000. `waitForLayer(probe, { intervalMs, waitMs, signal })` —
+  pure time, fake timers in the tests: polls until ok, returns the
+  last answer once the budget is spent, rejects with the abort
+  reason; a probe still in flight when the abort lands does not
+  re-arm the timer.
+- `layerBridge.ts`: state `launching`; `launch()` — a no-op outside
+  `absent`; `openUrl(LAYER_LAUNCH_URL)` is the FIRST statement,
+  before any await (the browser's prompt needs the click's gesture
+  still live); then `waitForLayer` over the probe with the new `{
+  quick: true }` option — the default maps it to
+  SILENT_PROBE_TIMEOUT_MS, so no poll waits out a 90 s prompt that
+  cannot be pending; the permission is the one the flow last saw
+  (`probeOnce` remembers it — re-querying would cost the await the
+  gesture can't spare). ok → `openSocket()`, the socket half
+  `connectFlow` is now split into (`probeOnce` + `openSocket`);
+  budget spent → `absent` again (the user clicks again — the
+  navigation is NEVER retried on its own: Chrome's anti-flood
+  refuses a second request and the page would look broken);
+  `close()` aborts the wait → idle, and the flow sees the abort and
+  stays quiet; `connect()` during a launch returns the in-flight
+  promise. New dep `openUrl` (default `location.assign`); the
+  shared `daemonUp` test deps inject a no-op, so no test ever
+  navigates for real.
+- `useLayerAudio` returns `launch` + `canLaunch` (a device
+  property, read once); `LayerConnectProps` gains `onLaunch` +
+  `canLaunch` (required — RoomLive is the one producer; RoomStatus
+  and RoomHeader pass the object through untouched). `LayerConnect.tsx`:
+  `absent` = the revised note + (when `canLaunch`) the Open button +
+  the hint + the existing LNA-declined hint where it applies + Try
+  again; `launching` = "Waiting for the Audio Layer to start…" + Stop
+  connecting. The wait-with-a-way-out shape is one `WaitingBody`
+  shared with probing/connecting; `AbsentBody` is its own component
+  (rule 10: cases are components, the parent dispatches).
+- Copy (`en.json`): `room.live.share.layer.absent` revised in place
+  to "No Audio Layer is running on this computer."; new `open`,
+  `openHint`, `launching`. No key removed. The Settings keys
+  (`settings.layer.open` / `opening`, the `missing` revision) are
+  BL4's.
+- Tests: client **404** (388 at `b797aa1`): `launch.ts` 7 rows
+  (no window / no matchMedia / coarse; ok at once; polls on the
+  cadence; the budget spent stops; abort with a probe in flight; an
+  already-aborted signal), the bridge's 5 launch rows (navigates only
+  from absent; navigates once, synchronously, quick-polls, connects
+  once up; budget → absent with no socket; close() mid-wait → idle
+  and the poll stops; connect() during a launch is the same flow),
+  the hook's launch/stop row, and three dialog rows (the button and
+  hint when `canLaunch`, none without, the waiting body with Stop).
+  Two test bugs found by running them, not by review: a missing
+  `signal` argument (the abort test had nothing to abort — it timed
+  out) and `toBe` on an async function's promise (connect() adopts
+  the in-flight one — assert the behavior instead).
+- Gates: `pnpm typecheck` (shared, client, server, docs), `pnpm
+  lint` (nothing new), `pnpm test` (client 404, server 188). The
+  manual row is the maintainer's: daemon stopped → share dialog →
+  Open → the browser's prompt → the daemon starts → the picker
+  replaces the offer within a second or two. CONTEXT's client row and
+  Task 12 block updated.
