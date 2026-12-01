@@ -6457,3 +6457,101 @@ of `getByText` but not the matcher, so an expected string containing
 `\n` never matches — assert `textContent` for exact line breaks.
 Gates: client 425/425, server 205/205, typecheck PASS, lint PASS
 (pre-existing warnings only).
+
+## 2026-11-30 · CHAT4 — the mount: a toggle in the header, a dock or a sheet
+
+The chat is reachable: a toggle beside the roster, open while the tab
+lives, a red badge for the unseen, and the panel as a dock beside the
+stage on desktop or a ~90% sheet on phones — both shells in this one
+slice, so no interim commit hid the button on phones (rule 10).
+
+- `useRoomChat.ts` (at the `RoomLive` level, so it outlives the
+  `JoinedRoom` remount every reconnect blip brings): `RoomChat` =
+  `log`, `you`, `isOpen`, `unseenCount`, `toggle`, `close`, `send`.
+  Unseen is DERIVED, never counted in an effect: the newest entry's
+  key minus the key latched when the panel last closed. Open means
+  seen — even in a background tab — so arrivals while open never
+  count; a seen key newer than the log's newest (the session reset
+  the log) reads as zero. `send` is the session's `chat`.
+- `RoomHeader.tsx`: `ChatButton` on the `Popover` button's look (its
+  class string is now the exported `POPOVER_BUTTON_CLASS`),
+  `aria-expanded`, a `bg-red-600` badge capped at 99+ while the
+  accessible name says the exact count ("Chat — 150 unread") — the
+  badge is `aria-hidden`, the name is the truth. Beside the roster.
+- `useMediaQuery.ts` (beside `useStoredValue`): `matchMedia` +
+  `useSyncExternalStore`, one `MediaQueryList` per query cached for
+  the page's life. `JoinedRoom` asks it one question, `(min-width:
+  640px)` — Tailwind's `sm` — and mounts `ChatDock` or `ChatSheet`.
+  The shell is chosen by the query, never hidden with CSS: a shown
+  modal `<dialog>` makes the rest of the page inert even at
+  `display: none`. Crossing the breakpoint while open swaps shells;
+  the state is the owner's.
+- `ChatDock.tsx`: an `<aside aria-label="Room chat">` beside the
+  stage, `w-80` capped at 45vw (the stage keeps half the width at
+  640 px), title-only header — no X (§7 Q11): the button or Escape
+  closes, an outside click never does. The stage + dock row wraps
+  the existing stage `div` untouched.
+- `ChatSheet.tsx`: the native `<dialog>` on the ShareDialog pattern
+  (showModal on mount, `cancel` prevented and funneled to `close`,
+  backdrop click = target === currentTarget), `90vw × 90dvh`, X with
+  `aria-label` "Close chat". `p-0` with an inner flex column, so
+  no padding zone masquerades as backdrop and the dialog keeps the UA
+  `display: none` until opened.
+- i18n: `room.live.chat.{label, unread, close}`.
+
+**Q13 measured — the 10,000-row log in a real browser.** Harness: a
+temporary Vite page rendering `ChatPanel` with N synthetic rows,
+`flushSync` around the render, two `requestAnimationFrame`s to the
+next frame, driven by the repo's Playwright Chromium 153 headless on
+this machine; nothing of it is committed. First run, as CHAT3 had
+left it: an append at the cap cost **~1,560 ms** (1,000 rows: ~100 ms;
+mounting 10,000: ~2.1 s) — fifty times past the plan's ~30 ms bar
+and its "tens of milliseconds" estimate. Two causes, both per row
+per render: (1) `formatChatTime` built a fresh `Intl.DateTimeFormat`
+per call — `toLocaleTimeString` is ~46 µs a call against ~0.7 µs
+with a cached formatter, twenty thousand times per append; (2) every
+row was an un-memoized component, so each append re-rendered all
+10,000. Fixes: formatters cached per locale + options in
+`chatTime.ts`, and `ChatEntryRow` under `memo` (entries keep their
+identity across appends — the log only adds and crops — so a new
+message renders exactly one row). After, production build:
+
+| rows  | mount (one-off) | append at the cap, main thread | next frame |
+| ----- | --------------- | ----------------------------- | ---------- |
+| 1,000 | ~146 ms         | ~0.7 ms (max 0.9)             | ~33 ms     |
+| 5,000 | ~450 ms         | —                             | —          |
+| 10,000| ~650 ms         | **~4 ms (max 15 over 20)**    | ~70 ms     |
+
+Heap ≈ 50 MB and 60k DOM nodes at the cap (6 per row), as the plan
+estimated. Dev mode runs the same append at ~63 ms (dev React,
+unminified) — 15× slower, and the reason to measure the build. The
+one-off cost is mounting a log already at the cap when the panel
+opens (~650 ms; negligible below a thousand rows). Verdict: the plain
+keyed list stays — no `@tanstack/react-virtual`, no new dependency.
+
+Tests, 27 new: `useMediaQuery` (reads the match, follows the query
+live — a store change lands in a microtask, so `act` wraps the fake's
+`setMatches` — resubscribes on a new query, unsubscribes on unmount),
+`useRoomChat` (counts only while closed, a message present at start
+is unseen, open clears and arrivals while open never count, counting
+resumes from where it closed, a reset log isn't swallowed by an older
+seen key, toggle closes), `RoomHeader` (closed / open / badged / 99+
+with the exact name / 99 is the last number spelled out / the header
+never renders the log), `ChatSheet` (opens itself as a modal on
+mount, X / Escape-as-cancel / backdrop close, a content click does
+not), `RoomStatus` shells (closed: no dock or sheet; desktop: an
+`aside` beside the stage, no X, no dialog; phone: a dialog with an
+X, no dock; crossing the breakpoint swaps shells with the log
+intact; a draft from the dock reaches `send`; the dock closes on
+Escape; the frozen room under the banner keeps the toggle). The
+existing e2e suite (10/10) still passes against the new header and
+layout, and a throwaway Playwright script drove a real two-peer room
+through Enter-to-send, the badge, both shells, and Escape at 1280 /
+900 / 640 / 359 — the screenshots read as designed (640: dock at
+45vw, stage keeps the rest). Two e2e traps for CHAT5: a manual
+`browser.newContext()` inherits the project's storageState unless
+handed an empty one, and a deep-linked guest joins without a "Join"
+click.
+
+Gates: client 452/452, server 205/205, e2e 10/10, typecheck PASS,
+lint PASS (pre-existing warnings only).

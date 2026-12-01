@@ -9,6 +9,7 @@ import { useLayerAudio } from "../../layer/useLayerAudio";
 import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
 import { useRoomRenameSync } from "./useRoomRenameSync";
+import { useRoomChat } from "./useRoomChat";
 import { useShareSurvival } from "./useShareSurvival";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
@@ -17,6 +18,11 @@ export function RoomLive({ room }: { room: RoomView }) {
   const { share, start, stop, cancel, republish } = useScreenShare(
     session.media,
   );
+
+  // The chat's UI state (task 13) lives here, not in JoinedRoom: open
+  // panel and unseen count must survive the remount every reconnect
+  // blip brings, and last exactly as long as the tab does.
+  const chat = useRoomChat(session);
 
   // The navbar pencil owns renaming; while this page is live, a
   // rename must also reach the server or the roster goes stale.
@@ -60,6 +66,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         connection={session.connection}
         reconnect={session.reconnect}
         onRetry={session.retry}
+        chat={chat}
         share={share}
         watched={watched}
         onStartShare={() =>

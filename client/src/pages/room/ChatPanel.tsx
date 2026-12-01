@@ -47,7 +47,7 @@ export function ChatPanel({
   locale,
 }: {
   log: ChatLog;
-  you: PeerId;
+  you: PeerId | undefined;
   onSend: (text: string) => void;
   now?: number;
   locale?: string;

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PeerId } from "@amphi/shared/protocol";
 import type { ChatEntry } from "../../roomState";
@@ -9,15 +10,20 @@ import { VisitorTag } from "./VisitorTag";
  * `(visitor)` when the server says so, `(you)` on own lines — the time
  * right-aligned, the text below with its line breaks. Plain text only:
  * React escapes it, nothing is markup and nothing is linkified.
+ *
+ * Memoized: an entry object keeps its identity across appends (the log
+ * only ever adds and crops), `now` moves at midnight and `locale` with
+ * the UI language, so a new message re-renders exactly one row — the
+ * new one — instead of the whole retained log (CHAT4's measurement).
  */
-export function ChatEntryRow({
+export const ChatEntryRow = memo(function ChatEntryRow({
   entry,
   you,
   now,
   locale,
 }: {
   entry: ChatEntry;
-  you: PeerId;
+  you: PeerId | undefined;
   now: number;
   locale: string;
 }) {
@@ -47,4 +53,4 @@ export function ChatEntryRow({
       <p className="whitespace-pre-wrap break-words text-sm text-neutral-300">{entry.text}</p>
     </li>
   );
-}
+});

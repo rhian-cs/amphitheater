@@ -202,6 +202,9 @@
       "you": "(you)",
       "visitorTag": "(visitor)",
       "chat": {
+        "label": "Chat",
+        "unread": "Chat — {{count}} unread",
+        "close": "Close chat",
         "title": "Room chat",
         "placeholder": "Write a message…",
         "send": "Send",
