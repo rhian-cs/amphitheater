@@ -6620,3 +6620,55 @@ feature before this slice; now that it exists, they do.
 
 Gates: client 454/454, server 205/205, e2e 11/11, typecheck PASS,
 lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · CHAT6 — the dock resizes by its edge
+
+Maintainer's ask after the review pass: make the chat expandable by
+drag. The desktop dock gains a window splitter on its inner edge; the
+phone sheet stays at 90% — nothing to drag on a 360 px screen.
+
+- `chatDockWidth.ts` (pure): floor 240 px, ceiling 45% of the
+  viewport — the same cap the fixed dock's CSS had, so the default
+  (320) looks exactly as before at every width and the stage always
+  keeps the majority; arrow keys move the edge 16 px.
+- The width lives in `useRoomChat` beside `isOpen` (in memory, like
+  it), so it survives the dock unmounting on close AND `JoinedRoom`'s
+  remount on a reconnect blip. `RoomChat` gains `dockWidth`,
+  `dockMaxWidth`, `resizeDock`. The ask is clamped when made and
+  again in render, against the viewport NOW — a window shrink narrows
+  the dock rather than overflowing it, and growing back restores the
+  ask. That needs the viewport live: `useViewportWidth`
+  (`useSyncExternalStore` on `resize`, the `useMediaQuery` sibling).
+  The CSS cap (`max-w-[45vw]`) is gone; the DOM and the ARIA values
+  read the same number.
+- `ChatDock.tsx`: the column wrapper carries `style.width`; the
+  splitter (`role="separator"`, `aria-orientation="vertical"`,
+  focusable, `aria-valuenow/min/max`) straddles the inner edge OUTSIDE
+  the overflow-clipping box, so its hit area isn't cut; pointer
+  capture so the pointer may leave the strip mid-drag; left widens,
+  right narrows. Drag state is React state, and the body's
+  `cursor: col-resize` + `user-select: none` live in an effect with a
+  cleanup — an unmount mid-drag restores them. jsdom has no
+  `setPointerCapture`: optional-called. `preventDefault` on
+  pointerdown keeps the press from stealing focus or selecting text;
+  keyboards Tab to it. ArrowLeft/Right resize by the step; Escape
+  still closes. A hairline grip lights on hover, focus, and drag
+  (`group-data-dragging`).
+
+Tests, 15 new: `chatDockWidth` (3), `useViewportWidth` (3),
+`ChatDock` (7: the aside at the owner's width with the splitter
+announcing it, follows the width, a drag reports left-widens /
+right-narrows and the body styles come and go, a cancelled pointer
+ends the drag, a move without a press is nothing, arrow keys, Escape
+still closes), `useRoomChat` (+2: default and bounds; a viewport
+shrink narrows live and growing back restores). Component tests need
+`import "../../i18n"` — without it `t()` returns the key and no role
+query by name finds the element. The e2e (`room.test.ts`, "the chat
+dock widens by its splitter") is the only proof the dock ACTUALLY gets
+wider — jsdom has no layout: drag −160 → 480, +80 → 400, ArrowLeft →
+416, ArrowRight → 400, a sweep of −1200 stops at 576 with
+`aria-valuenow` 576 / `valuemax` 576 / `valuemin` 240. Screenshots at
+the ceiling and the floor read as designed (rows legible at 240).
+
+Gates: client 469/469, server 205/205, e2e 12/12, typecheck PASS,
+lint PASS (pre-existing warnings only).

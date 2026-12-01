@@ -263,10 +263,12 @@ function JoinedRoom({
       )}
 
       {/* The stage and the chat dock, side by side: the dock shrinks
-          the stage (capped at 45vw so the stage keeps at least half the
-          width at 640 px) and tiles reflow through the existing
-          container queries. The sheet is a modal dialog — fixed, over
-          everything — so its place in this row is only a mount point. */}
+          the stage (resizable by its splitter, 240 px to 45% of the
+          viewport so the stage keeps the majority — the width is
+          `chat.dockWidth`, clamped live) and tiles reflow through the
+          existing container queries. The sheet is a modal dialog —
+          fixed, over everything — so its place in this row is only a
+          mount point. */}
       <div className="mt-6 flex min-h-0 flex-1">
         <div className="relative flex min-h-0 flex-1 flex-col">
           {watched.length > 0 || share.phase === "sharing" ? (

@@ -205,6 +205,7 @@
         "label": "Chat",
         "unread": "Chat — {{count}} unread",
         "close": "Close chat",
+        "resize": "Resize chat",
         "title": "Room chat",
         "placeholder": "Write a message…",
         "send": "Send",

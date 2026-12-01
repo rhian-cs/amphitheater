@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { PeerId } from "@amphi/shared/protocol";
 import { currentYou, type ChatEntry, type ChatLog } from "../../roomState";
 import type { RoomSession } from "../../useRoomSocket";
+import { useViewportWidth } from "../../useViewportWidth";
+import { clampDockWidth, DEFAULT_DOCK_WIDTH, maxDockWidth } from "./chatDockWidth";
 
 /**
  * What the chat UI needs from its owner (RoomLive) — one object, so it
@@ -14,6 +16,14 @@ export type RoomChat = {
   isOpen: boolean;
   /** Arrivals since the panel was last open — 0 while it is open. */
   unseenCount: number;
+  /** The dock's width in px: what the reader asked for, clamped to
+   * the viewport (CHAT6). The sheet ignores it. */
+  dockWidth: number;
+  /** The ceiling `dockWidth` is clamped to at this viewport — the
+   * splitter's `aria-valuemax`. */
+  dockMaxWidth: number;
+  /** Widens or narrows the dock — clamped; in memory, like `isOpen`. */
+  resizeDock: (width: number) => void;
   toggle: () => void;
   close: () => void;
   /** The session's send: normalized and checked before the wire
@@ -52,6 +62,13 @@ export function useRoomChat(
    */
   const [seen, setSeen] = useState<ChatEntry | null>(null);
 
+  // The dock's width: what the reader asked for (clamped when they
+  // asked, against the viewport then), clamped again in render against
+  // the viewport now — so a window shrink narrows the dock instead of
+  // overflowing, and growing back restores the ask.
+  const [requestedDockWidth, setRequestedDockWidth] = useState(DEFAULT_DOCK_WIDTH);
+  const viewportWidth = useViewportWidth();
+
   const seenIndex = seen === null ? -1 : entries.lastIndexOf(seen);
   const unseenCount = isOpen ? 0 : entries.length - (seenIndex + 1);
 
@@ -65,6 +82,10 @@ export function useRoomChat(
     you: currentYou(connection),
     isOpen,
     unseenCount,
+    dockWidth: clampDockWidth(requestedDockWidth, viewportWidth),
+    dockMaxWidth: maxDockWidth(viewportWidth),
+    resizeDock: (width: number) =>
+      setRequestedDockWidth(clampDockWidth(width, viewportWidth)),
     toggle: () => (isOpen ? close() : setOpen(true)),
     close,
     send: chat,

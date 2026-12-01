@@ -111,7 +111,10 @@ quality and app-audio choices live in the share dialog.
 
 Beside the roster sits **Chat**. It opens a text panel — docked to
 the right of the stage on a desktop, a sheet over most of the screen
-on a phone — and stays open for as long as the tab does. **Enter**
+on a phone — and stays open for as long as the tab does. On a
+desktop, drag the panel's inner edge to widen or narrow it (or focus
+that edge and use the arrow keys); it never takes more than 45% of
+the window, so the stage keeps the majority. **Enter**
 sends, **Shift+Enter** starts a new line, and a message is plain
 text, up to 500 characters: no markup, no link previews, nothing a
 viewer's browser could be talked into running. The button closes it,

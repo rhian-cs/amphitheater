@@ -489,3 +489,65 @@ test("a chat message badges a closed chat, the reply lands, and a phone gets the
   await phoneContext.close();
   await guestContext.close();
 });
+
+/**
+ * CHAT6: the dock's splitter in a real browser — jsdom has no layout,
+ * so only here does the dock actually get wider. A drag on the edge
+ * (pointer capture: the pointer may leave the strip) moves the edge
+ * left to widen and right to narrow; ArrowLeft / ArrowRight do the
+ * same by keyboard, 16 px at a time; a drag past 45% of the viewport
+ * stops there, and the splitter tells a screen reader the same
+ * numbers it shows.
+ */
+test("the chat dock widens by its splitter — a drag, or the arrow keys", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+
+  const dock = page.getByRole("complementary", { name: "Room chat" });
+  const splitter = page.getByRole("separator", { name: "Resize chat" });
+  await expect(dock).toBeVisible();
+
+  const width = async () => {
+    const box = await dock.boundingBox();
+    expect(box).not.toBeNull();
+    return box!.width;
+  };
+  /** Drag the splitter by `dx` (negative = left = wider). */
+  const drag = async (dx: number) => {
+    const edge = (await splitter.boundingBox())!;
+    const y = edge.y + edge.height / 2;
+
+    await page.mouse.move(edge.x + edge.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2 + dx, y, { steps: 8 });
+    await page.mouse.up();
+  };
+
+  // The default is Tailwind's w-80.
+  await expect.poll(width).toBe(320);
+
+  // 160 px to the left: wider by 160. Then 80 px back to the right.
+  await drag(-160);
+  await expect.poll(width).toBe(480);
+  await drag(80);
+  await expect.poll(width).toBe(400);
+
+  // The keyboard: ArrowLeft widens by the step, ArrowRight narrows.
+  await splitter.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(width).toBe(416);
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(width).toBe(400);
+
+  // Swept far past 45% of the 1280 px viewport, it stops at 576 — the
+  // stage keeps the majority — and the splitter says so.
+  await drag(-1200);
+  await expect.poll(width).toBe(576);
+  await expect(splitter).toHaveAttribute("aria-valuenow", "576");
+  await expect(splitter).toHaveAttribute("aria-valuemax", "576");
+  await expect(splitter).toHaveAttribute("aria-valuemin", "240");
+});

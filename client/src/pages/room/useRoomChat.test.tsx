@@ -7,7 +7,16 @@ import type { RoomSession } from "../../useRoomSocket";
 import { useRoomChat, type RoomChat } from "./useRoomChat";
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setViewport(1024);
+});
+
+/** jsdom's innerWidth is a plain 1024 and never changes on its own. */
+function setViewport(width: number) {
+  Object.defineProperty(window, "innerWidth", { value: width, configurable: true });
+  act(() => window.dispatchEvent(new Event("resize")));
+}
 
 const SEND = vi.fn();
 
@@ -201,5 +210,36 @@ describe("useRoomChat (task 13)", () => {
 
     expect(hook.result.current.isOpen).toBe(false);
     expect(hook.result.current.unseenCount).toBe(0);
+  });
+
+  // CHAT6: the dock's width is the owner's state too — in memory,
+  // clamped when asked and again in render against the viewport now.
+  it("the dock starts at its default width and resizes within the bounds", () => {
+    const hook = renderChat(log());
+
+    expect(hook.result.current.dockWidth).toBe(320);
+    expect(hook.result.current.dockMaxWidth).toBe(461); // 45% of jsdom's 1024
+
+    act(() => hook.result.current.resizeDock(200));
+    expect(hook.result.current.dockWidth).toBe(240);
+
+    act(() => hook.result.current.resizeDock(900));
+    expect(hook.result.current.dockWidth).toBe(461);
+
+    act(() => hook.result.current.resizeDock(400));
+    expect(hook.result.current.dockWidth).toBe(400);
+  });
+
+  it("a viewport shrink narrows the dock live; growing back restores the ask", () => {
+    const hook = renderChat(log());
+
+    act(() => hook.result.current.resizeDock(400));
+
+    setViewport(640);
+    expect(hook.result.current.dockWidth).toBe(288);
+    expect(hook.result.current.dockMaxWidth).toBe(288);
+
+    setViewport(1024);
+    expect(hook.result.current.dockWidth).toBe(400);
   });
 });
