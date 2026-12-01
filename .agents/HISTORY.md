@@ -7065,3 +7065,72 @@ Still owed: the real-hardware no-dropout row, and the ~360 px
 eyeball of the picker's hint (automated e2e can't connect a layer).
 Then the maintainer's: the version bump (six `package.json` 0.4.1 →
 0.5.0), tag, push, release.
+
+## 2026-12-01 · BL1: the daemon takes a launch — bind first, quiet exit
+
+First slice of the browser-launch series (BL, plan at
+`.scratch/BROWSER-LAUNCH.md`, branch `browser-launch`): when no
+Audio Layer answers the probe, the web app will offer "Open
+Amphitheater Audio Layer", and the OS launches whichever daemon
+registered the `amphitheater://` scheme. BL0's rulings ride this
+entry (maintainer, chat 2026-12-01): scheme `amphitheater://`,
+launch URL `amphitheater://audio-layer`, INERT — no origin, no
+action; the 2026-11-02 pairing ruling stands (no dialog from the
+network, sites are added by hand from the tray); already running →
+quiet exit; no install wizard (the exe stays standalone); both
+surfaces (share dialog, Settings) get the button; touch-only
+devices get none; Linux self-registers exactly like Windows;
+DefaultIcon included; layer Cargo 0.1.0 → 0.2.0 with BL2.
+Assumed, unobjected (flagged in the plan): no tray toggle — the
+registration is silent on every start; poll budget 60 s / 1 s; the
+plan's copy table as written.
+
+- protocol.rs: `LAYER_LAUNCH_URL = "amphitheater://audio-layer"`
+  and `is_launch_url(&str)` — ASCII case-insensitive equality with
+  the constant and nothing else. The argument is web-page-controlled
+  input: never parsed, never logged raw (a stranger's argument logs
+  its LENGTH only — verified: a `SECRET` query value never reaches
+  the log). A trailing slash, a path, a query, the bare scheme are
+  all strangers. The golden fixture gains `launch_url`
+  (`the_launch_url_is_the_pinned_literal`); `shared/src/layer.ts`
+  gets its mirror in BL3. No wire change — protocol still 1.
+- main.rs: clap takes one optional positional `[URL]`; a launch
+  logs `launch: started from the browser (amphitheater://audio-layer)`
+  at info, a stranger's argument warns `unrecognized argument
+  ignored (N bytes)`, and either way the daemon starts normally —
+  the URL adds no behavior. Known side effect, accepted: a second
+  value after one `--allow-origin` used to be a clap error and now
+  lands in the positional, ignored with that warn (verified).
+  Two positionals are still a clap error.
+- server.rs: `serve()` binds BEFORE `AudioCore::start`, so a second
+  instance fails at the bind with nothing spun up and nothing to
+  tear down, and returns a typed `ServeError` (`Engine(String)` |
+  `Bind { addr, source }`, `is_port_in_use()` = `AddrInUse`)
+  instead of a `String`. main maps it: port in use → ONE warn
+  ("an Audio Layer is most likely already running — started twice,
+  or from the browser; this instance exits") and exit 0, where it
+  logged `fatal` and exited 1 before; every other failure is the
+  unchanged `fatal:` + exit 1. Honest limit, stated in the log:
+  a foreign program on 58823 now also exits 0 — invisible either
+  way on the GUI subsystem.
+- Tests: `is_launch_url` unit rows; the golden pin; integration
+  `a_second_instance_on_a_taken_port_fails_at_the_bind_before_the_engine_starts`
+  (the second serve() fails with `is_port_in_use()`, its mock
+  engine's `is_started()` stays false, the first daemon still
+  answers /health 200) and
+  `an_engine_that_fails_to_start_is_not_the_port_in_use_case`
+  (a `DeadEngine` → `ServeError::Engine`, never a quiet exit).
+- Gates, this Fedora box: `cargo fmt --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test` — 49
+  green (core unit 20, integration 22, golden 7; the baseline at
+  `5c7a8be` is 45 by attribute count — the "39" in CONTEXT's gate
+  line was a stale figure from an earlier tree). Manual rows
+  (scratch state dir, ports 58897–99): second instance exits 0
+  with the warn and no "listening" line; the launch URL logs the
+  browser line then starts normally; junk logs only its length; two
+  positionals error with exit 2.
+- The launch log lines sit after the "starting" line (inside the
+  runtime block) rather than before the runtime as the plan
+  sketched — the log then reads chronologically: starting → launch
+  → listening | exit. The Windows/Defender posture is untouched:
+  BL1 writes nothing to the OS (BL2 is that slice).

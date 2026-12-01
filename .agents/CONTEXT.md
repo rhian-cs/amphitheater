@@ -266,6 +266,28 @@ button is "Connect to the Desktop Audio Layer", the connect
 offer's legend matches the picker. Client-only: no wire, protocol,
 or daemon change — the server image is version alignment; all
 packages at 0.4.1 (layer Cargo its own 0.1.0).**
+**2026-12-01: browser-launch series (BL, plan at
+`.scratch/BROWSER-LAUNCH.md`; branch `browser-launch`) — the web
+app will offer "Open Amphitheater Audio Layer" when no daemon
+answers the probe, and the OS launches the daemon registered for
+`amphitheater://` (AL0 §10.5's deferred cold-start scheme,
+renamed). Rulings: launch URL `amphitheater://audio-layer`, INERT
+(no origin, no action — the 2026-11-02 pairing ruling stands);
+already running → quiet exit; no install wizard; both surfaces
+get the button; none on touch-only devices; Linux self-registers
+like Windows; DefaultIcon included; layer Cargo 0.1.0 → 0.2.0
+with BL2. BL1 landed 2026-12-01: `LAYER_LAUNCH_URL` +
+`is_launch_url` (protocol.rs; ASCII case-insensitive equality,
+never parsed, never logged raw; golden `launch_url`), clap takes
+one optional positional `[URL]` (a launch logs `launch: started
+from the browser`, a stranger's argument logs its length only;
+either way a plain start), and `serve()` binds BEFORE the engine
+with a typed `ServeError` (`Engine` | `Bind`, `is_port_in_use()`) —
+port in use → one warn + exit 0 (was `fatal` + exit 1). No wire
+change (protocol still 1). BL2 (OS registration + Cargo 0.2.0),
+BL3/BL4 (the client's button), BL5 (docs) follow. Layer cargo
+suites: 49 green (the earlier "39" was a stale count; 45 at
+`5c7a8be`).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

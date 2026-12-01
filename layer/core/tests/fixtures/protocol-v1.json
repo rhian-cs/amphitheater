@@ -209,5 +209,6 @@
     "protocol": 1
   },
   "busy_message": "layer busy: another client is connected",
-  "not_allowed_message": "origin not allowed"
+  "not_allowed_message": "origin not allowed",
+  "launch_url": "amphitheater://audio-layer"
 }

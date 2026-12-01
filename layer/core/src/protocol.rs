@@ -50,6 +50,28 @@ pub const LAYER_BUSY_MESSAGE: &str = "layer busy: another client is connected";
 /// it is a wire change: bump the protocol number on both sides.
 pub const LAYER_NOT_ALLOWED_MESSAGE: &str = "origin not allowed";
 
+/// The URL the web app navigates to when no Audio Layer answers the
+/// probe.
+///
+/// The OS runs whichever daemon registered the `amphitheater://`
+/// scheme and hands it this string as its only argument. Inert by
+/// ruling (2026-12-01): it names no origin and asks for nothing —
+/// the 2026-11-02 pairing ruling stands (sites are added by hand,
+/// from the tray) — so the daemon only recognizes it, to log why it
+/// started (see [`is_launch_url`]). Mirror of `LAYER_LAUNCH_URL` in
+/// `shared/src/layer.ts` and the protocol golden fixture.
+pub const LAYER_LAUNCH_URL: &str = "amphitheater://audio-layer";
+
+/// Whether a daemon argument is the launch URL.
+///
+/// An ASCII case-insensitive equality test and nothing else: the
+/// argument is web-page-controlled input, so it is never parsed and
+/// nothing is ever extracted from it — a trailing slash, a path, a
+/// query, the bare scheme are all strangers.
+pub fn is_launch_url(arg: &str) -> bool {
+    arg.eq_ignore_ascii_case(LAYER_LAUNCH_URL)
+}
+
 /// The frame codec's sanity ceiling for channels; anything above is
 /// junk and gets dropped.
 pub const MAX_CHANNELS: u32 = 16;
@@ -287,6 +309,32 @@ mod tests {
 
             // The padding bytes are NUL, inside the header.
             assert!(encoded[10 + id_len..header].iter().all(|b| *b == 0));
+        }
+    }
+
+    #[test]
+    fn the_launch_url_is_recognized_by_equality_only() {
+        // The page sends exactly the constant; scheme and host are
+        // case-insensitive by definition (RFC 3986 §3.1), so the
+        // comparison ignores ASCII case.
+        assert!(is_launch_url(LAYER_LAUNCH_URL));
+        assert!(is_launch_url("AMPHITHEATER://Audio-Layer"));
+
+        // Everything else is a stranger's argument — matched by
+        // equality, never parsed, so none of these can carry
+        // anything in.
+        for stranger in [
+            "amphitheater://audio-layer/",
+            "amphitheater://audio-layer/x",
+            "amphitheater://audio-layer?origin=https://amphi.example",
+            "amphitheater://",
+            "https://amphi.example/",
+            "",
+        ] {
+            assert!(
+                !is_launch_url(stranger),
+                "{stranger:?} must not count as a launch"
+            );
         }
     }
 }
