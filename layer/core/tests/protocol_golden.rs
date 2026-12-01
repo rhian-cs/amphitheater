@@ -6,7 +6,7 @@
 //! v1, and this file is what keeps the two halves from drifting.
 
 use amphitheater_layer_core::{
-    ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_NOT_ALLOWED_MESSAGE,
+    ClientMessage, DaemonMessage, LAYER_BUSY_MESSAGE, LAYER_LAUNCH_URL, LAYER_NOT_ALLOWED_MESSAGE,
     LAYER_PROTOCOL_VERSION, LayerHealth,
 };
 
@@ -19,6 +19,7 @@ struct Fixtures {
     health_body: serde_json::Value,
     busy_message: String,
     not_allowed_message: String,
+    launch_url: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -126,5 +127,18 @@ fn the_not_allowed_refusal_is_the_pinned_literal() {
         LAYER_NOT_ALLOWED_MESSAGE,
         fixtures().not_allowed_message,
         "not-allowed message must match the fixture"
+    );
+}
+
+#[test]
+fn the_launch_url_is_the_pinned_literal() {
+    // The page navigates to this exact URL (shared/src/layer.ts
+    // LAYER_LAUNCH_URL) and the daemon recognizes exactly this URL
+    // (protocol.rs `is_launch_url`) — a drifted literal would be a
+    // launch the daemon ignores. The fixture is the shared truth.
+    assert_eq!(
+        LAYER_LAUNCH_URL,
+        fixtures().launch_url,
+        "launch URL must match the fixture"
     );
 }

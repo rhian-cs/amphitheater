@@ -40,9 +40,9 @@ manifest (`.rsrc`) via `winresource` in `app/build.rs` — an
 unsigned, metadata-less cross-compiled exe is exactly what
 SmartScreen/AV heuristics flag hardest. The exe is still unsigned
 (reputation stays per-hash); Authenticode signing is a separate,
-pending decision. The manifest carries the comctl32-v6 dependency
-`dialogs.rs` documents as the prerequisite for ever restoring
-TaskDialog. The icon source is `brand/icon-512.png` (the brand
+pending decision. The manifest carries the comctl32-v6 dependency a
+native TaskDialog would need, should the Add-site input ever move
+off PowerShell. The icon source is `brand/icon-512.png` (the brand
 logo at 512, self-contained in this workspace): regenerate with
 `python3 tools/gen-tray-icons.py`
 (then `cargo fmt` — rustfmt wraps the generated array), which also
@@ -64,10 +64,11 @@ sites with `--allow-origin`).
   extension, and without any SNI host the daemon logs it and runs
   headless.
 - The Add-site input is the DE's own: zenity (GNOME) or kdialog
-  (KDE) on Linux; on Windows a classic dialog built from an
-  in-memory template (MessageBoxW has no input flavor, TaskDialog
-  needs a manifest — the AL4 lesson). No dialog tool available →
-  log, nothing added.
+  (KDE) on Linux; on Windows, PowerShell runs a static WinForms
+  script (`add-site.ps1`, `include_str!`d — nothing to quote,
+  nothing hand-rolled) and shows the OS's own input form; a notice
+  is the OS's own `MessageBoxW`. No dialog tool available → log,
+  nothing added. Every hop logs.
 - Logs: stdout plus the state dir's `layer.log` —
   `$XDG_DATA_HOME/amphitheater-audio-layer/` on Linux,
   `%APPDATA%\amphitheater-audio-layer\` on Windows ("Open logs…"
@@ -79,7 +80,52 @@ Installing the Linux build the way the AppImage installs:
     pnpm install:layer:linux
 
 (builds with the real engine, then `install/install-linux.sh`:
-~/.local/opt payload, ~/.local/bin link, menu entry + icon).
+~/.local/opt payload, ~/.local/bin link, menu entry — claiming the
+scheme — + icon).
+
+## Launching from the browser (BL1–BL2)
+
+A page can start the daemon. When nothing answers the health probe,
+the share dialog and Settings offer **Open Amphitheater Audio
+Layer**: a navigation to `amphitheater://audio-layer` — inert, no
+origin, no action (`LAYER_LAUNCH_URL` in `core/src/protocol.rs`,
+mirrored in `shared/src/layer.ts`). Two things make it work:
+
+- **The daemon takes a launch.** clap accepts one optional
+  positional `[URL]`: the launch URL, recognized by ASCII
+  case-insensitive equality — never parsed, never logged raw (a
+  stranger's argument logs its length only; either way a plain
+  start, logged `launch: started from the browser`). `serve()`
+  binds the port BEFORE the engine starts, and a port already in
+  use is one warn line and exit 0 — a second launch while the
+  daemon runs is quiet, never a second engine.
+- **The daemon registers itself** (`app/src/scheme.rs`) for
+  `amphitheater://` on every start, right after the bind — so only
+  the instance that became the daemon ever writes. Read-compare
+  first, write only on change, never fatal (a daemon that can't
+  register still works started by hand); every outcome a log line
+  (`Current` | `Written { previous }` | `Skipped`). Windows:
+  `HKCU\Software\Classes\amphitheater` — `(Default)` "URL:Amphitheater
+  Audio Layer Protocol", `URL Protocol`, `DefaultIcon` "<exe>,1",
+  `shell\open\command` "<exe>" "%1" — through the windows-sys
+  registry API directly: no reg.exe, cmd.exe or PowerShell, own
+  key only, never HKLM, never another scheme's key. Linux:
+  `$XDG_DATA_HOME/applications/amphitheater-audio-layer.desktop` with
+  `%u` and `MimeType=x-scheme-handler/amphitheater;`, plus a
+  best-effort `update-desktop-database`. An entry counts as current
+  when its Exec program resolves to the same file (symlinks
+  canonicalized — the installer's `~/.local/bin` link IS the
+  payload, so the installer's file is never rewritten) AND it
+  passes `%u` AND claims the MIME type; an older installer entry
+  without the MIME type is stale however right its path looks, and
+  is rewritten on the next start.
+
+The registration is an association, not persistence: it starts
+nothing by itself — no autostart, service or scheduled task (the
+v0.3.3 removal stands). It follows the exe when it moves: run it
+once from the new place and the entry is rewritten, logged with the
+previous command. Two copies on disk follow whichever ran last.
+The wire is unchanged (protocol still 1); Cargo 0.2.0 since BL2.
 
 ## Protocol compatibility
 

@@ -66,6 +66,14 @@ export const LAYER_BUSY_MESSAGE = "layer busy: another client is connected";
  *  number on both sides. */
 export const LAYER_NOT_ALLOWED_MESSAGE = "origin not allowed";
 
+/** The URL the page navigates to when no Audio Layer answers the
+ *  probe, so the OS starts whichever daemon registered the scheme
+ *  (BL2). Mirror of `LAYER_LAUNCH_URL` in
+ *  `layer/core/src/protocol.rs` (pinned in the protocol golden
+ *  fixture on both sides). Inert by ruling: no origin, no action —
+ *  the daemon matches it by strict equality and parses nothing. */
+export const LAYER_LAUNCH_URL = "amphitheater://audio-layer";
+
 /** The health probe URL (fetch, `targetAddressSpace: "loopback"`). */
 export function layerHealthUrl(port: number = LAYER_DEFAULT_PORT): string {
   return `http://127.0.0.1:${port}/health`;

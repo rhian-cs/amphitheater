@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LAYER_DAEMON_NAME,
   LAYER_DEFAULT_PORT,
+  LAYER_LAUNCH_URL,
   LAYER_PROTOCOL_VERSION,
   layerSubprotocol,
   decodeLayerFrame,
@@ -27,6 +28,9 @@ describe("layer urls + constants", () => {
     expect(layerSubprotocol()).toBe(`amphitheater-audio-v${LAYER_PROTOCOL_VERSION}`);
     expect(LAYER_PROTOCOL_VERSION).toBe(1);
     expect(LAYER_DAEMON_NAME).toBe("amphitheater-audio-layer");
+    // The Rust side pins the same literal (BL1); the OS starts the
+    // daemon on exactly this string — no path, no query, no slash.
+    expect(LAYER_LAUNCH_URL).toBe("amphitheater://audio-layer");
   });
 });
 

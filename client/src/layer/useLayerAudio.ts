@@ -10,13 +10,14 @@
  * the flow did open.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppAudioBridge } from "@amphi/shared/appaudio";
 import {
   createLayerConnection,
   type LayerConnectionDeps,
   type LayerConnectionState,
 } from "./layerBridge";
+import { canLaunchFromPage } from "./launch";
 import type { LayerPermission } from "./probe";
 
 export function useLayerAudio(deps: LayerConnectionDeps = {}): {
@@ -28,6 +29,10 @@ export function useLayerAudio(deps: LayerConnectionDeps = {}): {
   connect: () => void;
   /** The in-flight connect's exit: back to idle, silently. */
   disconnect: () => void;
+  /** Ask the OS to start the daemon (BL3) — the Open button. */
+  launch: () => void;
+  /** Whether this page can offer the launch (a fine pointer). */
+  canLaunch: boolean;
 } {
   const [state, setState] = useState<LayerConnectionState>("idle");
   const [bridge, setBridge] = useState<AppAudioBridge | null>(null);
@@ -76,11 +81,22 @@ export function useLayerAudio(deps: LayerConnectionDeps = {}): {
     connection.close();
   }, [connection]);
 
+  // The OS hand-off is the bridge's (it navigates synchronously,
+  // inside the click's gesture); a no-op outside absent.
+  const launch = useCallback((): void => {
+    void connection.launch();
+  }, [connection]);
+
+  // A property of the device, not of the render — read once.
+  const canLaunch = useMemo(() => canLaunchFromPage(), []);
+
   return {
     bridge,
     state,
     permission,
     connect,
     disconnect,
+    launch,
+    canLaunch,
   };
 }

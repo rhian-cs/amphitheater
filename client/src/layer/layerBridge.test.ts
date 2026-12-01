@@ -3,12 +3,17 @@ import type { DesktopAudioApp } from "@amphi/shared/appaudio";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
+  LAYER_LAUNCH_URL,
   LAYER_NOT_ALLOWED_MESSAGE,
   LAYER_PROTOCOL_VERSION,
   layerSubprotocol,
   encodeLayerFrame,
 } from "@amphi/shared/layer";
 import { FakeWebSocket } from "../testing/fakeWebSocket";
+import {
+  LAYER_LAUNCH_POLL_INTERVAL_MS,
+  LAYER_LAUNCH_WAIT_MS,
+} from "./launch";
 import { createLayerConnection, type LayerConnectionDeps } from "./layerBridge";
 import type { LayerPermission } from "./probe";
 
@@ -16,7 +21,8 @@ beforeEach(() => {
   FakeWebSocket.instances.length = 0;
 });
 
-/** The daemon always probes healthy and the browser always grants. */
+/** The daemon always probes healthy and the browser always grants.
+ *  openUrl is injected so no test ever touches location.assign. */
 const daemonUp: LayerConnectionDeps = {
   webSocket: FakeWebSocket as unknown as typeof WebSocket,
   permission: async () => "granted",
@@ -25,6 +31,7 @@ const daemonUp: LayerConnectionDeps = {
     daemonVersion: "0.1.0",
     protocol: LAYER_PROTOCOL_VERSION,
   }),
+  openUrl: () => {},
   log: () => {},
 };
 
@@ -333,6 +340,160 @@ describe("layer connection flow", () => {
 
     expect(connection.state).toBe("idle");
     expect(ws.isClosed).toBe(true);
+  });
+});
+
+describe("launch flow", () => {
+  /** A daemon the OS has not started yet: absent until `start()`. */
+  function startedLater() {
+    let up = false;
+
+    return {
+      probe: vi.fn(async () =>
+        up
+          ? { status: "ok" as const, daemonVersion: "0.2.0", protocol: 1 }
+          : { status: "absent" as const },
+      ),
+      start: () => {
+        up = true;
+      },
+    };
+  }
+
+  it("navigates only from absent — anywhere else there is nothing to launch", async () => {
+    const openUrl = vi.fn();
+    const connection = createLayerConnection({ ...daemonUp, openUrl });
+
+    await connection.launch();
+
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(connection.state).toBe("idle");
+  });
+
+  it("navigates once inside the click, polls quickly, connects once up", async () => {
+    vi.useFakeTimers();
+    try {
+      const daemon = startedLater();
+      const openUrl = vi.fn();
+      const connection = createLayerConnection({
+        ...daemonUp,
+        probe: daemon.probe,
+        openUrl,
+      });
+
+      await connection.connect();
+      expect(connection.state).toBe("absent");
+
+      const pending = connection.launch();
+      // Synchronous, before the first await: the navigation ran in
+      // the click's own task, where the browser's gesture is live.
+      expect(openUrl).toHaveBeenCalledTimes(1);
+      expect(openUrl).toHaveBeenCalledWith(LAYER_LAUNCH_URL);
+      expect(connection.state).toBe("launching");
+      // The poll is the quick probe — no 90 s prompt wait per ask.
+      expect(daemon.probe).toHaveBeenLastCalledWith("granted", { quick: true });
+
+      // The prompt, the exe starting… the daemon binds mid-wait.
+      await vi.advanceTimersByTimeAsync(LAYER_LAUNCH_POLL_INTERVAL_MS);
+      daemon.start();
+      await vi.advanceTimersByTimeAsync(LAYER_LAUNCH_POLL_INTERVAL_MS);
+
+      const ws = await nextSocket();
+      ws.open();
+      ws.receive({ type: "welcome", daemon: "0.2.0", protocol: 1 });
+      await pending;
+
+      expect(connection.state).toBe("connected");
+      expect(openUrl).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads absent again once the budget is spent — no socket, no retry", async () => {
+    vi.useFakeTimers();
+    try {
+      const openUrl = vi.fn();
+      const connection = createLayerConnection({
+        ...daemonUp,
+        probe: async () => ({ status: "absent" }),
+        openUrl,
+      });
+
+      await connection.connect();
+      const pending = connection.launch();
+      await vi.advanceTimersByTimeAsync(LAYER_LAUNCH_WAIT_MS);
+      await pending;
+
+      expect(connection.state).toBe("absent");
+      expect(openUrl).toHaveBeenCalledTimes(1);
+      expect(FakeWebSocket.instances).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("close() mid-wait returns to idle and the poll stops", async () => {
+    vi.useFakeTimers();
+    try {
+      const daemon = startedLater();
+      const openUrl = vi.fn();
+      const connection = createLayerConnection({
+        ...daemonUp,
+        probe: daemon.probe,
+        openUrl,
+      });
+
+      await connection.connect();
+      const pending = connection.launch();
+      expect(connection.state).toBe("launching");
+
+      connection.close();
+      await pending;
+
+      const polls = daemon.probe.mock.calls.length;
+      // The daemon comes up after the user gave up: nothing listens.
+      daemon.start();
+      await vi.advanceTimersByTimeAsync(LAYER_LAUNCH_WAIT_MS);
+
+      expect(connection.state).toBe("idle");
+      expect(daemon.probe).toHaveBeenCalledTimes(polls);
+      expect(FakeWebSocket.instances).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("connect() during a launch rides the same flow — no second navigation", async () => {
+    vi.useFakeTimers();
+    try {
+      const daemon = startedLater();
+      const openUrl = vi.fn();
+      const connection = createLayerConnection({
+        ...daemonUp,
+        probe: daemon.probe,
+        openUrl,
+      });
+
+      await connection.connect();
+      const pending = connection.launch();
+      const polls = daemon.probe.mock.calls.length;
+
+      // Not the same promise object (connect is async), but the same
+      // flow: no navigation, no probe, and both settle together.
+      const during = connection.connect();
+      expect(openUrl).toHaveBeenCalledTimes(1);
+      expect(daemon.probe).toHaveBeenCalledTimes(polls);
+      expect(connection.state).toBe("launching");
+
+      connection.close();
+      await Promise.all([pending, during]);
+
+      expect(connection.state).toBe("idle");
+      expect(FakeWebSocket.instances).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

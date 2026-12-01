@@ -21,6 +21,11 @@ export type LayerConnectProps = {
   onConnect: () => void;
   /** The pairing window's exit (only meaningful while connecting). */
   onDisconnect?: () => void;
+  /** Ask the OS to start the daemon (BL3) — the Open button. */
+  onLaunch: () => void;
+  /** Whether this page can offer the launch: a fine pointer. A
+   *  phone has no daemon to start, so it never sees the button. */
+  canLaunch: boolean;
 };
 
 export function LayerConnect({
@@ -28,6 +33,8 @@ export function LayerConnect({
   permission,
   onConnect,
   onDisconnect,
+  onLaunch,
+  canLaunch,
 }: LayerConnectProps) {
   const { t } = useTranslation();
 
@@ -41,6 +48,8 @@ export function LayerConnect({
         permission={permission}
         onConnect={onConnect}
         onDisconnect={onDisconnect}
+        onLaunch={onLaunch}
+        canLaunch={canLaunch}
       />
     </fieldset>
   );
@@ -51,6 +60,8 @@ function LayerConnectBody({
   permission,
   onConnect,
   onDisconnect,
+  onLaunch,
+  canLaunch,
 }: LayerConnectProps) {
   const { t } = useTranslation();
 
@@ -68,36 +79,34 @@ function LayerConnectBody({
       // the user to answer it — and the button is the way out of
       // the human-paced wait (the probe waits the prompt out).
       return (
-        <div className="flex flex-col gap-2">
-          <LayerNote>
-            {state === "probing" && permission !== "granted"
+        <WaitingBody
+          note={
+            state === "probing" && permission !== "granted"
               ? t("room.live.share.layer.promptPending")
-              : t("room.live.share.layer.connecting")}
-          </LayerNote>
-          {onDisconnect ? (
-            <LayerButton onConnect={onDisconnect}>
-              {t("room.live.share.layer.cancel")}
-            </LayerButton>
-          ) : null}
-        </div>
+              : t("room.live.share.layer.connecting")
+          }
+          onDisconnect={onDisconnect}
+        />
+      );
+
+    case "launching":
+      // The OS prompt is out there and the daemon is starting; the
+      // wait is the bridge's (up to a minute), Stop is the way out.
+      return (
+        <WaitingBody
+          note={t("room.live.share.layer.launching")}
+          onDisconnect={onDisconnect}
+        />
       );
 
     case "absent":
-      // No daemon heard — but "started it just now" is one click
-      // away from a fresh probe (click-only connecting means no
-      // page-load re-probe anymore). A browser that prompts without
-      // being queryable (Firefox 147–149) reads a declined prompt
-      // as absent — hedge the copy so the decline isn't buried.
       return (
-        <div className="flex flex-col gap-2">
-          <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>
-          {permission === "unsupported" ? (
-            <LayerNote>{t("room.live.share.layer.absentPromptHint")}</LayerNote>
-          ) : null}
-          <LayerButton onConnect={onConnect}>
-            {t("room.live.share.layer.retry")}
-          </LayerButton>
-        </div>
+        <AbsentBody
+          permission={permission}
+          canLaunch={canLaunch}
+          onConnect={onConnect}
+          onLaunch={onLaunch}
+        />
       );
 
     case "denied":
@@ -163,6 +172,69 @@ function LayerConnectBody({
 
 function LayerNote({ children }: { children: React.ReactNode }) {
   return <p className="text-neutral-400">{children}</p>;
+}
+
+/** A human-paced wait with a way out. */
+function WaitingBody({
+  note,
+  onDisconnect,
+}: {
+  note: string;
+  onDisconnect?: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <LayerNote>{note}</LayerNote>
+      {onDisconnect ? (
+        <LayerButton onConnect={onDisconnect}>
+          {t("room.live.share.layer.cancel")}
+        </LayerButton>
+      ) : null}
+    </div>
+  );
+}
+
+/** No daemon heard. Where the page can offer it, the OS starts the
+ *  daemon (BL3) — the hint covers the browser prompt and the one
+ *  case the button can't fix: the daemon never having been run
+ *  here, so nothing registered the scheme. Try again stays one
+ *  probe away either way. A browser that prompts without being
+ *  queryable (Firefox 147–149) reads a declined prompt as absent —
+ *  hedge the copy so the decline isn't buried. */
+function AbsentBody({
+  permission,
+  canLaunch,
+  onConnect,
+  onLaunch,
+}: {
+  permission: LayerPermission | "unknown";
+  canLaunch: boolean;
+  onConnect: () => void;
+  onLaunch: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-col gap-2">
+      <LayerNote>{t("room.live.share.layer.absent")}</LayerNote>
+      {canLaunch ? (
+        <>
+          <LayerButton onConnect={onLaunch}>
+            {t("room.live.share.layer.open")}
+          </LayerButton>
+          <LayerNote>{t("room.live.share.layer.openHint")}</LayerNote>
+        </>
+      ) : null}
+      {permission === "unsupported" ? (
+        <LayerNote>{t("room.live.share.layer.absentPromptHint")}</LayerNote>
+      ) : null}
+      <LayerButton onConnect={onConnect}>
+        {t("room.live.share.layer.retry")}
+      </LayerButton>
+    </div>
+  );
 }
 
 /** The permission-denied dead end: the fix is in site settings —

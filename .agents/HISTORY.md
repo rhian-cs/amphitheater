@@ -7065,3 +7065,369 @@ Still owed: the real-hardware no-dropout row, and the ~360 px
 eyeball of the picker's hint (automated e2e can't connect a layer).
 Then the maintainer's: the version bump (six `package.json` 0.4.1 →
 0.5.0), tag, push, release.
+
+## 2026-12-01 · BL1: the daemon takes a launch — bind first, quiet exit
+
+First slice of the browser-launch series (BL, plan at
+`.scratch/BROWSER-LAUNCH.md`, branch `browser-launch`): when no
+Audio Layer answers the probe, the web app will offer "Open
+Amphitheater Audio Layer", and the OS launches whichever daemon
+registered the `amphitheater://` scheme. BL0's rulings ride this
+entry (maintainer, chat 2026-12-01): scheme `amphitheater://`,
+launch URL `amphitheater://audio-layer`, INERT — no origin, no
+action; the 2026-11-02 pairing ruling stands (no dialog from the
+network, sites are added by hand from the tray); already running →
+quiet exit; no install wizard (the exe stays standalone); both
+surfaces (share dialog, Settings) get the button; touch-only
+devices get none; Linux self-registers exactly like Windows;
+DefaultIcon included; layer Cargo 0.1.0 → 0.2.0 with BL2.
+Assumed, unobjected (flagged in the plan): no tray toggle — the
+registration is silent on every start; poll budget 60 s / 1 s; the
+plan's copy table as written.
+
+- protocol.rs: `LAYER_LAUNCH_URL = "amphitheater://audio-layer"`
+  and `is_launch_url(&str)` — ASCII case-insensitive equality with
+  the constant and nothing else. The argument is web-page-controlled
+  input: never parsed, never logged raw (a stranger's argument logs
+  its LENGTH only — verified: a `SECRET` query value never reaches
+  the log). A trailing slash, a path, a query, the bare scheme are
+  all strangers. The golden fixture gains `launch_url`
+  (`the_launch_url_is_the_pinned_literal`); `shared/src/layer.ts`
+  gets its mirror in BL3. No wire change — protocol still 1.
+- main.rs: clap takes one optional positional `[URL]`; a launch
+  logs `launch: started from the browser (amphitheater://audio-layer)`
+  at info, a stranger's argument warns `unrecognized argument
+  ignored (N bytes)`, and either way the daemon starts normally —
+  the URL adds no behavior. Known side effect, accepted: a second
+  value after one `--allow-origin` used to be a clap error and now
+  lands in the positional, ignored with that warn (verified).
+  Two positionals are still a clap error.
+- server.rs: `serve()` binds BEFORE `AudioCore::start`, so a second
+  instance fails at the bind with nothing spun up and nothing to
+  tear down, and returns a typed `ServeError` (`Engine(String)` |
+  `Bind { addr, source }`, `is_port_in_use()` = `AddrInUse`)
+  instead of a `String`. main maps it: port in use → ONE warn
+  ("an Audio Layer is most likely already running — started twice,
+  or from the browser; this instance exits") and exit 0, where it
+  logged `fatal` and exited 1 before; every other failure is the
+  unchanged `fatal:` + exit 1. Honest limit, stated in the log:
+  a foreign program on 58823 now also exits 0 — invisible either
+  way on the GUI subsystem.
+- Tests: `is_launch_url` unit rows; the golden pin; integration
+  `a_second_instance_on_a_taken_port_fails_at_the_bind_before_the_engine_starts`
+  (the second serve() fails with `is_port_in_use()`, its mock
+  engine's `is_started()` stays false, the first daemon still
+  answers /health 200) and
+  `an_engine_that_fails_to_start_is_not_the_port_in_use_case`
+  (a `DeadEngine` → `ServeError::Engine`, never a quiet exit).
+- Gates, this Fedora box: `cargo fmt --check`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test` — 49
+  green (core unit 20, integration 22, golden 7; the baseline at
+  `5c7a8be` is 45 by attribute count — the "39" in CONTEXT's gate
+  line was a stale figure from an earlier tree). Manual rows
+  (scratch state dir, ports 58897–99): second instance exits 0
+  with the warn and no "listening" line; the launch URL logs the
+  browser line then starts normally; junk logs only its length; two
+  positionals error with exit 2.
+- The launch log lines sit after the "starting" line (inside the
+  runtime block) rather than before the runtime as the plan
+  sketched — the log then reads chronologically: starting → launch
+  → listening | exit. The Windows/Defender posture is untouched:
+  BL1 writes nothing to the OS (BL2 is that slice).
+
+## 2026-12-01 · BL2: the daemon registers `amphitheater://` — Cargo 0.2.0, installer follows
+
+Second slice of the browser-launch series (BL1 is `c9eba78`). The
+other half of the launch door: the OS needs something to run when a
+page navigates to `amphitheater://…`, and the daemon now registers
+itself on every start, right after the port is bound — so only the
+instance that actually becomes the daemon ever writes (a second
+launch exits at BL1's bind). Maintainer rulings riding BL0 (chat
+2026-12-01): silent self-registration on every start, no tray toggle
+(assumed, unobjected); Linux self-registers exactly like Windows;
+DefaultIcon included; layer Cargo 0.1.0 → 0.2.0 here; no install
+wizard — the exe stays where the user put it.
+
+- `layer/app/src/scheme.rs` (new, the app crate's first test module;
+  `main.rs` gains core's `cfg_attr(test, allow(expect/unwrap))`):
+  `ensure_registered(exe) -> Registration` (`Current` | `Written {
+  previous }` | `Skipped(reason)`, each with its log line — debug /
+  info naming the previous command / warn) and `register_this_exe()`,
+  called from main after `--allow-origin`. Read-compare first; write
+  only on change; never fatal (a daemon that can't register still
+  works started by hand).
+- Windows: `HKCU\Software\Classes\amphitheater` — `(Default)` =
+  "URL:Amphitheater Audio Layer Protocol", `URL Protocol` = "" (the
+  value the OS insists on), `DefaultIcon` = "<exe>,1",
+  `shell\open\command` = "<exe>" "%1" — through windows-sys
+  `Win32::System::Registry` directly (the one new feature; no new
+  crate): RegGetValueW for the read (a null buffer as the documented
+  size query, one unit of slack for an appended terminator; a
+  missing value is ERROR_FILE_NOT_FOUND = "not registered"),
+  RegCreateKeyW + RegSetValueExW for the write, an RAII RegKey that
+  closes on drop. Never reg.exe/cmd.exe/PowerShell, HKCU only, our
+  own key only, never HKLM or another scheme. RegCreateKeyW over
+  RegCreateKeyExW: the Ex form is gated behind the Win32_Security
+  feature for a pointer we'd pass as null anyway. The comparison is
+  ASCII case-insensitive — `current_exe()` casing can vary between
+  launches, and a re-cased exe must not read as a moved one.
+- Linux: `$XDG_DATA_HOME/applications/amphitheater-audio-layer.desktop`
+  (`Exec="<exe>" %u`, `MimeType=x-scheme-handler/amphitheater;`) plus
+  a best-effort `update-desktop-database` (exec'd directly; NotFound
+  is a debug line). An entry counts as current when its Exec program
+  resolves to the same file (symlinks canonicalized — the installer's
+  `~/.local/bin` link IS the payload, so the installer's file is
+  never rewritten), `%u` is passed through, AND the MIME type is
+  claimed — an older installer entry without the MIME type is stale
+  however right its path looks. Self-heal is the point: move the exe,
+  run it once, the registration follows (logged with the previous
+  command). Last run wins: two copies on disk follow whichever ran
+  last.
+- Pure helpers unit-tested on every host (8 rows: the exact Windows
+  strings, unspellable paths refused, case-insensitive match vs a
+  different path / extra args, the desktop entry's shape, `Exec=`
+  quoted-program parsing, staleness without MIME type / `%u` / after
+  a move, the installer symlink, and the Linux backend's write →
+  current → rewrite-on-move cycle against a scratch applications dir —
+  the real one is never touched). One test caught a real bug before
+  any gate did: `exec_target` split on whitespace before honoring
+  quotes, so a program path with a space came out truncated.
+- Cargo 0.1.0 → 0.2.0 (`layer/Cargo.toml`; Cargo.lock's two
+  workspace entries follow; build.rs's "0.1.0" comment de-numbered).
+  `/health`, the tray header and the VERSIONINFO read it.
+- `layer/install/install-linux.sh`: the entry gains `%u` + the
+  MimeType; the dead `desktop/build/icon.png` logo path →
+  `layer/brand/icon-512.png` (the 512px icon installs again); the
+  autostart/"Start with system" header comment and final say are
+  replaced by the browser-launch line.
+- Gates, this Fedora box: `cargo fmt --check`; `cargo clippy
+  --workspace --all-targets -- -D warnings`; `cargo test` 57/57 (app
+  8, core 20, integration 22, golden 7). NEW GATE for this crate:
+  `cargo xwin clippy -p amphitheater-layer-app --all-targets
+  --target x86_64-pc-windows-msvc -- -D warnings` — the registry
+  backend compiled against the real windows-sys 0.60 bindings on
+  this machine (the Windows target is installed; deps cache after
+  the first run). It caught four Windows-only dead-code /
+  unused-import errors the Linux gate cannot see (the helpers were
+  test-only while the backend rebuilt the same strings inline — now
+  one definition, the one the tests pin).
+- Manual rows, Fedora, all isolated (scratch XDG_DATA_HOME + state
+  dir, ports 58895–96; the maintainer's real tray daemon on 58823
+  and the real `~/.local/share` untouched — xdg-open passes the
+  scratch XDG_DATA_HOME through to the launched daemon): first run →
+  `Written (was unregistered)`; the `.desktop` as designed;
+  `xdg-mime query default x-scheme-handler/amphitheater` →
+  `amphitheater-audio-layer.desktop`; second run → `Current`, file
+  mtime unchanged; `/health` → 0.2.0; a moved exe → `Written (was
+  "<old>" %u)`; and END TO END: `xdg-open amphitheater://audio-layer`
+  ran the registered command WITH the URL — the daemon logged
+  `launch: started from the browser`, met the real daemon on 58823,
+  and took BL1's quiet exit.
+- Windows rows (the registry values, Default apps, Win+R, move →
+  self-heal, the Defender protocol on a clean VM) are the
+  maintainer's — the plan lists them. Defender posture unchanged in
+  kind: an association, not persistence; signing + the FP submission
+  remain the real remedies.
+
+## 2026-12-01 · BL3: the share dialog offers the launch — "Open Amphitheater Audio Layer"
+
+Third slice of the browser-launch series (BL1 `c9eba78`, BL2
+`b797aa1`), the client's half: when the probe reads absent, the
+pre-share dialog offers **Open Amphitheater Audio Layer**. The click
+navigates to `amphitheater://audio-layer`, the OS starts whichever
+daemon registered the scheme (BL2), and the bridge polls until it
+answers — then connects as usual and the picker replaces the offer.
+Settings gets the same button in BL4. Rulings riding BL0: the
+inert URL; coarse-pointer devices (phones — no daemon to start)
+never see the button; a 60 s budget at a 1 s poll (assumed,
+unobjected); the plan's copy table.
+
+- `shared/src/layer.ts`: `LAYER_LAUNCH_URL` — the TS mirror of the
+  Rust constant (`layerProtocol.test.ts` pins it; the golden fixture
+  pinned the Rust side in BL1).
+- `client/src/layer/launch.ts` (new): `canLaunchFromPage()` — false
+  only when `(pointer: coarse)` is the primary pointer;
+  feature-detected (node: no window; jsdom: no matchMedia).
+  `LAYER_LAUNCH_POLL_INTERVAL_MS` = 1000, `LAYER_LAUNCH_WAIT_MS` =
+  60_000. `waitForLayer(probe, { intervalMs, waitMs, signal })` —
+  pure time, fake timers in the tests: polls until ok, returns the
+  last answer once the budget is spent, rejects with the abort
+  reason; a probe still in flight when the abort lands does not
+  re-arm the timer.
+- `layerBridge.ts`: state `launching`; `launch()` — a no-op outside
+  `absent`; `openUrl(LAYER_LAUNCH_URL)` is the FIRST statement,
+  before any await (the browser's prompt needs the click's gesture
+  still live); then `waitForLayer` over the probe with the new `{
+  quick: true }` option — the default maps it to
+  SILENT_PROBE_TIMEOUT_MS, so no poll waits out a 90 s prompt that
+  cannot be pending; the permission is the one the flow last saw
+  (`probeOnce` remembers it — re-querying would cost the await the
+  gesture can't spare). ok → `openSocket()`, the socket half
+  `connectFlow` is now split into (`probeOnce` + `openSocket`);
+  budget spent → `absent` again (the user clicks again — the
+  navigation is NEVER retried on its own: Chrome's anti-flood
+  refuses a second request and the page would look broken);
+  `close()` aborts the wait → idle, and the flow sees the abort and
+  stays quiet; `connect()` during a launch returns the in-flight
+  promise. New dep `openUrl` (default `location.assign`); the
+  shared `daemonUp` test deps inject a no-op, so no test ever
+  navigates for real.
+- `useLayerAudio` returns `launch` + `canLaunch` (a device
+  property, read once); `LayerConnectProps` gains `onLaunch` +
+  `canLaunch` (required — RoomLive is the one producer; RoomStatus
+  and RoomHeader pass the object through untouched). `LayerConnect.tsx`:
+  `absent` = the revised note + (when `canLaunch`) the Open button +
+  the hint + the existing LNA-declined hint where it applies + Try
+  again; `launching` = "Waiting for the Audio Layer to start…" + Stop
+  connecting. The wait-with-a-way-out shape is one `WaitingBody`
+  shared with probing/connecting; `AbsentBody` is its own component
+  (rule 10: cases are components, the parent dispatches).
+- Copy (`en.json`): `room.live.share.layer.absent` revised in place
+  to "No Audio Layer is running on this computer."; new `open`,
+  `openHint`, `launching`. No key removed. The Settings keys
+  (`settings.layer.open` / `opening`, the `missing` revision) are
+  BL4's.
+- Tests: client **404** (388 at `b797aa1`): `launch.ts` 7 rows
+  (no window / no matchMedia / coarse; ok at once; polls on the
+  cadence; the budget spent stops; abort with a probe in flight; an
+  already-aborted signal), the bridge's 5 launch rows (navigates only
+  from absent; navigates once, synchronously, quick-polls, connects
+  once up; budget → absent with no socket; close() mid-wait → idle
+  and the poll stops; connect() during a launch is the same flow),
+  the hook's launch/stop row, and three dialog rows (the button and
+  hint when `canLaunch`, none without, the waiting body with Stop).
+  Two test bugs found by running them, not by review: a missing
+  `signal` argument (the abort test had nothing to abort — it timed
+  out) and `toBe` on an async function's promise (connect() adopts
+  the in-flight one — assert the behavior instead).
+- Gates: `pnpm typecheck` (shared, client, server, docs), `pnpm
+  lint` (nothing new), `pnpm test` (client 404, server 188). The
+  manual row is the maintainer's: daemon stopped → share dialog →
+  Open → the browser's prompt → the daemon starts → the picker
+  replaces the offer within a second or two. CONTEXT's client row and
+  Task 12 block updated.
+
+## 2026-12-01 · BL4: the Settings card offers the launch — Check again is the way out
+
+Fourth slice of the browser-launch series (BL1 `c9eba78`, BL2
+`b797aa1`, BL3 `56e648a`), the second surface: the Settings page's
+Audio Layer diagnostic, when nothing answers, offers **Open
+Amphitheater Audio Layer** next to *Check again*. Same mechanism as
+the share dialog (BL3), smaller shape: the card has no connection to
+ride — the click hands `amphitheater://audio-layer` to the OS and the
+card polls its own probe until the daemon answers. Rulings riding
+BL0: the inert URL; coarse-pointer devices never see the button; the
+60 s budget at a 1 s poll; the plan's copy table.
+
+- `LayerStatusCard.tsx`: `CardState` gains `"opening"`; new props
+  `openUrl` (default `location.assign` — tests inject a spy) and
+  `canLaunch` (default `canLaunchFromPage()`). The handler: the
+  navigation is the first statement, before any await; then
+  `waitForLayer` over the card's own `probe` prop (the silent 1.5 s
+  timeout — never a prompt's 90 s) → `ready` / back to `missing`.
+  The wait is kept in a ref with its AbortController; **Check again
+  ends it** (the plan's implementer's call: abort the wait rather
+  than disable the button — a user who dismissed the browser's prompt
+  wants a fresh look, not a longer wait), and so does unmount. The
+  Open button shows only in `missing` and `canLaunch`; the three
+  buttons share one class constant.
+- `launch.ts`, one hardening the card exposed: `waitForLayer`'s poll
+  had no try/catch, so a probe that THREW left the promise unsettled
+  forever — on the card that is a "Waiting…" with no way out, the
+  one shape rule 10 forbids. A throwing probe now reads `absent`
+  (probe.ts's rule for every failure; `probeLayer` itself never
+  throws, so production was not at risk — but the card depends on
+  the contract). Test row added.
+- Copy (`en.json`): `settings.layer.missing` revised in place to
+  "Not running — open it, or install it to share app audio."; new
+  `settings.layer.open`, `settings.layer.opening`. No key removed.
+  No hint on the card — the plan's table keeps the long hint to the
+  share dialog.
+- Tests: client **409** (404 at `56e648a`) — the card's 4 new rows
+  (no Open when `canLaunch` is false, folded into the missing row;
+  Open navigates once, synchronously, and the daemon is found; a
+  spent budget reads missing again with one navigation; Check again
+  ends the wait and the poll stops; unmount ends the wait) and the
+  launch.ts row for the throwing probe. The timer rows switch to
+  fake timers AFTER the first `findByRole` and BEFORE the click, so
+  the wait's poll is on the fake clock and the budget can be
+  advanced in `act`. Both abort rows verified by mutation: removing
+  either `endLaunchWait()` call fails exactly its row.
+- Gates: `pnpm typecheck`, `pnpm lint` (nothing new), `pnpm test`
+  (client 409, server 188). The manual row is the maintainer's:
+  daemon stopped → Settings → *Not running — open it…* + Open → the
+  browser's prompt → *Waiting for the Audio Layer to start…* → *The
+  Audio Layer is running.* + Test connection. CONTEXT's Task 12 block
+  and gate counts updated.
+
+## 2026-12-01 · BL5: the docs catch up — "Starting it from the browser", and the series closes
+
+Fifth and last slice of the browser-launch series (BL1 `c9eba78`,
+BL2 `b797aa1`, BL3 `56e648a`, BL4 `a055e94`): the words. No code
+changes — the two documents a user or the next agent reads, the
+manual checklist, and these records.
+
+- `docs/audio-layer.md`: a new "Starting it from the browser"
+  section between Getting it and Compatibility — the click, the
+  browser's prompt and the per-site "always allow" box (secure
+  origins), no button on phones; what makes it work, plainly: the
+  daemon registers itself for `amphitheater://` (every start, writes
+  only on change) and that this is an ASSOCIATION — for the user
+  only, no administrator, it does not start the daemon with the
+  computer, the launch address carries no site or instruction, a
+  running daemon quietly exits; the two locations; keep it at one
+  path (the registration follows a move; two copies follow whichever
+  ran last); the nothing-happens hint; the manual undo (regedit /
+  delete the file + update-desktop-database; quitting alone leaves
+  it). In passing, the page's two stale lines: the Windows asset is
+  a bare `.exe` (not a zip — the v0.3.1 SmartScreen lesson), and
+  the tray-menu sentence no longer lists start-with-system (gone at
+  v0.3.3). "How it works" points at the section.
+- `docs/usage.md`: the tip no longer calls the daemon Linux-only —
+  stale since the Windows cross-build.
+- `layer/README.md`: a new "Launching from the browser (BL1–BL2)"
+  section — the launch arg (`[URL]`, equality never parsed, logged
+  by length), bind-before-engine and the quiet exit, the
+  registration (`scheme.rs`: read-compare, write only on change,
+  never fatal; the Windows values through the windows-sys registry
+  API — no reg.exe/cmd.exe/PowerShell; the Linux entry's
+  current-ness rule: same file AND `%u` AND the MIME type), the
+  association-not-persistence note, the move, last-run-wins; the
+  installer's menu entry claims the scheme. Two stale claims fixed:
+  the Windows Add-site input is PowerShell running a static WinForms
+  script (`add-site.ps1`, `include_str!`d) and the OS's own input
+  form — not "a classic dialog built from an in-memory template";
+  and the manifest sentence no longer cites a TaskDialog note that
+  `dialogs.rs` doesn't have.
+- `.scratch/CAPTURE-CHECKLIST.md`: a "Browser launch (BL)" section
+  — setup (daemon quit, dev stack, scheme registered), 11 rows:
+  registration (Linux — done; Windows VM — open, with the Defender
+  protocol), the share dialog flow, prompt cancelled, site not
+  allowlisted, Stop connecting, daemon already running, Settings,
+  Firefox's remember box, touch-only, KDE. The AL4 section's two
+  start-with-system rows marked void.
+- CONTEXT's Task 12 block closed out. Rebased onto main after the
+  series (chat + multi-share in): the gate counts re-read client 535 /
+  server 223 — the per-slice counts above are as measured before it.
+  Gate: `pnpm --filter @amphi/docs build` (dead links) green; the
+  in-page anchor verified in the built HTML.
+
+Release notes — the maintainer's at tag time; a starting list:
+
+- The web app can now START the Audio Layer. When no daemon is
+  running, the share dialog and Settings offer "Open Amphitheater
+  Audio Layer": the browser's prompt, then the daemon starts and the
+  page connects. Phones never show the button.
+- The daemon registers itself for `amphitheater://` on every start
+  (Windows: `HKCU\Software\Classes\amphitheater`; Linux: a menu
+  entry claiming the scheme). It is an association, not persistence:
+  no autostart, nothing starts on its own. It follows the exe when
+  moved — keep it at one path. Details in docs/audio-layer.md.
+- A second start while the daemon runs is a quiet exit (the port is
+  bound before the engine starts), no longer an error.
+- Layer Cargo 0.1.0 → 0.2.0; `install:layer:linux` writes the menu
+  entry that claims the scheme (an older install self-heals on its
+  next start). Wire protocol unchanged (1).
+- Still open before a Windows release: the registration rows and
+  the Defender protocol on a clean VM (CAPTURE-CHECKLIST, "Browser
+  launch (BL)").

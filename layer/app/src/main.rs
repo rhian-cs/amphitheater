@@ -3,6 +3,8 @@
 // stdout becomes a dead sink there — Tee treats that as fine; the
 // log file is the trail.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+// Tests may use expect/unwrap; production code may not.
+#![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
 //! The Amphitheater Audio Layer daemon (Task 12). Everything
 //! interesting lives in `amphitheater-layer-core` and the sibling
@@ -15,7 +17,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use amphitheater_layer_core::{ServerConfig, ServerHandle, StatusSink, serve};
+use amphitheater_layer_core::{
+    LAYER_LAUNCH_URL, ServerConfig, ServerHandle, StatusSink, is_launch_url, serve,
+};
 use clap::Parser;
 
 #[cfg(feature = "engine")]
@@ -23,6 +27,7 @@ mod engine_ffi;
 
 mod dialogs;
 mod icons;
+mod scheme;
 mod tray;
 
 /// The OS-standard per-user data dir → the daemon's state
@@ -70,6 +75,12 @@ struct Cli {
     /// Run without the tray icon (the pairing dialog still works)
     #[arg(long)]
     no_tray: bool,
+
+    /// Started from the browser: the launch URL the OS handed over
+    /// (amphitheater://audio-layer). Recognized, never parsed — a
+    /// launch is a plain start.
+    #[arg(value_name = "URL")]
+    launch_url: Option<String>,
 }
 
 fn main() {
@@ -106,6 +117,8 @@ fn main() {
             state_dir.display()
         );
 
+        log_launch(cli.launch_url.as_deref());
+
         let status = StatusSink::channel();
         let config = ServerConfig {
             port: cli.port,
@@ -117,6 +130,20 @@ fn main() {
 
         let server = match serve(config).await {
             Ok(server) => server,
+            Err(err) if err.is_port_in_use() => {
+                // The quiet exit (BL1): an Audio Layer is most likely
+                // already running — started twice, or launched from
+                // the browser while the tray is up. The bind comes
+                // before the engine, so nothing was spun up and
+                // there is nothing to tear down: exit 0, at warn,
+                // with no "shutting down".
+                tracing::warn!(
+                    "port {} is already in use — an Audio Layer is most likely already \
+                     running (started twice, or from the browser); this instance exits",
+                    cli.port
+                );
+                return;
+            }
             Err(reason) => {
                 tracing::error!("fatal: {reason}");
                 std::process::exit(1);
@@ -128,6 +155,10 @@ fn main() {
             tracing::info!("gate: pre-allowed {origin}");
         }
 
+        // Only the instance that won the port gets here (BL1), so a
+        // second launch never re-registers (BL2).
+        scheme::register_this_exe();
+
         if cli.no_tray {
             tracing::info!("tray disabled (--no-tray)");
             run_headless(&server).await;
@@ -138,6 +169,29 @@ fn main() {
         tracing::info!("shutting down");
         server.shutdown().await;
     });
+}
+
+/// Why this instance was started — the browser-launch contract
+/// (BL1).
+///
+/// The OS runs the daemon with the page's URL as its only argument,
+/// and that argument is web-page-controlled input: it is recognized
+/// by [`is_launch_url`] and never logged raw, never parsed. A
+/// stranger's argument is ignored; either way the daemon starts
+/// normally — the URL adds no behavior.
+fn log_launch(launch_url: Option<&str>) {
+    match launch_url {
+        Some(arg) if is_launch_url(arg) => {
+            tracing::info!("launch: started from the browser ({LAYER_LAUNCH_URL})");
+        }
+        Some(arg) => {
+            tracing::warn!(
+                "launch: unrecognized argument ignored ({} bytes)",
+                arg.len()
+            );
+        }
+        None => {}
+    }
 }
 
 /// The tray loop: main as a dumb dispatcher (rule 10) — signals,

@@ -30,7 +30,9 @@ while a share is active.
   the browser's local-network-access prompt (if it shows one) is
   answered on that click — the dialog tells you to accept it while
   it waits, and explains what to do if it was declined. People who
-  skip the button never meet a permission prompt at all. Room
+  skip the button never meet a permission prompt at all. And if no
+  daemon is running at all, the dialog offers to start it — see
+  [Starting it from the browser](#starting-it-from-the-browser). Room
   visits never touch the daemon — its one client slot belongs to
   the tab that shares.
 - **Sites are added by hand, never prompted.** A site not yet on
@@ -52,14 +54,15 @@ while a share is active.
 The tray shows the brand icon at all times; its menu's status line
 says what's happening — *sharing: Firefox → your-site, for 3 min* —
 and carries the gate: allowed sites (Add site… plus per-site
-removal), start-with-system, open logs, quit.
+removal), open logs, quit.
 
 ## Getting it
 
 Ready-made binaries live on [the project's GitHub
 Releases](https://github.com/rhian-cs/amphitheater/releases) (while
 the repository is private, sign in to download): a Linux tar and a
-Windows zip, each with checksums.
+Windows program (`.exe`), each with a checksum. On Windows, keep the
+`.exe` somewhere permanent and run it from there — see below.
 
 From a source checkout, build and install on Linux:
 
@@ -77,6 +80,47 @@ pnpm install:layer:linux
 Build requirements are one package: `pipewire-devel` (Fedora) /
 `libpipewire-0.3-dev` (Debian). Building for Windows from Linux is
 documented in `layer/README.md`.
+
+## Starting it from the browser
+
+You don't have to start the daemon by hand first. When nothing is
+running, the share dialog and the Settings page offer **Open
+Amphitheater Audio Layer**: click it, and the browser asks whether
+to open the link (*Open Amphitheater Audio Layer?*) — choose *Open*,
+and the daemon starts and the page connects within a second or two.
+Chrome, Edge and Firefox can remember that choice for the site (the
+"always allow" box; it shows on secure origins — `https://…` and
+`localhost`), after which the click just works. The button never
+appears on a phone or tablet: there is no daemon there to start.
+
+What makes it work, plainly: the daemon registers itself with the
+operating system for the `amphitheater://` address scheme — on every
+start, but writing only when the entry is missing or out of date.
+That registration is an *association*, like a file type: it tells
+the OS "this program opens `amphitheater://` links", nothing more.
+It is written for your user only (no administrator password), it
+does **not** make the daemon start with your computer, and the
+launch address carries no site and no instruction — the daemon
+simply starts, or, if it is already running, quietly exits. Allowed
+sites are still added by hand from the tray, exactly as before.
+
+- Windows: `HKEY_CURRENT_USER\Software\Classes\amphitheater`
+- Linux: `~/.local/share/applications/amphitheater-audio-layer.desktop`
+
+Keep the program at one path. The registration follows the program
+when you move it — run it once from the new place and the OS entry
+is updated — so two copies on disk follow whichever ran last.
+
+If the browser's prompt never appears, or nothing connects after
+it: the daemon hasn't been run on this computer yet (run it once
+from where you keep it, then try again), or the browser was told
+not to open this kind of link — check the site's settings in the
+browser.
+
+To undo it: quit the daemon and delete the entry above — the key
+in `regedit` on Windows; the file on Linux, then
+`update-desktop-database ~/.local/share/applications`. Quitting
+alone leaves it in place — harmless, and the next start rewrites it.
 
 ## Compatibility
 

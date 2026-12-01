@@ -6,7 +6,9 @@
 # payload, ~/.local/bin link). Run via the root workspace script
 #   pnpm install:layer:linux
 # which rebuilds the binary first (with the real capture engine).
-# Autostart stays off — the tray's "Start with system" owns it.
+# The menu entry also claims the amphitheater:// scheme, so a browser
+# can launch the daemon (the daemon re-registers itself on start if
+# this entry is ever missing or stale).
 
 set -eu
 
@@ -38,21 +40,22 @@ else
     say "warning: app icon missing (layer/app/icons/app-32.png) — regenerate with tools/gen-tray-icons.py"
 fi
 
-logo="$root/../desktop/build/icon.png"
+logo="$root/brand/icon-512.png"
 if [ -f "$logo" ]; then
     cp -f "$logo" "$ICONS_DIR/512x512/apps/amphitheater-audio-layer.png"
 else
-    say "warning: brand logo missing (desktop/build/icon.png) — menu icon stays 32px only"
+    say "warning: brand logo missing (layer/brand/icon-512.png) — menu icon stays 32px only"
 fi
 
 cat > "$APPS_DIR/amphitheater-audio-layer.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=Amphitheater Audio Layer
-Exec="$BIN_LINK"
+Exec="$BIN_LINK" %u
 Icon=amphitheater-audio-layer
 Terminal=false
 Categories=Audio;AudioVideo;
+MimeType=x-scheme-handler/amphitheater;
 ENTRY
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -70,7 +73,7 @@ say "Installed Amphitheater Audio Layer:"
 say "  run from menu:  Amphitheater Audio Layer"
 say "  run from shell: $BIN_LINK"
 say "  logs + allowlist: \${XDG_DATA_HOME:-\$HOME/.local/share}/amphitheater-audio-layer/"
-say "  autostart: off by default — the tray's 'Start with system' toggles it."
+say "  browser launch: amphitheater:// links open $BIN_LINK"
 case ":$PATH:" in
   *":${BIN_LINK%/*}:"*) ;;
   *) say "  note: ${BIN_LINK%/*} is not on your PATH" ;;

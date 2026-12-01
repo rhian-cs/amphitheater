@@ -121,12 +121,69 @@ impl ServerHandle {
     }
 }
 
+/// Why [`serve`] refused to start — typed so the caller can tell the
+/// one benign case (the port is taken) from real failures.
+///
+/// A taken port is almost always an Audio Layer that is already
+/// running: started twice, or launched from the browser while the
+/// tray is up. That instance should exit quietly; everything else
+/// is a `fatal:`.
+#[derive(Debug)]
+pub enum ServeError {
+    /// The capture engine didn't start (the reason is the engine's).
+    Engine(String),
+    /// The loopback port couldn't be bound.
+    Bind {
+        addr: SocketAddr,
+        source: std::io::Error,
+    },
+}
+
+impl ServeError {
+    /// The port was taken (`AddrInUse`).
+    pub fn is_port_in_use(&self) -> bool {
+        matches!(
+            self,
+            ServeError::Bind { source, .. } if source.kind() == std::io::ErrorKind::AddrInUse
+        )
+    }
+}
+
+impl std::fmt::Display for ServeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ServeError::Engine(reason) => write!(f, "audio engine failed to start: {reason}"),
+            ServeError::Bind { addr, source } => write!(f, "bind {addr} failed: {source}"),
+        }
+    }
+}
+
 /// Binds 127.0.0.1 only (plan §5.2 — never LAN, never a wildcard)
 /// and serves until [`ServerHandle::shutdown`].
-pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
+///
+/// The bind comes FIRST, before the engine starts: a second instance
+/// fails right there with nothing spun up and nothing to tear down,
+/// and the caller can tell that case apart ([`ServeError`]).
+pub async fn serve(config: ServerConfig) -> Result<ServerHandle, ServeError> {
+    let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, config.port);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|source| ServeError::Bind {
+            addr: addr.into(),
+            source,
+        })?;
+
+    // Practically infallible after a successful bind; the same
+    // shape keeps the caller's handling single-branched.
+    let bound = listener.local_addr().map_err(|source| ServeError::Bind {
+        addr: addr.into(),
+        source,
+    })?;
+    tracing::info!("{} listening on {bound}", LAYER_DAEMON_NAME);
+
     let (core, engine_rx) = AudioCore::start(config.engine).map_err(|reason| {
         tracing::error!("audio engine failed to start: {reason}");
-        reason
+        ServeError::Engine(reason)
     })?;
     let core = Arc::new(core);
 
@@ -155,14 +212,6 @@ pub async fn serve(config: ServerConfig) -> Result<ServerHandle, String> {
         .route("/health", get(health))
         .route("/", get(session_endpoint))
         .with_state(state.clone());
-
-    let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, config.port);
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .map_err(|err| format!("bind {addr} failed: {err}"))?;
-
-    let bound = listener.local_addr().map_err(|err| err.to_string())?;
-    tracing::info!("{} listening on {bound}", LAYER_DAEMON_NAME);
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
     let server = tokio::spawn(async move {

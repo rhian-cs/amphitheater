@@ -10,7 +10,8 @@
 use std::time::Duration;
 
 use amphitheater_layer_core::{
-    AudioSource, EngineEvent, ServerConfig, ServerHandle, ServerState, mock_engine,
+    AudioSource, Engine, EngineEvent, EngineSink, ServeError, ServerConfig, ServerHandle,
+    ServerState, mock_engine,
     protocol::{
         AudioFrame, LAYER_BUSY_MESSAGE, LAYER_NOT_ALLOWED_MESSAGE, LAYER_PROTOCOL_VERSION,
         decode_frame, layer_subprotocol,
@@ -835,4 +836,86 @@ async fn a_foreign_subprotocol_is_refused_before_upgrade() {
     assert!(refused.is_err(), "not our tenant: no upgrade at all");
 
     let _ = daemon.server.shutdown().await;
+}
+
+/* BL1: bind first — the second instance is told apart ------------------ */
+
+/// An engine whose backend refuses to come up.
+struct DeadEngine;
+
+impl Engine for DeadEngine {
+    fn start(&mut self, _sink: EngineSink) -> Result<(), String> {
+        Err("no backend on this host".to_owned())
+    }
+
+    fn stop(&mut self) {}
+
+    fn list_sources(&self) -> Vec<AudioSource> {
+        Vec::new()
+    }
+
+    fn set_selected(&mut self, _ids: Vec<u32>) {}
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_second_instance_on_a_taken_port_fails_at_the_bind_before_the_engine_starts() {
+    // The browser-launch quiet exit rests on this: a daemon already
+    // owns the port (started twice, or launched from the browser
+    // while the tray is up), and the second serve() must fail at the
+    // bind — the one benign case — with nothing spun up. The first
+    // daemon keeps serving.
+    let daemon = spawn().await;
+    let port = daemon.server.local_addr.port();
+
+    let (engine, second) = mock_engine();
+    let refused = serve(ServerConfig {
+        port,
+        engine: Box::new(engine),
+        ..ServerConfig::default()
+    })
+    .await;
+
+    let err = match refused {
+        Err(err) => err,
+        Ok(_) => panic!("a taken port must refuse the bind"),
+    };
+
+    assert!(
+        err.is_port_in_use(),
+        "port-in-use is the benign case: {err}"
+    );
+    assert!(
+        !second.is_started(),
+        "bind first: the engine must never start"
+    );
+
+    let health = http_get(&daemon, "/health", None).await;
+    assert!(
+        health.contains("200"),
+        "the first daemon keeps serving: {health}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_fails_to_start_is_not_the_port_in_use_case() {
+    // The other arm of the caller's decision: a dead backend binds
+    // fine (ephemeral port) and fails at the engine — a real
+    // failure, never a quiet exit.
+    let refused = serve(ServerConfig {
+        port: 0,
+        engine: Box::new(DeadEngine),
+        ..ServerConfig::default()
+    })
+    .await;
+
+    let err = match refused {
+        Err(err) => err,
+        Ok(_) => panic!("a dead engine must refuse to start"),
+    };
+
+    assert!(
+        !err.is_port_in_use(),
+        "an engine failure is a real failure: {err}"
+    );
+    assert!(matches!(err, ServeError::Engine(_)));
 }

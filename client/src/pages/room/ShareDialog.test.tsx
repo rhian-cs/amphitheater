@@ -39,6 +39,8 @@ function layerOffer(
     state: "idle",
     permission: "unknown",
     onConnect: vi.fn(),
+    onLaunch: vi.fn(),
+    canLaunch: false,
     ...overrides,
   };
 }
@@ -102,6 +104,56 @@ describe("ShareDialog layer section", () => {
 
     expect(screen.getByText(/Connecting the Audio Layer…/)).toBeDefined();
     expect(screen.queryByText(/accept the prompt/u)).toBeNull();
+  });
+
+  it("offers the OS launch when absent and the page can launch", () => {
+    const layer = layerOffer({ state: "absent", canLaunch: true });
+    renderDialog(undefined, layer);
+
+    expect(
+      screen.getByText("No Audio Layer is running on this computer."),
+    ).toBeDefined();
+    expect(screen.getByText(/choose Open/u)).toBeDefined();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Amphitheater Audio Layer" }),
+    );
+    // The launch is its own gesture — never a probe in disguise.
+    expect(layer.onLaunch).toHaveBeenCalledTimes(1);
+    expect(layer.onConnect).not.toHaveBeenCalled();
+
+    // Try again stays a plain probe, beside the launch.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(layer.onConnect).toHaveBeenCalledTimes(1);
+    expect(layer.onLaunch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no launch where the page can't — a phone has no daemon to start", () => {
+    renderDialog(undefined, layerOffer({ state: "absent", canLaunch: false }));
+
+    expect(
+      screen.queryByRole("button", { name: "Open Amphitheater Audio Layer" }),
+    ).toBeNull();
+    expect(screen.queryByText(/choose Open/u)).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
+  });
+
+  it("waits while the OS starts the daemon, with a way out", () => {
+    const onDisconnect = vi.fn();
+
+    renderDialog(
+      undefined,
+      layerOffer({ state: "launching", onDisconnect }),
+    );
+
+    expect(
+      screen.getByText(/Waiting for the Audio Layer to start/u),
+    ).toBeDefined();
+    // Nothing to click but Stop: the wait is the bridge's.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop connecting" }));
+    expect(onDisconnect).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -324,7 +376,7 @@ describe("ShareDialog", () => {
       layerOffer({ state: "absent", permission: "unsupported" }),
     );
 
-    expect(screen.getByText(/No Audio Layer detected/u)).toBeDefined();
+    expect(screen.getByText(/No Audio Layer is running/u)).toBeDefined();
     expect(screen.getByText(/declined/u)).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -348,9 +400,7 @@ describe("ShareDialog", () => {
     cleanup();
     renderDialog(undefined, layerOffer({ state: "absent" }));
     expect(
-      screen.getByText(
-        "No Audio Layer detected on this computer — install it to share app audio.",
-      ),
+      screen.getByText("No Audio Layer is running on this computer."),
     ).toBeDefined();
 
     cleanup();

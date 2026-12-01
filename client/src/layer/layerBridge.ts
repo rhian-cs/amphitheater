@@ -20,9 +20,11 @@ import type {
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
+  LAYER_LAUNCH_URL,
   LAYER_NOT_ALLOWED_MESSAGE,
   protocolVerdict,
 } from "@amphi/shared/layer";
+import { waitForLayer } from "./launch";
 import { createAppFeed } from "./layerAppFeed";
 import {
   openLayerSocket,
@@ -30,6 +32,7 @@ import {
   type LayerSocketEvent,
 } from "./layerSocket";
 import {
+  SILENT_PROBE_TIMEOUT_MS,
   probeLayer,
   probeTimeoutMs,
   queryLayerPermission,
@@ -53,7 +56,10 @@ export type LayerConnectionState =
   /** The one version number (protocol), by direction. */
   | "daemon-outdated"
   | "client-outdated"
-  | "failed";
+  | "failed"
+  /** The page asked the OS to start the daemon (BL3); polling
+   *  until it answers or the launch budget runs out. */
+  | "launching";
 
 export type LayerConnection = {
   readonly state: LayerConnectionState;
@@ -61,6 +67,8 @@ export type LayerConnection = {
   readonly bridge: AppAudioBridge | null;
   /** The full connect flow; resolves when the state settles. */
   connect(): Promise<void>;
+  /** Ask the OS to start the daemon (BL3); a no-op outside `absent`. */
+  launch(): Promise<void>;
   /** Intentional teardown (unmount); a drop later reads "failed". */
   close(): void;
   onState(cb: (state: LayerConnectionState) => void): () => void;
@@ -76,8 +84,15 @@ export type LayerConnectionDeps = {
   clientVersion?: string;
   webSocket?: typeof WebSocket;
   /** The health probe; gets the permission state so the timeout
-   *  can wait out a pending local-network-access prompt. */
-  probe?: (permission: LayerPermission) => Promise<LayerProbeResult>;
+   *  can wait out a pending local-network-access prompt, and a quick
+   *  flag for the launch poll (no prompt can be pending there — a
+   *  poll must not hang). */
+  probe?: (
+    permission: LayerPermission,
+    options?: { quick?: boolean },
+  ) => Promise<LayerProbeResult>;
+  /** The OS hand-off for a launch; defaults to location.assign. */
+  openUrl?: (url: string) => void;
   /** Permission source; defaults to the real query. Asked up front,
    *  and again after an absent probe — a prompt denied mid-flight
    *  must not read as "no daemon". */
@@ -94,8 +109,14 @@ export function createLayerConnection(
     origin = typeof location === "undefined" ? "unknown" : location.origin,
     clientVersion = "web",
     webSocket,
-    probe = (permission) =>
-      probeLayer({ port, timeoutMs: probeTimeoutMs(permission) }),
+    probe = (permission, options) =>
+      probeLayer({
+        port,
+        timeoutMs: options?.quick
+          ? SILENT_PROBE_TIMEOUT_MS
+          : probeTimeoutMs(permission),
+      }),
+    openUrl = (url) => location.assign(url),
     permission: permissionSource = queryLayerPermission,
     connectTimeoutMs = 4000,
     log = (...args: unknown[]) => console.info("[layer]", ...args),
@@ -105,6 +126,11 @@ export function createLayerConnection(
   let bridge: AppAudioBridge | null = null;
   let socket: LayerSocket | null = null;
   let connecting: Promise<void> = Promise.resolve();
+  let launchAbort: AbortController | null = null;
+  // The permission the flow last saw — a launch's poll is asked
+  // after an absent answer, when re-querying would cost an await
+  // the click's gesture can't spare.
+  let lastPermission: LayerPermission = "unsupported";
 
   const stateSubs = new Set<(state: LayerConnectionState) => void>();
   const feed = createAppFeed();
@@ -200,8 +226,11 @@ export function createLayerConnection(
   /* The connect flow ----------------------------------------------- */
 
   const connect = async (): Promise<void> => {
-    // One flow at a time; a settled connect is a no-op.
-    if (state === "probing" || state === "connecting") return connecting;
+    // One flow at a time (a launch included); a settled connect is
+    // a no-op.
+    const inFlight =
+      state === "probing" || state === "connecting" || state === "launching";
+    if (inFlight) return connecting;
     if (state === "connected") return;
 
     connecting = connectFlow();
@@ -214,7 +243,7 @@ export function createLayerConnection(
     const permissionState = await permissionSource();
     if (permissionState === "denied") return setState("denied");
 
-    const probeResult = await probe(permissionState);
+    const probeResult = await probeOnce(permissionState);
 
     if (probeResult.status === "absent") {
       // A prompt denied mid-probe fails the fetch exactly like a
@@ -226,6 +255,61 @@ export function createLayerConnection(
       return setState("absent");
     }
 
+    await openSocket();
+  };
+
+  const probeOnce = (
+    permissionState: LayerPermission,
+  ): Promise<LayerProbeResult> => {
+    lastPermission = permissionState;
+
+    return probe(permissionState);
+  };
+
+  /** The OS hand-off (BL3): only absent has a daemon to launch.
+   *  The navigation runs before any await — the browser's prompt
+   *  needs the click's gesture still live — then the wait polls
+   *  until the daemon answers and the socket half takes over. The
+   *  navigation is never repeated on its own: Chrome's anti-flood
+   *  refuses a second request, so a spent budget reads absent and
+   *  the user clicks again. */
+  const launch = (): Promise<void> => {
+    if (state !== "absent") return Promise.resolve();
+
+    connecting = launchFlow();
+    return connecting;
+  };
+
+  const launchFlow = async (): Promise<void> => {
+    openUrl(LAYER_LAUNCH_URL);
+
+    const controller = new AbortController();
+    launchAbort = controller;
+    setState("launching");
+
+    try {
+      const result = await waitForLayer(
+        () => probe(lastPermission, { quick: true }),
+        { signal: controller.signal },
+      );
+
+      // close() won the race: it already set idle.
+      if (controller.signal.aborted) return;
+
+      if (result.status === "absent") return setState("absent");
+
+      await openSocket();
+    } catch (error) {
+      // The abort is the expected rejection; anything else is a
+      // probe that threw — surface it like a connect would.
+      if (!controller.signal.aborted) throw error;
+    } finally {
+      if (launchAbort === controller) launchAbort = null;
+    }
+  };
+
+  /** The socket half of the flow, shared by connect and launch. */
+  const openSocket = async (): Promise<void> => {
     setState("connecting");
 
     socket = openLayerSocket({
@@ -241,6 +325,11 @@ export function createLayerConnection(
   };
 
   const close = (): void => {
+    // A launch wait ends with the session; its flow sees the abort
+    // and leaves the idle below alone.
+    launchAbort?.abort();
+    launchAbort = null;
+
     socket?.close(); // silent by design — no "dropped" follows
     socket = null;
     teardownSession();
@@ -271,6 +360,7 @@ export function createLayerConnection(
       return bridge;
     },
     connect,
+    launch,
     close,
     onState(cb) {
       stateSubs.add(cb);

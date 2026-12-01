@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "amphitheater-layer-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "amphitheater-layer-core",
  "cc",
@@ -36,7 +36,7 @@ dependencies = [
 
 [[package]]
 name = "amphitheater-layer-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
