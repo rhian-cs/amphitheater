@@ -218,7 +218,12 @@ describe("peer link transitions (ROOM3 wire, ROOM5 icons)", () => {
 });
 
 describe("applyProducerEvent", () => {
-  const VIDEO: ProducerView = { peerId: "bbbb", producerId: "p1", kind: "video" };
+  const VIDEO: ProducerView = {
+    peerId: "bbbb",
+    shareId: "s1",
+    producerId: "p1",
+    kind: "video",
+  };
 
   it("adds new shares idempotently — welcome snapshot vs live race", () => {
     const once = applyProducerEvent([], { type: "new", producer: VIDEO });

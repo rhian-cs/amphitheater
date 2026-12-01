@@ -2,7 +2,7 @@
 import { SHARE_PROFILES } from "./shareProfile";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ServerMessage } from "@amphi/shared/protocol";
+import { isShareId, type ServerMessage } from "@amphi/shared/protocol";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
@@ -204,9 +204,7 @@ function fakeAudioBridge(): AppAudioBridge {
     getAudioApps: async () => [],
     refreshAudioApps: async () => [],
     onAudioApps: () => () => {},
-    startShareAudio: () => {},
-    stopShareAudio: () => {},
-    setAudioDataHandler: () => {},
+    openAudioTap: () => ({ setHandler: () => {}, close: () => {} }),
   };
 }
 
@@ -299,6 +297,15 @@ describe("startScreenShare", () => {
     expect((run.sent[3] as { kind: string }).kind).toBe("video");
     expect((run.sent[4] as { kind: string }).kind).toBe("audio");
     expect(run.transport.createOptions).toMatchObject({ id: "t1" });
+
+    // v7: the send transport is created FOR the share, under the id
+    // the share then exposes — a pattern-valid, non-empty string.
+    expect(run.sent[1]).toMatchObject({
+      type: "create-transport",
+      direction: "send",
+      shareId: share.shareId,
+    });
+    expect(isShareId(share.shareId)).toBe(true);
     expect(share.stream).toBe(stream);
   });
 
@@ -544,6 +551,13 @@ describe("republish (ROOM6: a restart is a fresh join)", () => {
       "produce",
       "produce",
     ]);
+
+    // The SAME share id rides the new identity: viewers' tiles key on
+    // it, so nothing blinks across the sharer's restart.
+    expect(secondWire.sent[3]).toMatchObject({
+      type: "create-transport",
+      shareId: share.shareId,
+    });
 
     // The capture never died — that is the whole point.
     expect(tracks.map((track) => track.stopped)).toEqual([false, false]);

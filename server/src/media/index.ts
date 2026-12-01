@@ -1,9 +1,4 @@
-import type {
-  MediaDirection,
-  MediaKind,
-  PeerId,
-  ProducerView,
-} from "@amphi/shared/protocol";
+import type { MediaKind, PeerId, ProducerView } from "@amphi/shared/protocol";
 import type { Worker } from "mediasoup/types";
 import { consume, stopConsume } from "./consume.js";
 import { produce, stopProduce } from "./produce.js";
@@ -16,13 +11,16 @@ import type {
   MediaOptions,
   MediaTeardown,
   ProduceOutcome,
+  StoppedProducer,
   TransportCreated,
+  TransportSpec,
 } from "./types.js";
 
 /**
  * The media SFU behind room signaling (task 4a). Shape decisions live
  * with the pieces that enforce them: one lazy worker + one router in
- * `routerResource.ts`, per-peer caps in the op files. The package is
+ * `routerResource.ts`, per-peer and per-share caps in the op files. The
+ * package is
  * socket-blind throughout — methods return plain outcomes, teardown
  * methods RETURN what closed — so the signaling layer
  * (`src/mediaSignaling/`) can do the fan-out; sockets stay with the
@@ -38,9 +36,9 @@ export function createMedia(opts: MediaOptions = {}) {
     createTransport: (
       roomId: string,
       peerId: PeerId,
-      direction: MediaDirection,
+      spec: TransportSpec,
     ): Promise<TransportCreated> =>
-      createTransport(state, router, roomId, peerId, direction),
+      createTransport(state, router, roomId, peerId, spec),
 
     connectTransport: (
       roomId: string,
@@ -72,7 +70,7 @@ export function createMedia(opts: MediaOptions = {}) {
       roomId: string,
       peerId: PeerId,
       producerId: string,
-    ): MediaTeardown | null => stopProduce(state, roomId, peerId, producerId),
+    ): StoppedProducer | null => stopProduce(state, roomId, peerId, producerId),
 
     consume: (
       roomId: string,
@@ -121,5 +119,6 @@ export type {
   MediaOptions,
   MediaTeardown,
   ProduceOutcome,
+  StoppedProducer,
   TransportCreated,
 } from "./types.js";

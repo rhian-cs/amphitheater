@@ -6672,3 +6672,396 @@ the ceiling and the floor read as designed (rows legible at 240).
 
 Gates: client 469/469, server 205/205, e2e 12/12, typecheck PASS,
 lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · MS1: share ids on the wire — protocol v7 (multi-share 1/5)
+
+First slice of the multi-share series (plan `.scratch/MULTI-SHARE.md`,
+branch `multi-share`, worktree `multi-share/`). Maintainer rulings
+that shaped it, same day: one send transport PER STREAM (over one per
+peer — the independent-pipeline argument won), a cap of five streams
+per sharer, app audio by client-side union select (the Audio Layer's
+wire is untouched — protocol stays 1, Cargo stays 0.1.0), Stop lives
+on each own tile, no overlapping app audio. Implementing, not yet
+reviewed — nothing here counts as landed.
+
+Why a wire change at all: a share was an implicit "the video + audio
+producers of one peer". Two streams from one peer need an identity of
+their own on both the produce path and every viewer.
+
+- `shared/protocol.ts` → v7. `create-transport` is a union now: a
+  send carries `shareId`, a recv never does (the parser rejects either
+  rule broken — a shareless send must not arrive as a silently
+  shareless transport). `ProducerView` and `new-producer` require
+  `shareId` (welcome snapshot + fan-out). `isShareId` pins the id to
+  1–64 of `[A-Za-z0-9_-]`: client-chosen, fanned out to every peer and
+  into log lines. New constants: `MAX_SHARES_PER_PEER = 5`, and
+  `share-limit-reached` joins the request-scoped media codes (honest
+  copy over "stop the current share first").
+- Server rules (`media/transport.ts`, `produce.ts`, `roomState.ts`):
+  a share is the set of producers under one `shareId`, LIVE while it
+  has at least one. Send create: refused while that share is live
+  (`already-shared`), refused past the cap (`share-limit-reached`),
+  and every EMPTY send transport is swept on the way in — only one
+  start is in flight per client, so an empty one is an abandoned
+  pipeline that could otherwise strand a transport per failed start.
+  Produce: one track per kind PER SHARE (scoped to the transport's
+  share). Stop: the last producer of a share retires THAT share's
+  transport, siblings keep theirs. The two directions have different
+  rules now, so each has its own gate; `openTransport` looks the peer
+  up again after the awaits (the old code held a pre-await reference).
+  `PeerTransport`/`PeerProducer` are unions/plain with the id, so the
+  op layer never needs an assertion. Logs: `share started` / `share
+  stopped` carry `shareId` (rule 6).
+- Client pipeline (`shareClient.ts`): each stream mints a
+  `crypto.randomUUID()` at start, rides it on the send create, and
+  reuses it on republish — viewers' tiles will key on it, so a
+  restart re-publishes under the SAME id.
+- **The limiter had to move.** The sliding window was 20 frames per
+  10 s, counted media frames and pings, and crossing it is FATAL (the
+  socket closes). A start is five frames and a stop two, so the cap
+  of five could not be used: the fifth start inside ten seconds got
+  the sharer kicked. `RATE_LIMIT_MAX_MESSAGES` 20 → 100, with the
+  arithmetic on the constant; a flood is still bounded at ten frames
+  a second. `ws.test.ts` now reads the constant instead of a literal
+  20 (it would have kept passing at the wrong number).
+- Incidental, flagged for veto: `roomSocket.ts`'s `new-producer`
+  mapping built the `ProducerView` by hand and DROPPED `targetFps` —
+  a share arriving live showed no declared target in its stats panel
+  while the welcome snapshot's did. Rewriting that mapping knowingly
+  dropping a field was not an option; the frame is now carried whole
+  and the handler test pins it. One line + one assertion to revert if
+  the maintainer prefers it as its own slice.
+- Tests: server 188 → 206 — `protocolFrames` (v7 parser pins incl.
+  malformed shapes), `mediaSignaling` (two streams side by side with
+  stopping one sparing the other; per-share kind uniqueness; a sixth
+  stream refused by name and a stopped one freeing the slot; the
+  existing share tests carry ids), new `produce.test.ts` +
+  `transport.test.ts` for what a socket can't observe (per-share
+  transport retirement, the empty-transport sweep, the cap, recv
+  rules unchanged). Client fixtures carry `shareId`; `shareClient.test`
+  pins the id on the frame and across a republish.
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 388/388, e2e 10/10 (the synthetic-canvas
+pipeline and the restart republish, both over v7 in a real browser).
+
+What this slice does NOT do yet, on purpose: the UI can still start
+only one stream (MS3b), and `watchClient` still groups tiles by
+`peerId` (MS2) — so with one stream the app behaves exactly as before.
+Versions: no package.json moves (release-time); `PROTOCOL_VERSION` 6
+means old clients get the clean upgrade error.
+
+## 2026-11-30 · MS2: a tile per share — viewers group by stream
+
+Second slice of multi-share (MS1 is `e3ae5b3`). Until now a viewer's
+tile WAS a sharer: `watchClient` grouped consumers by `peerId`, so a
+second stream from the same peer would have merged into the first
+tile's video track (one video element, last consumer wins). With the
+`shareId` MS1 put on every producer view, the grouping key becomes
+the pair (sharer, share) — nothing else moves.
+
+- `watchClient.ts`: `WatchedShare` gains a REQUIRED `shareId`; `emit()`
+  groups through a nested map (sharer → share → consumers) rather
+  than a composite key, so no delimiter trick is load-bearing. A
+  sharer's tiles stay adjacent in arrival order. `readStats()` is
+  built per group as before — pinned by test that one stream's
+  closure never reaches its sibling's consumers.
+- `ShareTiles.tsx`: React keys and the pin list are per `shareId`. The
+  name chip and the `connected` flag stay per PEER on purpose — two
+  tiles of one sharer show the same name, and a wobbled link marks
+  both. Pinning one of a sharer's two streams puts THAT stream on the
+  stage and the other in the strip; when a pinned stream stops, its
+  sibling does not inherit the stage just for sharing a sharer.
+- Tests: client 388 → 395. `watchClient.test` (two streams from one
+  sharer, each with its own video + audio; a video without audio is
+  its own tile; per-tile stats isolation; unwatching one stream
+  leaves the other standing and sends stop-consume for exactly its
+  two consumers). `ShareTiles.test` (two tiles under one name with no
+  duplicate-key warning; pin one of two; a stopped stream drops only
+  its own pin). Every hand-built `WatchedShare` fixture gained an id
+  — required, so the compiler found them all (21 in `ShareTile.test`,
+  2 in `RoomStatus.test`).
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 395/395, e2e 10/10.
+
+Not yet: the UI can still start only one stream (MS3b), so in the
+running app every sharer still has exactly one tile — this slice is
+the viewer half waiting for the sharer half.
+
+## 2026-11-30 · MS3a: the sharer's hook goes plural — UI unchanged
+
+Third slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`). The sharer
+side still ran one `ScreenShareState`; `useScreenShare` held one
+pipeline in a ref and one phase in state. It is now `useScreenShares`
+(the old hook and its suite are gone): a Map of live pipelines keyed
+by `shareId` is the source of truth, `shares: LiveShare[]` mirrors it
+for render in start order, and the attempt and the failure are their
+own state. Nothing the user can do changes yet — the controls still
+read one view, and the UI can still start only one stream.
+
+- `useScreenShares.ts`: `start()` is allowed while streams are live
+  and ignored while an attempt is in flight (ONE at a time, Cancel +
+  30 s watchdog as before). Every end — `stop(shareId)`, `stopAll`,
+  the browser's stop bar, a failed republish — leaves through the
+  pipeline's `onEnded`, the one exit (`retire`). `republish()` walks
+  the live streams sequentially, one pipeline at a time; a share
+  that fails is stopped (idempotently — shareClient already stopped
+  it) and lands the first code while its siblings still get their
+  turn. `failure` outlives a stream stopping and clears only when
+  the next attempt begins.
+- `toShareState(session)` derives the single view the controls take
+  (MS3b retires it): attempt → starting, failure → failed (Try
+  again, even beside a live stream), first stream → sharing, else
+  idle. `RoomLive` derives it and threads `sharing.shares` as
+  `selfStreams` through `RoomStatus` → `JoinedRoom` → `ShareTiles`,
+  which renders one veiled `SelfTile` per own stream, keyed by
+  `shareId`. The header's Stop calls `stopAll` for now.
+- `useShareSurvival` takes the collection: a terminal end stops ALL,
+  a fresh identity calls the collection's `republish` (which iterates
+  itself), and the seat resets when the LAST stream stops — a second
+  stream under the same seat never re-publishes, and one of two
+  stopping keeps the seat for the survivor.
+- Tightened, flagged: a STALE attempt's rejection is now dropped
+  whole. The old hook stopped a late success but still landed a late
+  failure (even `capture-cancelled` after the watchdog, which would
+  have wiped the failed state to idle). Cancel and the watchdog say
+  the last word — otherwise a red line would appear over a start the
+  user already abandoned, beside a live stream.
+- Tests: client 395 → 408. `useScreenShares.test.tsx` ports the eleven
+  single-share cases and adds eight under "several streams from one
+  sharer": a second start while live (own ids, first stays), stopping
+  one leaves the other, cancelling attempt 2 leaves share 1 (late
+  settle stopped), an ended track on share 1 leaves share 2, a failed
+  second attempt lands the code with the first still live, unmount
+  stops every stream, a stale failure is not news, republish walks
+  in order and one failure doesn't strand the rest — plus
+  `toShareState`'s ordering. `useShareSurvival.test` (+2),
+  `ShareTiles.test` (two own tiles, no key collision),
+  `RoomStatus.test` (the red line beside a live tile).
+- Lint: the unmount cleanup calls `stopAll()` + `releaseAttempt()`
+  instead of reading `ref.current` directly (oxlint's exhaustive-deps
+  heuristic); `settleAttempt` became a stable callback so the deps are
+  honest. Pre-existing warning on `ShareControls.tsx:14`
+  (`only-export-components`) verified present on the HEAD blob.
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 408/408, e2e 10/10.
+
+Not yet: MS3b — `ShareControls` reads the collection ("Share more
+screens" at ≥ 1 live, disabled at the cap with number-free copy),
+`SelfTile` gets its always-visible top-right Stop, the ordinal label,
+and the two-share e2e.
+
+## 2026-11-30 · MS3b: the visible feature — Share more screens, a Stop per tile
+
+Fourth slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`). The first slice a user can see: one sharer may now run
+up to MAX_SHARES_PER_PEER streams from the UI. The header's button
+never says Stop any more — each of the sharer's own tiles carries its
+own Stop — and every start opens the pre-share dialog afresh, so each
+stream picks its own quality (and, from MS4, its own app audio).
+
+- `useScreenShares.ts`: the MS3a bridge (`ScreenShareState` +
+  `toShareState`) is retired for `ShareSessionView` (the session's
+  `attempting`/`failure`/`shares`) + `ShareControl` + `toShareControl`,
+  the button's rule IN ORDER: attempt → Cancel (the escape hatch,
+  always first), the cap (≥ 5 live) → disabled "Stream limit
+  reached", failure → Try again (even beside a live stream), live →
+  "Share more screens", else "Share your screen". The cap outranks a
+  failure on record: if five read live here, the server's count is
+  the truth and a sixth can't start — the honest button is disabled.
+- `ShareControls`: takes `sharing`, renders the five controls; the
+  disabled limit button SAYS so in its label (number-free, no hover
+  needed). `onStop` is gone. `RoomHeader`/`RoomStatus` take `sharing`
+  instead of `share` + `selfStreams`; `RoomStatus.onStopShare(shareId)`
+  goes to the tiles (RoomLive wires `sharing.stop`; `stopAll` stays
+  the survival hook's). The failed line reads `sharing.failure`
+  directly — news whatever the button's state.
+- `SelfTile`: `onStop`, `ordinal`, `total`. The Stop is top-right,
+  size-8, ALWAYS visible (no opacity-0/pointer-events-none — rule
+  10), a sibling of the veil so it stays put while the veil lifts; the
+  veil now also lifts on `group-focus-within`, so the content is
+  checkable by keyboard before stopping. With several own tiles the
+  label takes an ordinal ("Your Stream · 2") and so does the Stop's
+  name. `ShareTiles` passes position among the own streams, both grid
+  and strip paths, through one `selfTile()` helper; a read-only layout
+  (no handler) renders no button.
+- i18n: `actionMore` ("Share more screens"), `limit` ("Stream limit
+  reached"), `yourStreamOrdinal`; BEYOND the plan's list, flagged:
+  `stopOrdinal` ("Stop sharing stream {{n}}") — two own tiles would
+  otherwise carry identical accessible names. `yourStream` moved up
+  beside its siblings (one definition, not two).
+- An old invariant reversed on purpose: "set-once by construction, no
+  path back in mid-share" (the dialog opened only from idle/failed).
+  The path back IN is the point of multi-share.
+- Rule 10, measured not assumed: the e2e runs the sharer's page at
+  360×740 throughout — no sideways scroll and the header button sits
+  inside the viewport in every state (Share more screens, the disabled
+  limit).
+- Tests: client 408 → 415. `ShareControls.test` (8: the five
+  controls, failure outranks Share more screens, the cap outranks a
+  failure, Cancel outranks everything); `RoomStatus.test` (Stop on the
+  tile reports `self-1`; two own tiles stop apart; Share more screens
+  opens the dialog afresh); `ShareTiles.test` (the Stop is outside the
+  veil, on the tile root, never hover-only; two own tiles keyed and
+  stopping apart); `useScreenShares.test` (`toShareControl`'s order,
+  the cap is the server's number). e2e 10 → 12: two injected canvas
+  shares from one page → a viewer sees two tiles, both receiving;
+  stopping one leaves one, ordinals drop; the cap: five disable the
+  button with number-free copy, a tile's Stop frees it. `roomRestart`
+  e2e now asserts the new model explicitly (Share more screens + the
+  tile's Stop) instead of leaning on the old name.
+
+Gates on the branch: typecheck + lint green (the pre-existing
+`only-export-components` warning on `ShareControls.tsx` only), server
+206/206, client 415/415, e2e 12/12.
+
+Not yet: MS4 — app audio per stream (the bridge's single `select` /
+  `setAudioDataHandler` is still one per client; apps tapped by a live
+  stream are not yet disabled in the next picker), MS5 — docs.
+
+## 2026-11-30 · MS4: app audio per stream — union select, client demux
+
+Fifth slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`, MS3b `2d225d4`). The maintainer's ruling (plan §E): no
+daemon change, no wire change. The daemon already holds a selection
+as a SET and tags every PCM frame with its `source_id`; both engines
+reconcile incrementally. What blocked several streams was the CLIENT
+contract — one handler, one selection, a `stopShareAudio()` that
+untapped everything — so that is all that moved.
+
+- `shared/src/appaudio.ts`: `openAudioTap(selection): AudioTap {
+  setHandler(cb | null), close() }` replaces `startShareAudio` /
+  `stopShareAudio` / `setAudioDataHandler`. `LAYER_PROTOCOL_VERSION`
+  stays 1, Cargo stays 0.1.0.
+- `layer/layerBridge.ts`: `createFrameGate` → `createTapRouter`.
+  Three rules, the whole policy: a frame reaches a tap only if the
+  tap claims its source AND has a handler; every open/close
+  re-selects the UNION ("all" if any tap is, else the deduplicated
+  ids in open order); the last close selects none. Unclaimed frames
+  — a stale union racing a close — are dropped. A drop tears every
+  tap down and a feeder's later `close()` sends nothing. Beyond the
+  plan, flagged: an UNCHANGED union is not re-sent. Stream B claiming
+  a subset of A's ids, opening or closing, leaves the wire quiet —
+  the engines' incremental reconcile is the no-dropout argument, and
+  not re-sending keeps it airtight.
+- `media/appAudio.ts`: the feeder opens ONE tap after its graph is up
+  and sinks into it in the same tick; `dispose()` closes only that
+  tap. Flagged, a latent bug the old contract carried into a
+  multi-stream world: `dispose()` called `stopShareAudio()` even when
+  the graph had failed BEFORE anything was tapped — a failed feeder
+  for stream B would have untapped stream A's audio on its way out.
+  By construction that can't happen now; a test pins it.
+- `LiveShare.audio`: the hook records each start's selection on the
+  live share (republish re-publishes the same capture, so a stream's
+  tap outlives a restart — nothing to redo).
+- The overlap rule: `useAppAudioChoice(bridge, shares)` maps the live
+  streams' selections through the CURRENT app list (a vanished or
+  churned app claims nothing; `mode: "all"` takes everything) into
+  `inUse` keys. The picker's taken rows are disabled, read unchecked
+  even if picked, and carry `room.live.share.audio.inUse` ("In another
+  stream" — kept short: at ~360 px the hint and the name share one
+  row, and the name truncates); `resolveAudioSelection` skips them, so
+  the next stream's selection excludes what's taken — everything
+  checked and taken is `none`, honestly. The persisted picks keep
+  the taken app for later streams (today's behavior).
+- Two test-side findings worth knowing: `fireEvent.click` dispatches
+  through a disabled input (testing-library), so the taken row's
+  `onChange` guards as well — the guarantee no longer depends on the
+  event source. And `useStoredValue`'s setter takes a value, not an
+  updater, so two `toggleApp` calls in one render clobber (the
+  closure reads a stale `picked`); unreachable from real clicks (one
+  render per click), left as is and out of scope.
+- Tests: client 415 → 433. `layerBridge.test` (two taps → one union
+  with the shared id deduplicated; closing one → the remainder; the
+  last → none; an unchanged union is not re-sent; an all-mode tap;
+  frames routed by sourceId, unclaimed dropped; a handler after
+  close is moot; a drop ends every tap). `appAudio.test` (one tap
+  per feeder; a failed graph opens no tap; a failed feeder never
+  touches a sibling's tap; two feeders close apart). `shareAudio.test`
+  (taken apps skipped even when checked). `useScreenShares.test` (the
+  selection rides on the live share). New `useAppAudioChoice.test`
+  (7: nothing live → nothing taken; taken + excluded; all checked and
+  taken → none; all mode; a vanished app; pooled claims; no bridge).
+  `ShareDialog.test` (the taken row: disabled, unchecked, hinted,
+  untappable; the free row fine). The three bridge fakes
+  (`shareClient.test`, `useScreenShares.test`, the feeder's) ported.
+- E2e: one run failed outright right after the unit gates; the
+  artifact was cleared by the passing re-run, and the next two runs
+  were 12/12 (19.8 s, 20.1 s). Not diagnosed — nothing in this slice
+  touches the browser path without a connected Audio Layer (the e2e
+  never connects one), so a harness boot race is the likelier story,
+  but that is a guess. Worth a glance if it recurs.
+
+Gates on the branch: typecheck + lint green (no new warnings), server
+206/206, client 433/433, e2e 12/12 (×2 after the transient).
+
+Not yet: the real-hardware row (plan: MS4 on real hardware — confirm
+no audible dropout on stream A when B starts and stops its taps; the
+engines say incremental, the ear confirms), the ~360 px check of the
+hint text in the picker (it wraps inside the row), and MS5 — docs.
+
+## 2026-11-30 · MS5: docs — several streams in the prose
+
+Last slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`, MS3b `2d225d4`, MS4 `263a4b2`). Prose only; the three
+docs pages are HEAD-dirty under prettier so every edit is
+hand-formatted (the delta count on each file matches HEAD's — the
+one extra on audio-layer.md is the `*…*` emphasis style the whole
+file already uses). Public-safe per the docs hygiene rule: no task
+numbers, no slice names, no internal paths — scanned.
+
+- `docs/usage.md`: the dialog comes up before every stream; Stop is
+  on each own tile and the header never stops anything (Share more
+  screens while live); **Your Stream · 2** with several; the "One
+  share per person" paragraph replaced by several-streams-at-once
+  (up to five, Stream limit reached, a failed second start reads Try
+  again beside the live tile); a sharer's two streams pin apart;
+  a restart keeps every live stream.
+- `docs/architecture/screensharing.md`: a share is one stream, a
+  sharer may run five; a tile per SHARE under one name; the sequence
+  carries `shareId` on create-transport and the new-producer
+  fan-out, with a paragraph on what the id rides and that each share
+  retires its own transport; five media error codes (the sixth-share
+  refusal included); the cap in "sane caps"; the Audio Layer tail
+  gets the union-and-demux sentence.
+- `docs/audio-layer.md`: several streams, each with its own picks;
+  an app a live stream taps is greyed out (In another stream); the
+  daemon holds the union so one stream's taps are never touched; the
+  privacy bullet says stopping one stream releases only its own.
+- `.scratch/CAPTURE-CHECKLIST.md` (untracked, shared): the stale
+  "red pulse You are sharing" row — copy that no longer exists —
+  corrected to the current UI; "one tile per sharer" → per share;
+  the Stop and double-click rows reworded; a new "Several streams
+  (v7)" section (second stream, stop one, stop bar, pin apart, the
+  cap, a failed second attempt, ~360 px, restart with two, and the
+  Audio Layer rows incl. the owed no-dropout check).
+
+Gates: docs build (VitePress) + typecheck green; no code touched.
+
+Rebased 2026-12-01 onto `main` (`c53102e`) after the chat branch
+landed — and chat had taken protocol 6 for its own wire change, so
+multi-share's bump is **7** (every "v6" in this series' comments, test
+names and bookkeeping reads v7; chat's stay 6). Resolved per slice:
+CONTEXT's three table rows (chat's prose + ours, spliced by hand each
+time), HISTORY (chat's entries first, ours after), `protocol.ts`'s
+version comment, the `protocolFrames`/`roomSocket` tests (both sides'
+fixtures kept), `RoomHeader`/`RoomStatus`/`RoomLive`/`ShareTiles`
+and their tests (chat's `chat` prop beside our `sharing`), and the
+e2e file (chat's two tests, then ours). Two things git could not see:
+chat's new `RoomHeader.test`/`RoomStatus.test` were written against the
+pre-MS3b API (`share`, `onStop`) and were adapted in MS3b; and a
+shared closing brace went missing in two files where both sides
+appended after one tail (`protocolFrames.test.ts`, `e2e/room.test.ts`)
+— the former folded into MS1 as a fixup; and chat's limiter test
+counted 20 frames from before MS1 moved `RATE_LIMIT_MAX_MESSAGES` to
+100 — it reads the constant now, folded into MS1 too. Final hashes:
+MS1 `e3ae5b3`, MS2 `fab897f`, MS3a `fe27d33`, MS3b `2d225d4`, MS4
+`263a4b2`, MS5 this commit. Gates at the tip: server 223 / client 514 /
+e2e 14/14 / typecheck + lint green.
+
+Still owed: the real-hardware no-dropout row, and the ~360 px
+eyeball of the picker's hint (automated e2e can't connect a layer).
+Then the maintainer's: the version bump (six `package.json` 0.4.1 →
+0.5.0), tag, push, release.

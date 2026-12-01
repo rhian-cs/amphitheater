@@ -2,6 +2,7 @@ import {
   type ChatSentMessage,
   MAX_CHAT_LENGTH,
   PROTOCOL_VERSION,
+  RATE_LIMIT_MAX_MESSAGES,
   type ErrorMessage,
   type PeerDisconnectedMessage,
   type PeerJoinedMessage,
@@ -533,7 +534,7 @@ describe("identity: display names + rename (2d)", () => {
     const { socket } = await joinRoom(roomId);
     const closeCode = nextClose(socket);
 
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < RATE_LIMIT_MAX_MESSAGES; i++) {
       socket.send(
         JSON.stringify({ type: "rename", displayName: `bold-lynx-${i}` }),
       );
@@ -552,7 +553,9 @@ describe("identity: display names + rename (2d)", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    expect(frames.filter((f) => f.type === "peer-renamed")).toHaveLength(20);
+    expect(frames.filter((f) => f.type === "peer-renamed")).toHaveLength(
+      RATE_LIMIT_MAX_MESSAGES,
+    );
     expect(frames.at(-1)).toEqual({
       type: "error",
       code: "rate-limited",
@@ -1180,7 +1183,7 @@ describe("chat relay (task 13)", () => {
       frames.push(JSON.parse(data.toString()));
     });
 
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < RATE_LIMIT_MAX_MESSAGES; i++) {
       socket.send(JSON.stringify({ type: "chat", text: `line ${i}` }));
     }
 
@@ -1188,7 +1191,9 @@ describe("chat relay (task 13)", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    expect(frames.filter((f) => f.type === "chat-sent")).toHaveLength(20);
+    expect(frames.filter((f) => f.type === "chat-sent")).toHaveLength(
+      RATE_LIMIT_MAX_MESSAGES,
+    );
     expect(frames.at(-1)).toEqual({ type: "error", code: "rate-limited" });
     expect(await closeCode).toBe(1008);
   });

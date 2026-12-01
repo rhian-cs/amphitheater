@@ -389,81 +389,67 @@ describe("the bridge surface", () => {
     ]);
   });
 
-  it("maps selection starts and stops onto select messages", async () => {
+  it("maps taps onto select messages — open selects, the last close selects none", async () => {
     const { bridge } = await connectBridge();
     const ws = FakeWebSocket.instances.at(-1) as FakeWebSocket;
 
-    bridge.startShareAudio({ mode: "ids", ids: ["5", "9"] });
+    const tap = bridge.openAudioTap({ mode: "ids", ids: ["5", "9"] });
     expect(JSON.parse(ws.sent.at(-1) ?? "")).toEqual({
       type: "select",
       mode: "ids",
       ids: ["5", "9"],
     });
 
-    bridge.stopShareAudio();
+    tap.close();
     expect(JSON.parse(ws.sent.at(-1) ?? "")).toEqual({
       type: "select",
       mode: "none",
     });
   });
 
-  it("delivers binary frames only while a share is tapping", async () => {
+  it("delivers frames only to a tapping tap with a handler", async () => {
     const { bridge } = await connectBridge();
     const ws = FakeWebSocket.instances.at(-1) as FakeWebSocket;
 
-    const frames: unknown[] = [];
-    bridge.setAudioDataHandler((frame) => frames.push(frame));
+    const tap = bridge.openAudioTap({ mode: "ids", ids: ["5"] });
+    const seen: unknown[] = [];
 
-    // Handler set, but no selection: policy says no frames.
-    ws.receiveBinary(
-      encodeLayerFrame({
-        sourceId: "5",
-        samples: new Float32Array([0.5, -0.5]),
-        channels: 2,
-        sampleRate: 48_000,
-      }),
-    );
-    expect(frames).toHaveLength(0);
+    // Open tap, no handler yet: nothing to deliver to.
+    ws.receiveBinary(frame("5"));
+    expect(seen).toHaveLength(0);
 
-    bridge.startShareAudio({ mode: "all" });
-    ws.receiveBinary(
-      encodeLayerFrame({
-        sourceId: "5",
-        samples: new Float32Array([0.5, -0.5]),
-        channels: 2,
-        sampleRate: 48_000,
-      }),
-    );
+    tap.setHandler((f) => seen.push(f));
+    ws.receiveBinary(frame("5"));
+    expect(seen).toHaveLength(1);
 
-    expect(frames).toHaveLength(1);
-    const frame = frames[0] as {
+    // A source the tap doesn't claim is not its business.
+    ws.receiveBinary(frame("9"));
+    expect(seen).toHaveLength(1);
+
+    const delivered = seen[0] as {
       sourceId: string;
       channels: number;
       sampleRate: number;
     };
-    expect(frame.sourceId).toBe("5");
-    expect(frame.channels).toBe(2);
-    expect(frame.sampleRate).toBe(48_000);
 
-    bridge.setAudioDataHandler(null);
-    ws.receiveBinary(
-      encodeLayerFrame({
-        sourceId: "5",
-        samples: new Float32Array([1]),
-        channels: 1,
-        sampleRate: 48_000,
-      }),
-    );
-    expect(frames).toHaveLength(1);
+    expect(delivered).toMatchObject({
+      sourceId: "5",
+      channels: 2,
+      sampleRate: 48_000,
+    });
+
+    tap.setHandler(null);
+    ws.receiveBinary(frame("5"));
+    expect(seen).toHaveLength(1);
   });
 
   it("drops malformed frames and unknown messages without dying", async () => {
     const { bridge } = await connectBridge();
     const ws = FakeWebSocket.instances.at(-1) as FakeWebSocket;
 
-    bridge.startShareAudio({ mode: "all" });
-    const frames: unknown[] = [];
-    bridge.setAudioDataHandler((frame) => frames.push(frame));
+    const seen: unknown[] = [];
+
+    bridge.openAudioTap({ mode: "all" }).setHandler((f) => seen.push(f));
 
     expect(() => ws.receiveBinary(new ArrayBuffer(3))).not.toThrow();
     expect(() => ws.receiveRaw("{not json")).not.toThrow();
@@ -475,6 +461,143 @@ describe("the bridge surface", () => {
         JSON.stringify({ type: "error", message: "engine hiccup" }),
       ),
     ).not.toThrow();
-    expect(frames).toHaveLength(0);
+    expect(seen).toHaveLength(0);
+  });
+});
+
+/** One binary frame off the daemon, for the given source. */
+function frame(sourceId: string): ArrayBuffer {
+  return encodeLayerFrame({
+    sourceId,
+    samples: new Float32Array([0.5, -0.5]),
+    channels: 2,
+    sampleRate: 48_000,
+  });
+}
+
+/** Every select message the socket has sent, parsed. */
+function selects(ws: FakeWebSocket) {
+  return ws.sent
+    .map((raw) => JSON.parse(raw) as { type: string })
+    .filter((message) => message.type === "select");
+}
+
+describe("taps (v7: several streams, one union)", () => {
+  async function connectBridge() {
+    const connection = createLayerConnection(daemonUp);
+    const pending = connection.connect();
+    const ws = await nextSocket();
+    ws.open();
+    ws.receive({ type: "welcome", daemon: "0.1.0", protocol: 1 });
+    await pending;
+
+    if (!connection.bridge) throw new Error("no bridge after welcome");
+    return { connection, ws, bridge: connection.bridge };
+  }
+
+  it("two taps → one union; closing one → the remainder; the last → none", async () => {
+    const { bridge, ws } = await connectBridge();
+
+    const a = bridge.openAudioTap({ mode: "ids", ids: ["5", "9"] });
+    const b = bridge.openAudioTap({ mode: "ids", ids: ["9", "70"] });
+
+    // The shared id is deduplicated — the daemon wants a set.
+    expect(selects(ws)).toEqual([
+      { type: "select", mode: "ids", ids: ["5", "9"] },
+      { type: "select", mode: "ids", ids: ["5", "9", "70"] },
+    ]);
+
+    b.close();
+    expect(selects(ws).at(-1)).toEqual({
+      type: "select",
+      mode: "ids",
+      ids: ["5", "9"],
+    });
+
+    a.close();
+    expect(selects(ws).at(-1)).toEqual({ type: "select", mode: "none" });
+  });
+
+  it("an unchanged union is not re-sent — A's taps are never touched because B came or went", async () => {
+    const { bridge, ws } = await connectBridge();
+
+    const a = bridge.openAudioTap({ mode: "ids", ids: ["5", "9"] });
+
+    // B's claim is a subset of A's: the union stays [5, 9].
+    const b = bridge.openAudioTap({ mode: "ids", ids: ["5"] });
+    expect(selects(ws)).toHaveLength(1);
+
+    b.close();
+    expect(selects(ws)).toHaveLength(1);
+
+    // An idempotent repeat, and a none-tap, change nothing either.
+    b.close();
+    bridge.openAudioTap({ mode: "none" });
+    expect(selects(ws)).toHaveLength(1);
+
+    a.close();
+    expect(selects(ws).at(-1)).toEqual({ type: "select", mode: "none" });
+  });
+
+  it("a tap in all mode takes the whole union, and gives it back on close", async () => {
+    const { bridge, ws } = await connectBridge();
+
+    bridge.openAudioTap({ mode: "ids", ids: ["5"] });
+    const all = bridge.openAudioTap({ mode: "all" });
+    expect(selects(ws).at(-1)).toEqual({ type: "select", mode: "all" });
+
+    all.close();
+    expect(selects(ws).at(-1)).toEqual({
+      type: "select",
+      mode: "ids",
+      ids: ["5"],
+    });
+  });
+
+  it("frames route by sourceId to every tap that claims them; unclaimed frames are dropped", async () => {
+    const { bridge, ws } = await connectBridge();
+    const a: string[] = [];
+    const b: string[] = [];
+
+    bridge
+      .openAudioTap({ mode: "ids", ids: ["5", "9"] })
+      .setHandler((f) => a.push(f.sourceId));
+    bridge
+      .openAudioTap({ mode: "ids", ids: ["9", "70"] })
+      .setHandler((f) => b.push(f.sourceId));
+
+    ws.receiveBinary(frame("5")); // A's alone
+    ws.receiveBinary(frame("9")); // claimed by both — the picker forbids overlap, the router doesn't care
+    ws.receiveBinary(frame("70")); // B's alone
+    ws.receiveBinary(frame("99")); // a stale union racing a close: dropped
+
+    expect(a).toEqual(["5", "9"]);
+    expect(b).toEqual(["9", "70"]);
+  });
+
+  it("a closed tap gets nothing, and a handler set after close is moot", async () => {
+    const { bridge, ws } = await connectBridge();
+    const seen: unknown[] = [];
+
+    const tap = bridge.openAudioTap({ mode: "all" });
+    tap.close();
+    tap.setHandler((f) => seen.push(f));
+
+    ws.receiveBinary(frame("5"));
+    expect(seen).toHaveLength(0);
+  });
+
+  it("a drop ends every tap — a feeder's later close() sends nothing", async () => {
+    const { connection, bridge, ws } = await connectBridge();
+    const tap = bridge.openAudioTap({ mode: "ids", ids: ["5"] });
+
+    // Not close() — the wire just vanished; the session is torn down.
+    ws.close();
+    expect(connection.state).toBe("failed");
+
+    const sent = selects(ws).length;
+
+    tap.close();
+    expect(selects(ws)).toHaveLength(sent);
   });
 });

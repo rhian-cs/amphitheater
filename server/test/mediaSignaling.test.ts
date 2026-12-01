@@ -196,12 +196,14 @@ function send(socket: WebSocket, message: object): void {
   socket.send(JSON.stringify(message));
 }
 
-/** Sharer setup: send transport connected, both kinds produced. */
+/** Sharer setup: a send transport for one share, connected, both
+ * kinds produced. Real clients mint a fresh id per stream. */
 async function startSharing(
   socket: WebSocket,
   next: Awaited<ReturnType<typeof frameReader>>,
+  shareId = "share-1",
 ) {
-  send(socket, { type: "create-transport", direction: "send" });
+  send(socket, { type: "create-transport", direction: "send", shareId });
   const created = await next("transport-created");
 
   send(socket, {
@@ -228,7 +230,7 @@ async function startSharing(
   });
   const video = await next("produced");
 
-  return { transportId: created.transportId, audio, video };
+  return { shareId, transportId: created.transportId, audio, video };
 }
 
 /** Viewer setup: caps loaded, recv transport connected. */
@@ -284,6 +286,12 @@ describe("media signaling (4a)", () => {
       viewer.welcome.producers.every((p) => p.peerId === sharer.welcome.you.id),
     ).toBe(true);
 
+    // Both tracks name the one stream they belong to (v7).
+    expect(viewer.welcome.producers.map((p) => p.shareId)).toEqual([
+      "share-1",
+      "share-1",
+    ]);
+
     // The sharer's declared fps target survives into the snapshot
     // (video carries it; audio declared none).
     const snapshotVideo = viewer.welcome.producers.find(
@@ -327,6 +335,7 @@ describe("media signaling (4a)", () => {
 
     const announcedVideo = await viewer.next("new-producer");
     expect(announcedVideo.peerId).toBe(sharer.welcome.you.id);
+    expect(announcedVideo.shareId).toBe("share-1");
     expect(announcedVideo.kind).toBe("video");
     expect(announcedVideo.targetFps).toBe(60);
   });
@@ -380,16 +389,16 @@ describe("media signaling (4a)", () => {
     await sharer.next("producer-closed");
 
     // The repro: share → stop → share again used to die right here
-    // with already-shared.
-    const reshare = await startSharing(sharer.socket, sharer.next);
+    // with already-shared. A real client mints a fresh id per stream.
+    const reshare = await startSharing(sharer.socket, sharer.next, "share-2");
 
     expect(reshare.transportId).not.toBe(share.transportId);
   });
 
-  it("a partial stop keeps the transport while the share is live", async () => {
+  it("a partial stop keeps the share's transport — a new one for that share is refused", async () => {
     const roomId = await createRoom();
     const sharer = await joinRoom(roomId, "bold-otter");
-    const share = await startSharing(sharer.socket, sharer.next);
+    const share = await startSharing(sharer.socket, sharer.next, "share-1");
 
     send(sharer.socket, {
       type: "stop-produce",
@@ -397,7 +406,11 @@ describe("media signaling (4a)", () => {
     });
     await sharer.next("producer-closed");
 
-    send(sharer.socket, { type: "create-transport", direction: "send" });
+    send(sharer.socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: share.shareId,
+    });
     const error = await sharer.next("error");
 
     expect(error.code).toBe("already-shared");
@@ -427,28 +440,172 @@ describe("media signaling (4a)", () => {
     expect((await viewer.next("peer-left")).peerId).toBe(sharer.welcome.you.id);
   });
 
-  it("rejects a second send transport while the share is live", async () => {
+  it("rejects a second send transport for a share while it is live", async () => {
     const roomId = await createRoom();
     const { socket, next } = await joinRoom(roomId, "bold-otter");
 
-    await startSharing(socket, next);
+    await startSharing(socket, next, "share-1");
 
-    send(socket, { type: "create-transport", direction: "send" });
+    send(socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "share-1",
+    });
     const error = await next("error");
 
     expect(error.code).toBe("already-shared");
   });
 
+  it("two streams from one sharer live side by side, and stopping one spares the other", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const first = await startSharing(sharer.socket, sharer.next, "share-a");
+
+    const viewer = await joinRoom(roomId, "quiet-falcon");
+
+    expect(viewer.welcome.producers.map((p) => p.shareId)).toEqual([
+      "share-a",
+      "share-a",
+    ]);
+
+    // Same peer, same kinds, a different stream: its own transport, and
+    // a fan-out that names ITS share.
+    const second = await startSharing(sharer.socket, sharer.next, "share-b");
+
+    expect(second.transportId).not.toBe(first.transportId);
+
+    const announced = [
+      await viewer.next("new-producer"),
+      await viewer.next("new-producer"),
+    ];
+
+    expect(announced.map((frame) => frame.shareId)).toEqual([
+      "share-b",
+      "share-b",
+    ]);
+    expect(announced.map((frame) => frame.producerId)).toEqual([
+      second.audio.producerId,
+      second.video.producerId,
+    ]);
+
+    // Stop the second stream: both of its tracks close room-wide…
+    send(sharer.socket, {
+      type: "stop-produce",
+      producerId: second.audio.producerId,
+    });
+    send(sharer.socket, {
+      type: "stop-produce",
+      producerId: second.video.producerId,
+    });
+
+    const closed = [
+      await viewer.next("producer-closed"),
+      await viewer.next("producer-closed"),
+    ];
+
+    expect(closed.map((frame) => frame.producerId).sort()).toEqual(
+      [second.audio.producerId, second.video.producerId].sort(),
+    );
+
+    // …and the first is untouched: its share still refuses a new
+    // transport, and a viewer can still subscribe to it.
+    send(sharer.socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "share-a",
+    });
+    expect((await sharer.next("error")).code).toBe("already-shared");
+
+    const recv = await prepareViewer(viewer.socket, viewer.next);
+
+    send(viewer.socket, {
+      type: "consume",
+      transportId: recv.transportId,
+      producerId: first.video.producerId,
+      rtpCapabilities: recv.rtpCapabilities,
+    });
+
+    expect((await viewer.next("consumed")).producerId).toBe(
+      first.video.producerId,
+    );
+  });
+
+  it("a share refuses a second track of its kind — a sibling stream may have one", async () => {
+    const roomId = await createRoom();
+    const sharer = await joinRoom(roomId, "bold-otter");
+    const first = await startSharing(sharer.socket, sharer.next, "share-a");
+
+    // Same share, second video: refused before mediasoup sees it.
+    send(sharer.socket, {
+      type: "produce",
+      transportId: first.transportId,
+      kind: "video",
+      rtpParameters: VP8(),
+    });
+    expect((await sharer.next("error")).code).toBe("already-shared");
+
+    // Another share's video is a different stream's business: the
+    // whole second pipeline lands (startSharing waits on each reply).
+    const second = await startSharing(sharer.socket, sharer.next, "share-b");
+
+    expect(second.video.producerId).not.toBe(first.video.producerId);
+  });
+
+  it("a sixth stream is refused by name, and a stopped one frees the slot", async () => {
+    const roomId = await createRoom();
+    const { socket, next } = await joinRoom(roomId, "bold-otter");
+
+    const live: Awaited<ReturnType<typeof startSharing>>[] = [];
+
+    for (const shareId of ["s1", "s2", "s3", "s4", "s5"]) {
+      live.push(await startSharing(socket, next, shareId));
+    }
+
+    send(socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "s6",
+    });
+    expect((await next("error")).code).toBe("share-limit-reached");
+
+    // Stop one stream completely…
+    send(socket, {
+      type: "stop-produce",
+      producerId: live[0]!.audio.producerId,
+    });
+    send(socket, {
+      type: "stop-produce",
+      producerId: live[0]!.video.producerId,
+    });
+    await next("producer-closed");
+    await next("producer-closed");
+
+    // …and the sixth has a slot again.
+    const sixth = await startSharing(socket, next, "s6");
+
+    expect(live.some((share) => share.transportId === sixth.transportId)).toBe(
+      false,
+    );
+  }, 15_000);
+
   it("replaces an abandoned send transport (nothing ever produced)", async () => {
     const roomId = await createRoom();
     const { socket, next } = await joinRoom(roomId, "bold-otter");
 
-    send(socket, { type: "create-transport", direction: "send" });
+    send(socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "abandoned-1",
+    });
     const first = await next("transport-created");
 
     // A pipeline that died before its first produce can never say
     // stop — the retry must get a fresh transport, not a refusal.
-    send(socket, { type: "create-transport", direction: "send" });
+    send(socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "abandoned-1",
+    });
     const second = await next("transport-created");
 
     expect(second.transportId).not.toBe(first.transportId);
@@ -577,7 +734,11 @@ describe("media signaling (4a)", () => {
     const roomId = await createRoom();
     const { socket, next } = await joinRoom(roomId, "bold-otter");
 
-    send(socket, { type: "create-transport", direction: "send" });
+    send(socket, {
+      type: "create-transport",
+      direction: "send",
+      shareId: "garbage-1",
+    });
     const created = await next("transport-created");
 
     send(socket, {

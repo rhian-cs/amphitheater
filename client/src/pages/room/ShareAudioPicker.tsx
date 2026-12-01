@@ -25,6 +25,10 @@ export type ShareAudioPickerProps = {
   /** Manual re-enumeration — the escape hatch when a stream raced
    *  the layer's boot enumeration (paused app, late start). */
   onRefresh: () => void;
+  /** App keys tapped by one of this sharer's live streams (v7):
+   *  those rows are disabled with a hint — no two streams tap the
+   *  same app — and read unchecked even if picked. */
+  inUse?: readonly string[];
 };
 
 /** Visual classes every peer span shares, whatever its state. */
@@ -35,21 +39,35 @@ const CONTROL_VISUAL_SHARED =
 function AppRow({
   app,
   checked,
+  taken,
   onToggle,
 }: {
   app: DesktopAudioApp;
   checked: boolean;
+  /** Tapped by a live stream (v7): disabled, unchecked, with a hint. */
+  taken: boolean;
   onToggle: (key: string) => void;
 }) {
+  const { t } = useTranslation();
   const key = audioAppKey(app);
 
   return (
     <li className="w-full">
-      <label className="flex w-full cursor-pointer items-center gap-2">
+      <label
+        className={
+          "flex w-full items-center gap-2 " +
+          (taken ? "cursor-not-allowed opacity-60" : "cursor-pointer")
+        }
+      >
         <input
           type="checkbox"
           checked={checked}
-          onChange={() => onToggle(key)}
+          disabled={taken}
+          // Disabled already blocks a real click; the guard makes it
+          // true for any event source (scripts, fireEvent).
+          onChange={() => {
+            if (!taken) onToggle(key);
+          }}
           className="peer sr-only"
         />
         <span
@@ -64,6 +82,11 @@ function AppRow({
           {checked && <Check className="size-3" strokeWidth={3} />}
         </span>
         <span className="min-w-0 flex-1 truncate">{app.name}</span>
+        {taken && (
+          <span className="shrink-0 text-xs text-neutral-500">
+            {t("room.live.share.audio.inUse")}
+          </span>
+        )}
       </label>
     </li>
   );
@@ -72,22 +95,32 @@ function AppRow({
 function AppList({
   apps,
   picked,
+  inUse = [],
   onToggle,
 }: {
   apps: DesktopAudioApp[];
   picked: readonly string[];
+  inUse?: readonly string[];
   onToggle: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const taken = new Set(inUse);
 
-  const rows = apps.map((app) => (
-    <AppRow
-      key={audioAppKey(app)}
-      app={app}
-      checked={picked.includes(audioAppKey(app))}
-      onToggle={onToggle}
-    />
-  ));
+  const rows = apps.map((app) => {
+    const key = audioAppKey(app);
+
+    return (
+      <AppRow
+        key={key}
+        app={app}
+        // A taken app reads unchecked even if picked: the pick is
+        // kept for later streams, but THIS dialog can't tap it.
+        checked={picked.includes(key) && !taken.has(key)}
+        taken={taken.has(key)}
+        onToggle={onToggle}
+      />
+    );
+  });
 
   return (
     <div className="max-h-40 w-full overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900/60 p-2">
@@ -105,6 +138,7 @@ export function ShareAudioPicker({
   picked,
   onToggleApp,
   onRefresh,
+  inUse,
 }: ShareAudioPickerProps) {
   const { t } = useTranslation();
 
@@ -121,7 +155,14 @@ export function ShareAudioPicker({
         </button>
       </legend>
 
-      {apps && <AppList apps={apps} picked={picked} onToggle={onToggleApp} />}
+      {apps && (
+        <AppList
+          apps={apps}
+          picked={picked}
+          inUse={inUse}
+          onToggle={onToggleApp}
+        />
+      )}
     </fieldset>
   );
 }

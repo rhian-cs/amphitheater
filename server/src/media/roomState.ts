@@ -11,9 +11,18 @@ import type { MediaPeer, MediaTeardown } from "./types.js";
  * state. Pure lookup/registration plus the close() cascades —
  * nothing here CREATES mediasoup objects; the op files drive those
  * against this state.
+ *
+ * v7: a share is the set of producers under one `shareId`, and it is
+ * LIVE while it has at least one of them — the one truth the transport
+ * and produce ops key their per-share rules on.
  */
 
 export type RoomState = ReturnType<typeof createRoomState>;
+
+/** The shares a peer currently has producers under. */
+export function liveShareIds(peer: MediaPeer): Set<string> {
+  return new Set([...peer.producers.values()].map((entry) => entry.shareId));
+}
 
 export function createRoomState() {
   const rooms = new Map<string, Map<PeerId, MediaPeer>>();
@@ -133,10 +142,15 @@ export function createRoomState() {
       const views: ProducerView[] = [];
 
       for (const [ownerPeerId, peer] of room) {
-        for (const { producer, targetFps } of peer.producers.values()) {
+        for (const {
+          producer,
+          shareId,
+          targetFps,
+        } of peer.producers.values()) {
           views.push({
             peerId: ownerPeerId,
             producerId: producer.id,
+            shareId,
             kind: producer.kind,
             ...(targetFps !== undefined ? { targetFps } : {}),
           });

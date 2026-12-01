@@ -13,6 +13,7 @@
 
 import type {
   AppAudioBridge,
+  AudioTap,
   DesktopAudioFrame,
   DesktopAudioSelection,
 } from "@amphi/shared/appaudio";
@@ -87,12 +88,17 @@ export async function createAppAudioTrack(
       })
     | null = null;
   let disposed = false;
+  let tap: AudioTap | null = null;
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    bridge.stopShareAudio();
-    bridge.setAudioDataHandler(null);
+    // Only THIS stream's tap (v7). The old contract's stopShareAudio()
+    // untapped everything — fine with one stream, a disaster with
+    // several: a feeder that failed before its graph came up would
+    // have silenced a sibling's app audio on its way out.
+    tap?.close();
+    tap = null;
     // Each piece may already be gone — teardown is total, not fussy.
     try {
       node?.disconnect();
@@ -115,7 +121,12 @@ export async function createAppAudioTrack(
     node.connect(dest);
 
     let frames = 0;
-    bridge.setAudioDataHandler((frame: DesktopAudioFrame) => {
+    // The tap claims this selection on the daemon (the union with
+    // every other open tap) and hands back this stream's own sink —
+    // frames route to it by sourceId, so siblings' audio never leaks
+    // in. Open, then sink, in one tick: no frame can land between.
+    tap = bridge.openAudioTap(selection);
+    tap.setHandler((frame: DesktopAudioFrame) => {
       if (!node || !frame.samples.length) return;
       if (++frames === 1) {
         console.info(
@@ -126,7 +137,6 @@ export async function createAppAudioTrack(
       node.port.postMessage(frame, [frame.samples.buffer as ArrayBuffer]);
     });
 
-    bridge.startShareAudio(selection);
     if (ctx.state === "suspended") await ctx.resume();
 
     const track = dest.stream.getAudioTracks()[0];

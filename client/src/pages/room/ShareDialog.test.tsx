@@ -182,6 +182,44 @@ describe("ShareDialog", () => {
     expect(audio.onToggleApp).toHaveBeenCalledWith("pid:1");
   });
 
+  it("greys out apps a live stream already taps — disabled, unchecked, with the hint (v7)", () => {
+    const audio = desktopAudio({
+      apps: [
+        { pid: 1, name: "firefox", sourceIds: ["1"] },
+        { pid: 2, name: "mpv", sourceIds: ["2"] },
+      ],
+      picked: ["pid:1", "pid:2"],
+      inUse: ["pid:1"],
+    });
+
+    renderDialog(audio);
+
+    // firefox is taken: checked in the persisted pick, but it reads
+    // unchecked here and can't be toggled — the hint says why (and
+    // rides in the accessible name, so the row is matched loosely).
+    const firefox = screen.getByRole("checkbox", {
+      name: /firefox/,
+    }) as HTMLInputElement;
+
+    expect(firefox.disabled).toBe(true);
+    expect(firefox.checked).toBe(false);
+    expect(screen.getByText("In another stream")).toBeTruthy();
+
+    fireEvent.click(firefox);
+    expect(audio.onToggleApp).not.toHaveBeenCalledWith("pid:1");
+
+    // mpv is free: checked, enabled, tappable.
+    const mpv = screen.getByRole("checkbox", {
+      name: "mpv",
+    }) as HTMLInputElement;
+
+    expect(mpv.disabled).toBe(false);
+    expect(mpv.checked).toBe(true);
+
+    fireEvent.click(mpv);
+    expect(audio.onToggleApp).toHaveBeenCalledWith("pid:2");
+  });
+
   it("hides the app-audio section for browsers", () => {
     renderDialog();
 

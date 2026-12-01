@@ -11,15 +11,19 @@ export async function onCreateTransport(
   ctx: SignalContext,
   message: CreateTransportMessage,
 ): Promise<void> {
+  // The parsed frame is the spec: a send carries its share id, a recv
+  // never does (the parser saw to it).
   const result = await ctx.media.createTransport(
     ctx.roomId,
     ctx.peerId,
-    message.direction,
+    message,
   );
 
   if (!result.ok) {
     if (result.reason === "duplicate-direction") {
       reply(ctx, { type: "error", code: "already-shared" });
+    } else if (result.reason === "share-limit") {
+      reply(ctx, { type: "error", code: "share-limit-reached" });
     }
 
     // peer-gone: the socket is dying; nothing to say.

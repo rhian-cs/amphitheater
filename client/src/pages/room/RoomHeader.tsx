@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, Copy, MessageSquare } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import type { ShareProfileId } from "../../media/shareProfile";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { ShareSessionView } from "../../media/useScreenShares";
 import { Roster } from "./Roster";
 import { POPOVER_BUTTON_CLASS } from "./Popover";
 import { ShareControls } from "./ShareControls";
@@ -96,9 +96,10 @@ function ChatButton({ chat }: { chat: RoomChat }) {
  * the roster, the chat toggle and THE share button on the right. The
  * share button opens the pre-share dialog (quality + app audio) instead
  * of starting cold — the choices ride along at confirm, so they
- * can't be forgotten; mid-share there is no path back in (the
- * button is Stop sharing by then), which is exactly the set-once
- * rule the old header popovers enforced with disabled states.
+ * can't be forgotten. Every start opens it afresh (v7): with a
+ * stream live the button reads Share more screens, and the next
+ * stream picks its own quality and app audio. Stopping is per tile
+ * (SelfTile), so nothing here ends a stream.
  */
 export function RoomHeader({
   roomId,
@@ -106,11 +107,10 @@ export function RoomHeader({
   isSelfVisitor,
   peers,
   chat,
-  share,
+  sharing,
   profileId,
   onProfileChange,
   onStart,
-  onStop,
   onCancel,
   audio,
   layer,
@@ -121,11 +121,10 @@ export function RoomHeader({
   isSelfVisitor: boolean;
   peers: PeerView[];
   chat: RoomChat;
-  share: ScreenShareState;
+  sharing: ShareSessionView;
   profileId: ShareProfileId;
   onProfileChange: (id: ShareProfileId) => void;
   onStart: () => void;
-  onStop: () => void;
   onCancel: () => void;
   /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
@@ -147,9 +146,8 @@ export function RoomHeader({
         <Roster you={you} isSelfVisitor={isSelfVisitor} peers={peers} />
         <ChatButton chat={chat} />
         <ShareControls
-          share={share}
+          sharing={sharing}
           onStart={() => setShareDialogOpen(true)}
-          onStop={onStop}
           onCancel={onCancel}
         />
       </div>

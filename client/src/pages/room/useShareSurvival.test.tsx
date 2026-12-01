@@ -3,7 +3,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { PeerId } from "@amphi/shared/protocol";
 import type { RoomConnection } from "../../roomState";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { LiveShare } from "../../media/useScreenShares";
 import { useShareSurvival } from "./useShareSurvival";
 
 /** A joined connection for one seat — enough of JoinedView to steer
@@ -30,85 +30,97 @@ function reconnecting(you: PeerId): RoomConnection {
   };
 }
 
-const IDLE: ScreenShareState = { phase: "idle" };
-const SHARING: ScreenShareState = { phase: "sharing", stream: {} as never };
+const STREAM = {} as MediaStream;
+const NONE: readonly LiveShare[] = [];
+const ONE: readonly LiveShare[] = [{ shareId: "share-1", stream: STREAM }];
+const TWO: readonly LiveShare[] = [
+  ...ONE,
+  { shareId: "share-2", stream: STREAM },
+];
 
 type Props = {
   connection: RoomConnection;
-  share: ScreenShareState;
+  shares: readonly LiveShare[];
 };
 
 function renderSurvivalHook(initial: Props) {
-  const stop = vi.fn();
+  const stopAll = vi.fn();
   const republish = vi.fn().mockResolvedValue(undefined);
 
   const rendered = renderHook(
-    ({ connection, share }: Props) =>
-      useShareSurvival(connection, share, { stop, republish }),
+    ({ connection, shares }: Props) =>
+      useShareSurvival(connection, shares, { stopAll, republish }),
     { initialProps: initial },
   );
 
-  return { ...rendered, stop, republish };
+  return { ...rendered, stopAll, republish };
 }
 
 describe("useShareSurvival", () => {
-  it("a terminal end stops the share; a blip does not", () => {
-    const run = renderSurvivalHook({
-      connection: joined("aaaa"),
-      share: SHARING,
-    });
+  it("a terminal end stops every share; a blip does not", () => {
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: TWO });
 
-    // ROOM4: reconnecting keeps the capture — grace holds the producers.
-    run.rerender({ connection: reconnecting("aaaa"), share: SHARING });
+    // ROOM4: reconnecting keeps the captures — grace holds the producers.
+    run.rerender({ connection: reconnecting("aaaa"), shares: TWO });
 
-    expect(run.stop).not.toHaveBeenCalled();
+    expect(run.stopAll).not.toHaveBeenCalled();
 
     // Give-up or a server verdict is final: no ghost preview.
     run.rerender({
       connection: { phase: "ended", reason: "reconnect-timeout" },
-      share: SHARING,
+      shares: TWO,
     });
 
-    expect(run.stop).toHaveBeenCalledTimes(1);
+    expect(run.stopAll).toHaveBeenCalledTimes(1);
   });
 
   it("re-publishes when a fresh identity arrives while sharing (ROOM6)", () => {
-    const run = renderSurvivalHook({
-      connection: joined("aaaa"),
-      share: SHARING,
-    });
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: ONE });
 
     // The restart: blip first (frozen view), then a fresh join.
-    run.rerender({ connection: reconnecting("aaaa"), share: SHARING });
-    run.rerender({ connection: joined("bbbb"), share: SHARING });
+    run.rerender({ connection: reconnecting("aaaa"), shares: ONE });
+    run.rerender({ connection: joined("bbbb"), shares: ONE });
 
+    // Once for the collection — the hook iterates the streams itself.
     expect(run.republish).toHaveBeenCalledTimes(1);
-    expect(run.stop).not.toHaveBeenCalled();
+    expect(run.stopAll).not.toHaveBeenCalled();
   });
 
   it("a resume never re-publishes — same seat, same producers", () => {
-    const run = renderSurvivalHook({
-      connection: joined("aaaa"),
-      share: SHARING,
-    });
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: ONE });
 
-    run.rerender({ connection: reconnecting("aaaa"), share: SHARING });
-    run.rerender({ connection: joined("aaaa"), share: SHARING });
+    run.rerender({ connection: reconnecting("aaaa"), shares: ONE });
+    run.rerender({ connection: joined("aaaa"), shares: ONE });
 
     expect(run.republish).not.toHaveBeenCalled();
   });
 
   it("a stopped share forgets its seat — the next one records its own", () => {
-    const run = renderSurvivalHook({
-      connection: joined("aaaa"),
-      share: SHARING,
-    });
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: ONE });
 
-    // Share stops (and a fresh join happens) before sharing again
-    // under the new seat: no republish — nothing carried over.
-    run.rerender({ connection: joined("bbbb"), share: IDLE });
-    run.rerender({ connection: joined("bbbb"), share: SHARING });
+    // Every share stops (and a fresh join happens) before sharing
+    // again under the new seat: no republish — nothing carried over.
+    run.rerender({ connection: joined("bbbb"), shares: NONE });
+    run.rerender({ connection: joined("bbbb"), shares: ONE });
 
     expect(run.republish).not.toHaveBeenCalled();
+  });
+
+  it("a second stream under the same seat never re-publishes", () => {
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: ONE });
+
+    // The collection grows in place — both published under this seat.
+    run.rerender({ connection: joined("aaaa"), shares: TWO });
+
+    expect(run.republish).not.toHaveBeenCalled();
+  });
+
+  it("one of two streams stopping keeps the seat — the survivor still re-publishes on a fresh identity", () => {
+    const run = renderSurvivalHook({ connection: joined("aaaa"), shares: TWO });
+
+    run.rerender({ connection: joined("aaaa"), shares: ONE });
+    run.rerender({ connection: joined("bbbb"), shares: ONE });
+
+    expect(run.republish).toHaveBeenCalledTimes(1);
   });
 });

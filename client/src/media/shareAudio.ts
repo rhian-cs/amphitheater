@@ -21,19 +21,24 @@ export function audioAppKey(app: DesktopAudioApp): string {
  * Maps checked apps to a share selection, resolving them against the
  * CURRENT group list — source ids churn as apps restart streams,
  * keys don't. A checked app that vanished taps nothing; nothing
- * checked is no app audio at all (`mode: "none"`).
+ * checked is no app audio at all (`mode: "none"`). Apps in
+ * `taken` (v7: tapped by one of this sharer's live streams) are
+ * skipped — two streams never tap the same app — even when checked.
  */
 export function resolveAudioSelection(
   picked: readonly string[],
   apps: readonly DesktopAudioApp[],
+  taken: ReadonlySet<string> = EMPTY_KEYS,
 ): DesktopAudioSelection {
   const keys = new Set(picked);
   const ids = apps
-    .filter((app) => keys.has(audioAppKey(app)))
+    .filter((app) => keys.has(audioAppKey(app)) && !taken.has(audioAppKey(app)))
     .flatMap((app) => app.sourceIds);
 
   return ids.length > 0 ? { mode: "ids", ids } : { mode: "none" };
 }
+
+const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
 export type StoredAudioChoice = {
   /** Checked app keys (audioAppKey), not source ids. */

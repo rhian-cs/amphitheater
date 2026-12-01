@@ -191,15 +191,17 @@ function fakeDevice(recvs: FakeRecvTransport[]): RecvDeviceLike {
   };
 }
 
+/** The fake server's answer per producer: p2/p4 are the audio tracks
+ * of streams s1/s2, everything else video. */
+const kindOf = (producerId: string): "audio" | "video" =>
+  producerId === "p2" || producerId === "p4" ? "audio" : "video";
+
 function makeWatcher(failConsume = false): {
   watcher: ReturnType<typeof createWatcher>;
   sent: MediaClientMessage[];
   recvs: FakeRecvTransport[];
 } {
-  const { transport, sent } = fakeWire(
-    (producerId) => (producerId === "p2" ? "audio" : "video"),
-    failConsume,
-  );
+  const { transport, sent } = fakeWire(kindOf, failConsume);
   const recvs: FakeRecvTransport[] = [];
 
   return {
@@ -211,8 +213,31 @@ function makeWatcher(failConsume = false): {
   };
 }
 
-const VIDEO = { peerId: "bbbb", producerId: "p1", kind: "video" } as const;
-const AUDIO = { peerId: "bbbb", producerId: "p2", kind: "audio" } as const;
+const VIDEO = {
+  peerId: "bbbb",
+  shareId: "s1",
+  producerId: "p1",
+  kind: "video",
+} as const;
+const AUDIO = {
+  peerId: "bbbb",
+  shareId: "s1",
+  producerId: "p2",
+  kind: "audio",
+} as const;
+/** A SECOND stream from the same sharer (v7) — p3 video + p4 audio. */
+const VIDEO2 = {
+  peerId: "bbbb",
+  shareId: "s2",
+  producerId: "p3",
+  kind: "video",
+} as const;
+const AUDIO2 = {
+  peerId: "bbbb",
+  shareId: "s2",
+  producerId: "p4",
+  kind: "audio",
+} as const;
 
 describe("createWatcher", () => {
   it("consumes a sharer's video and audio into one share", async () => {
@@ -222,7 +247,7 @@ describe("createWatcher", () => {
     await watcher.watch(AUDIO);
 
     expect(watcher.shares).toHaveLength(1);
-    expect(watcher.shares[0]).toMatchObject({ peerId: "bbbb" });
+    expect(watcher.shares[0]).toMatchObject({ peerId: "bbbb", shareId: "s1" });
     expect(watcher.shares[0]!.video).toBeInstanceOf(FakeTrack);
     expect(watcher.shares[0]!.video?.kind).toBe("video");
     expect(watcher.shares[0]!.audio?.kind).toBe("audio");
@@ -271,13 +296,92 @@ describe("createWatcher", () => {
     const { watcher } = makeWatcher();
 
     await watcher.watch(VIDEO);
-    await watcher.watch({ peerId: "cccc", producerId: "p3", kind: "video" });
+    await watcher.watch({
+      peerId: "cccc",
+      shareId: "s3",
+      producerId: "p3",
+      kind: "video",
+    });
 
-    expect(watcher.shares.map((share) => share.peerId)).toEqual([
-      "bbbb",
-      "cccc",
+    expect(watcher.shares.map((share) => [share.peerId, share.shareId])).toEqual([
+      ["bbbb", "s1"],
+      ["cccc", "s3"],
     ]);
   });
+
+describe("createWatcher (v7: several streams from one sharer)", () => {
+  it("two streams from one sharer are two tiles, each with its own tracks", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(AUDIO);
+    await watcher.watch(VIDEO2);
+    await watcher.watch(AUDIO2);
+
+    expect(watcher.shares.map((share) => share.shareId)).toEqual(["s1", "s2"]);
+    expect(watcher.shares.every((share) => share.peerId === "bbbb")).toBe(true);
+
+    for (const share of watcher.shares) {
+      expect(share.video?.kind).toBe("video");
+      expect(share.audio?.kind).toBe("audio");
+    }
+  });
+
+  it("a video without audio is its own tile", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(VIDEO2);
+
+    expect(watcher.shares.map((share) => share.shareId)).toEqual(["s1", "s2"]);
+    expect(watcher.shares[0]!.audio).toBeUndefined();
+    expect(watcher.shares[1]!.audio).toBeUndefined();
+  });
+
+  it("a tile's stats read only that stream's consumers", async () => {
+    const { watcher } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(AUDIO);
+    await watcher.watch(VIDEO2);
+    await watcher.watch(AUDIO2);
+
+    // Consumers land c1..c4 in watch order; the grouping must not let
+    // one stream's closure reach across into its sibling's.
+    expect(await watcher.shares[0]!.readStats!()).toMatchObject({
+      video: { consumerId: "c1" },
+      audio: { consumerId: "c2" },
+    });
+    expect(await watcher.shares[1]!.readStats!()).toMatchObject({
+      video: { consumerId: "c3" },
+      audio: { consumerId: "c4" },
+    });
+  });
+
+  it("unwatching one stream leaves the sharer's other tile standing", async () => {
+    const { watcher, sent } = makeWatcher();
+
+    await watcher.watch(VIDEO);
+    await watcher.watch(AUDIO);
+    await watcher.watch(VIDEO2);
+    await watcher.watch(AUDIO2);
+
+    // Stream s1 ends: both its producers close, s2's stay.
+    watcher.unwatch("p1");
+    watcher.unwatch("p2");
+
+    expect(watcher.shares.map((share) => share.shareId)).toEqual(["s2"]);
+    // s2's tracks are the fakes' — and alive.
+    const [survivor] = watcher.shares;
+    expect((survivor!.video as unknown as FakeTrack).stopped).toBe(false);
+    expect((survivor!.audio as unknown as FakeTrack).stopped).toBe(false);
+
+    const stopped = sent.flatMap((frame) =>
+      frame.type === "stop-consume" ? [frame.consumerId] : [],
+    );
+    expect(stopped).toEqual(["c1", "c2"]);
+  });
+});
 
   it("unwatch stops the consumer and drops the share", async () => {
     const { watcher, sent } = makeWatcher();

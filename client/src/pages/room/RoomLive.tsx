@@ -1,7 +1,7 @@
 import type { RoomView } from "@amphi/shared/rooms";
 import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
-import { useScreenShare } from "../../media/useScreenShare";
+import { useScreenShares } from "../../media/useScreenShares";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
@@ -15,9 +15,8 @@ import { useShareSurvival } from "./useShareSurvival";
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
-  const { share, start, stop, cancel, republish } = useScreenShare(
-    session.media,
-  );
+  const sharing = useScreenShares(session.media);
+  const { start, cancel, republish } = sharing;
 
   // The chat's UI state (task 13) lives here, not in JoinedRoom: open
   // panel and unseen count must survive the remount every reconnect
@@ -35,12 +34,13 @@ export function RoomLive({ room }: { room: RoomView }) {
   // Per-app audio choice (5c): live list + persisted pick + the
   // Share-time selection — owned by the hook, not this page. The
   // bridge is a connected Audio Layer (Task 12), the only audio
-  // provider a browser has.
+  // provider a browser has. Since v7 the choice is made against the
+  // live streams: an app one of them taps is taken for the next.
   const layer = useLayerAudio();
   // One bridge for both halves of app audio: the picker lists from
   // it and Start taps through it — a picker whose feeder gets a
   // different bridge (or none) shares video-only.
-  const audio = useAppAudioChoice(layer.bridge);
+  const audio = useAppAudioChoice(layer.bridge, sharing.shares);
 
   // The peer id while it holds a seat — THROUGH a blip (ROOM4): a
   // reconnecting session keeps its frozen seat, the server-side
@@ -54,10 +54,13 @@ export function RoomLive({ room }: { room: RoomView }) {
     session.producers,
   );
 
-  // The share's survival across connection fates — terminal ends
-  // stop the capture, a fresh identity (restart) re-publishes it —
-  // lives in its own hook beside the other room-page wiring.
-  useShareSurvival(session.connection, share, { stop, republish });
+  // The shares' survival across connection fates — terminal ends
+  // stop every capture, a fresh identity (restart) re-publishes them
+  // in order — lives in its own hook beside the other room-page wiring.
+  useShareSurvival(session.connection, sharing.shares, {
+    stopAll: sharing.stopAll,
+    republish,
+  });
 
   return (
     <main className="flex min-h-0 w-full flex-1 flex-col">
@@ -67,7 +70,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         reconnect={session.reconnect}
         onRetry={session.retry}
         chat={chat}
-        share={share}
+        sharing={sharing}
         watched={watched}
         onStartShare={() =>
           start(SHARE_PROFILES[profileId], {
@@ -75,13 +78,14 @@ export function RoomLive({ room }: { room: RoomView }) {
             bridge: layer.bridge ?? undefined,
           })
         }
-        onStopShare={stop}
+        onStopShare={sharing.stop}
         onCancelShare={cancel}
         shareProfileId={profileId}
         onShareProfileChange={setProfileId}
         audio={{
           apps: audio.apps,
           picked: audio.picked,
+          inUse: audio.inUse,
           onToggleApp: audio.toggleApp,
           onRefresh: audio.refresh,
         }}

@@ -50,9 +50,15 @@ function renderWatchHook(initial: HookProps) {
   return { ...rendered, watcher };
 }
 
-const OWN: ProducerView = { peerId: "aaaa", producerId: "p0", kind: "video" };
+const OWN: ProducerView = {
+  peerId: "aaaa",
+  shareId: "s0",
+  producerId: "p0",
+  kind: "video",
+};
 const THEIRS: ProducerView = {
   peerId: "bbbb",
+  shareId: "s1",
   producerId: "p1",
   kind: "video",
 };
@@ -96,7 +102,12 @@ describe("useWatchedShares", () => {
     expect(rendered.watcher.watch).toHaveBeenCalledTimes(1);
 
     // The restart: you changes while producers keep flowing.
-    const FRESH = { peerId: "cccc", producerId: "p2", kind: "video" } as const;
+    const FRESH = {
+      peerId: "cccc",
+      shareId: "s2",
+      producerId: "p2",
+      kind: "video",
+    } as const;
 
     rendered.rerender({ you: "dddd", producers: [FRESH] });
 

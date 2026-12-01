@@ -225,10 +225,15 @@
       },
       "share": {
         "action": "Share your screen",
+        "actionMore": "Share more screens",
         "stop": "Stop sharing",
+        "stopOrdinal": "Stop sharing stream {{n}}",
         "cancel": "Cancel",
         "previewLabel": "Preview of your screen share",
         "retry": "Try again",
+        "limit": "Stream limit reached",
+        "yourStream": "Your Stream",
+        "yourStreamOrdinal": "Your Stream · {{n}}",
         "dialog": {
           "title": "Share your screen",
           "confirm": "Start sharing"
@@ -236,7 +241,8 @@
         "audio": {
           "legend": "App audio",
           "refresh": "Refresh",
-          "empty": "No apps are playing audio right now."
+          "empty": "No apps are playing audio right now.",
+          "inUse": "In another stream"
         },
         "layer": {
           "connect": "Connect to the Desktop Audio Layer",
@@ -258,6 +264,7 @@
           "unknown-transport": "Sharing hit a problem — try again.",
           "unknown-producer": "Sharing hit a problem — try again.",
           "already-shared": "Already sharing — stop the current share first.",
+          "share-limit-reached": "That's the most streams you can share at once — stop one to share another.",
           "media-failed": "Sharing hit a problem — try again.",
           "connection-lost": "Connection lost — reload the page to rejoin."
         },
@@ -270,8 +277,7 @@
           "1080p30": "1080p · 30 fps (balanced)",
           "720p60": "720p · 60 fps",
           "720p30": "720p · 30 fps (lowest bandwidth)"
-        },
-        "yourStream": "Your Stream"
+        }
       },
       "watch": {
         "listLabel": "Live screen shares",

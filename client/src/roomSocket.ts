@@ -360,12 +360,19 @@ export function connectToRoom(
         // The heartbeat's echo — liveness was stamped above.
         return;
       case "new-producer":
+        // The view carries the whole frame — the share it belongs to
+        // (v7) and the declared fps target, so a share arriving live
+        // reads exactly like one from the welcome snapshot.
         handlers.onProducerEvent({
           type: "new",
           producer: {
             peerId: message.peerId,
+            shareId: message.shareId,
             producerId: message.producerId,
             kind: message.kind,
+            ...(message.targetFps !== undefined
+              ? { targetFps: message.targetFps }
+              : {}),
           },
         });
         return;

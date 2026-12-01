@@ -20,9 +20,13 @@ import { isValidDisplayName } from "./names.js";
  * `peer-disconnected` (not left) during the server's grace window,
  * and both ends ping/pong. v6 (task 13): ephemeral text chat — `chat`
  * goes up, `chat-sent` comes back down to everyone in the room,
- * author included. Bump on any breaking change.
+ * author included. v7 (multi-share): one peer may run several streams
+ * at once — a send transport is created FOR a share (`shareId`),
+ * capped at MAX_SHARES_PER_PEER, and every producer view carries the
+ * share it belongs to, so viewers group tiles per share, not per
+ * peer. Bump on any breaking change.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Server-assigned, opaque per-room peer id. No PII, no cross-room meaning. */
 export type PeerId = string;
@@ -47,9 +51,13 @@ export type PeerView = {
   connected: boolean;
 };
 
-/** A live share in a room: who, which track, opaque producer id. */
+/** One track of a live stream in a room: which sharer, which of
+ * their streams, which kind, opaque producer id. */
 export type ProducerView = {
   peerId: PeerId;
+  /** The stream this track belongs to (v7) — the sharer's send
+   * transport's id; a sharer's video and audio of one stream share it. */
+  shareId: string;
   producerId: string;
   kind: MediaKind;
   /** The sharer's declared fps target (video shares) — what the
@@ -61,9 +69,35 @@ export type ProducerView = {
  * How many post-join client messages one peer may send per window
  * (task 2d: `rename` made sustained traffic possible, so the limiter
  * became reachable). Generous for humans, decisive against floods.
+ *
+ * v7 sized it against the stream cap: a sharer spends five frames per
+ * start (caps, create, connect, two produces) and two per stop, so
+ * "stop five, start five" inside one window is 35 — and a viewer one
+ * consume per track, twenty streams being forty. Crossing it is fatal
+ * (the server closes the socket), so the budget must clear every
+ * legitimate burst with headroom: 100 is ten frames a second sustained,
+ * and still a hard bound on floods.
  */
-export const RATE_LIMIT_MAX_MESSAGES = 20;
+export const RATE_LIMIT_MAX_MESSAGES = 100;
 export const RATE_LIMIT_WINDOW_MS = 10_000;
+
+/**
+ * v7: how many streams one peer may share at once (maintainer
+ * ruling, 2026-11-30). Each is a send transport, an encoder and a
+ * picker gesture — five is generous for a person and bounded for the
+ * server. A sixth answers `share-limit-reached`.
+ */
+export const MAX_SHARES_PER_PEER = 5;
+
+/**
+ * v7: a share id — client-chosen, opaque, fanned out to every peer
+ * and into log lines, so it is bounded and plain (a UUID fits).
+ */
+const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function isShareId(value: unknown): value is string {
+  return typeof value === "string" && SHARE_ID_PATTERN.test(value);
+}
 
 /**
  * Task 11 timing contract — one shared truth both ends test against.
@@ -75,7 +109,7 @@ export const RATE_LIMIT_WINDOW_MS = 10_000;
 /** App-level heartbeat cadence: one `ping` per interval. Tuned
  * (ROOM4b) so a dead link is noticed in seconds, not half a minute —
  * worst-case detection is one interval plus the timeout below. Two
- * tiny frames per 10 s « the limiter's 20/10 s budget. */
+ * tiny frames per 10 s « the limiter's 100/10 s budget. */
 export const PING_INTERVAL_MS = 5_000;
 /** No `pong` (or any frame) for this long past a ping = the link is
  * dead, TCP's opinion notwithstanding. > PING_INTERVAL_MS so a
@@ -148,13 +182,15 @@ export type RoomErrorCode =
   | "unknown-transport"
   /** Producer id unknown in your room — including stopped-while-requesting races and own producers (self-consume is not a thing: sharers preview locally). */
   | "unknown-producer"
-  /** One send transport per peer, one producer per kind — stop the current share first. */
+  /** One send transport per share, one producer per kind per share — stop the current share first. */
   | "already-shared"
+  /** v7: this peer already shares MAX_SHARES_PER_PEER streams — stop one first. */
+  | "share-limit-reached"
   /** mediasoup rejected the call (bad parameters/capabilities). Generic retry copy. */
   | "media-failed";
 
 /**
- * The four REQUEST-SCOPED media codes: they answer one media request and
+ * The REQUEST-SCOPED media codes: they answer one media request and
  * never end the connection. Every other code is fatal by contract (the
  * server follows it with a close), so both ends of the wire need this
  * split — the server to not close, the client to not hang up its UI.
@@ -163,6 +199,7 @@ export const MEDIA_ERROR_CODES = [
   "unknown-transport",
   "unknown-producer",
   "already-shared",
+  "share-limit-reached",
   "media-failed",
 ] as const satisfies readonly RoomErrorCode[];
 
@@ -272,7 +309,8 @@ export function isValidChatText(text: string): boolean {
 /** "audio" | "video", as captured from a screen share (never a mic). */
 export type MediaKind = "audio" | "video";
 
-/** A WebRTC transport per direction: one send, one recv, per peer. */
+/** A WebRTC transport per direction: one recv per peer, one send per
+ * share (v7). */
 export type MediaDirection = "send" | "recv";
 
 /*
@@ -288,11 +326,12 @@ export type RtpCapabilities = object;
 export type IceParameters = object;
 export type IceCandidate = object;
 
-/** Asks the server for a transport of one direction. */
-export interface CreateTransportMessage {
-  type: "create-transport";
-  direction: MediaDirection;
-}
+/** Asks the server for a transport of one direction: one recv per
+ * peer, one send PER SHARE (v7) — the share's producers ride it, and
+ * stopping the share retires it. */
+export type CreateTransportMessage =
+  | { type: "create-transport"; direction: "send"; shareId: string }
+  | { type: "create-transport"; direction: "recv" };
 
 /** Completes the server side of the transport's DTLS handshake. */
 export interface ConnectTransportMessage {
@@ -448,6 +487,8 @@ export interface NewProducerMessage {
   type: "new-producer";
   producerId: string;
   peerId: PeerId;
+  /** The stream the track belongs to — viewers group tiles by it (v7). */
+  shareId: string;
   kind: MediaKind;
   /** The sharer's declared fps target, when they sent one. */
   targetFps?: number;
@@ -545,9 +586,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         ? { type: "chat", text: candidate.text }
         : null;
     case "create-transport":
-      return candidate.direction === "send" || candidate.direction === "recv"
-        ? { type: "create-transport", direction: candidate.direction }
-        : null;
+      return parseCreateTransport(candidate);
     case "connect-transport":
       return typeof candidate.transportId === "string" &&
         isStruct(candidate.dtlsParameters)
@@ -627,6 +666,32 @@ function parseJoin(candidate: Record<string, unknown>): JoinMessage | null {
   };
 }
 
+/**
+ * v7: a send transport is created for ONE share (`shareId` present);
+ * a recv transport never carries one. Either rule broken is a
+ * malformed frame — the id is what the server keys its per-share rules
+ * on, so a missing one must not arrive as a silently shareless send.
+ */
+function parseCreateTransport(
+  candidate: Record<string, unknown>,
+): CreateTransportMessage | null {
+  const { direction, shareId } = candidate;
+
+  if (direction === "recv") {
+    return shareId === undefined
+      ? { type: "create-transport", direction }
+      : null;
+  }
+
+  if (direction === "send") {
+    return isShareId(shareId)
+      ? { type: "create-transport", direction, shareId }
+      : null;
+  }
+
+  return null;
+}
+
 /** Every valid RoomErrorCode — proves the parser's set is exhaustive. */
 const ROOM_ERROR_CODES = [
   "protocol-mismatch",
@@ -641,6 +706,7 @@ const ROOM_ERROR_CODES = [
   "unknown-transport",
   "unknown-producer",
   "already-shared",
+  "share-limit-reached",
   "media-failed",
 ] as const satisfies readonly RoomErrorCode[];
 
@@ -668,8 +734,9 @@ function isPeerView(value: unknown): value is PeerView {
 function isProducerView(value: unknown): value is ProducerView {
   if (typeof value !== "object" || value === null) return false;
 
-  const { peerId, producerId, kind, targetFps } = value as {
+  const { peerId, shareId, producerId, kind, targetFps } = value as {
     peerId?: unknown;
+    shareId?: unknown;
     producerId?: unknown;
     kind?: unknown;
     targetFps?: unknown;
@@ -677,6 +744,7 @@ function isProducerView(value: unknown): value is ProducerView {
 
   return (
     typeof peerId === "string" &&
+    isShareId(shareId) &&
     typeof producerId === "string" &&
     isMediaKind(kind) &&
     isOptionalFps(targetFps)
@@ -796,12 +864,14 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     case "new-producer":
       return typeof candidate.producerId === "string" &&
         typeof candidate.peerId === "string" &&
+        isShareId(candidate.shareId) &&
         isMediaKind(candidate.kind) &&
         isOptionalFps(candidate.targetFps)
         ? {
             type: "new-producer",
             producerId: candidate.producerId,
             peerId: candidate.peerId,
+            shareId: candidate.shareId,
             kind: candidate.kind,
             ...(typeof candidate.targetFps === "number"
               ? { targetFps: candidate.targetFps }
