@@ -6411,3 +6411,49 @@ passthrough; a stale attempt's frame dropped), and the hook (collect
 room change). Gates: client 404/404, server 205/205, typecheck PASS,
 lint PASS (pre-existing warnings only; the control-character regex
 carries an oxlint disable, as the house does for intentional ones).
+
+## 2026-11-30 · CHAT3 — the chat panel components, not yet mounted
+
+The UI that a `ChatLog` renders into, built and tested but mounted
+nowhere yet (CHAT4 threads it into the header and the two shells).
+
+- `chatTime.ts`: the pure `formatChatTime(sentAt, now, locale)` —
+  same local day → "2:32 PM"; another day this year → "Nov 30, 2:32
+  PM"; another year → "Nov 30, 2025, 2:32 PM". Intl in the UI's
+  language (§7 Q7): German reads "30. Nov., 14:32".
+- `ChatEntryRow.tsx`: name with the roster's tags — `(visitor)` when
+  the server says so, `(you)` on own lines — a `<time>` right-aligned,
+  the text below in `whitespace-pre-wrap break-words`. Plain text:
+  React escapes it, nothing is markup or linkified.
+- `ChatPanel.tsx`: the shared body — a `role="log"` + `aria-live`
+  list that follows the bottom only while the reader is within 40 px
+  of it (a reader who scrolled up is never yanked down), the cropped
+  marker as the first row once `isCropped` ("…keeps the last 10,000.",
+  the cap formatted with `Intl` in the UI language), the empty-state
+  line, and `ChatComposer`. "Now" comes from a `useSyncExternalStore`
+  snapshot of local midnight — stable for the day, so no thrash and no
+  midnight timer; reading `Date.now()` in render is impure, and the
+  linter rightly said so (gate catch).
+- `ChatComposer.tsx`: `<textarea rows={1} maxLength={500}>` + a Send
+  button disabled on a blank draft. Enter sends and clears;
+  Shift+Enter is the browser's newline; an Enter during IME
+  composition does not send (`isComposing`, and Safari's `keyCode`
+  229 — it fires compositionend first). The raw draft goes to
+  `onSend`; normalization stays the socket's job (CHAT2).
+- `en.json` `room.live.chat.*`: `title`, `placeholder`, `send`,
+  `empty`, `cropped` — the five this slice uses; `label`, `unread`,
+  `close` land with their consumers in CHAT4.
+
+Tests, 21 new: `chatTime` (today / another day / another year, the
+midnight boundary to the minute, German), `ChatPanel` (row content
+and tags, plain text with the line break intact, date escalation,
+the marker absent → present with the cap → localized, the empty
+state, stick-to-bottom: follows, lets go when the reader scrolls up,
+re-follows within 40 px — scroll metrics mocked on the element),
+`ChatComposer` (Enter sends + clears, Shift+Enter does not, IME Enter
+does not, blank never sends, the button's enabled state, the cap).
+One testing-library note: this RTL version normalizes the DOM side
+of `getByText` but not the matcher, so an expected string containing
+`\n` never matches — assert `textContent` for exact line breaks.
+Gates: client 425/425, server 205/205, typecheck PASS, lint PASS
+(pre-existing warnings only).
