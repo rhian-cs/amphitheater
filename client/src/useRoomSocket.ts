@@ -9,6 +9,7 @@ import {
   type RoomSocket,
 } from "./roomSocket";
 import {
+  applyChatMessage,
   applyClosed,
   applyGaveUp,
   applyPeerDisconnected,
@@ -18,6 +19,8 @@ import {
   applyPeerRenamed,
   applyProducerEvent,
   connectionFromWelcome,
+  type ChatLog,
+  emptyChatLog,
   type RoomConnection,
 } from "./roomState";
 
@@ -40,6 +43,13 @@ export type RoomSession = {
   connection: RoomConnection;
   /** Adopts a new display name; a no-op unless joined. */
   rename: (displayName: string) => void;
+  /** Sends a chat draft (task 13) — trimmed, checked, and dropped
+  * locally if it would be refused on the wire; a no-op unless joined. */
+  chat: (text: string) => void;
+  /** The room's chat log (task 13): newest `MAX_CHAT_ENTRIES`
+   * messages, `isCropped` once anything was dropped. Ephemeral — it
+   * lives in this mount's memory and resets with the session. */
+  chatLog: ChatLog;
   /** The socket's media plumbing — stable identity, usable once joined. */
   media: {
     request: (message: MediaRequestMessage) => Promise<ServerMessage>;
@@ -89,6 +99,7 @@ export function useRoomSocket(
     phase: "connecting",
   });
   const [producers, setProducers] = useState<ProducerView[]>([]);
+  const [chatLog, setChatLog] = useState<ChatLog>(emptyChatLog);
   const socketRef = useRef<RoomSocket | null>(null);
 
   // The retry loop's clock, surfaced (ROOM4): the deadline arrives
@@ -133,6 +144,11 @@ export function useRoomSocket(
     setConnection({ phase: "connecting" });
     // oxlint-disable-next-line react(set-state-in-effect)
     setProducers([]);
+    // The chat log is the session's (task 13): a new room, identity,
+    // or manual retry starts it over — but a resume blip does NOT
+    // (nothing resets it in onJoined), so the reader keeps their place.
+    // oxlint-disable-next-line react(set-state-in-effect)
+    setChatLog(emptyChatLog());
     // A fresh session has no outage to count down (roomId change or
     // manual retry — the loop reports a new deadline if one starts).
     // oxlint-disable-next-line react(set-state-in-effect)
@@ -177,6 +193,9 @@ export function useRoomSocket(
           setConnection((current) =>
             applyPeerRenamed(current, peerId, displayName),
           ),
+        ),
+        onChat: live((message) =>
+          setChatLog((current) => applyChatMessage(current, message)),
         ),
         onProducerEvent: live((event) =>
           setProducers((current) => applyProducerEvent(current, event)),
@@ -230,6 +249,10 @@ export function useRoomSocket(
     socketRef.current?.rename(newName);
   }, []);
 
+  const chat = useCallback((text: string) => {
+    socketRef.current?.chat(text);
+  }, []);
+
   // Reads through socketRef at call time, so these stay stable while
   // the socket underneath churns (mount/roomId change).
   const mediaRequest = useCallback(
@@ -247,5 +270,5 @@ export function useRoomSocket(
     [mediaRequest, mediaSend],
   );
 
-  return { connection, rename, media, producers, reconnect, retry };
+  return { connection, rename, chat, chatLog, media, producers, reconnect, retry };
 }

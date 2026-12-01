@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -11,17 +12,41 @@ import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
+import type { RoomChat } from "./useRoomChat";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../roomState";
+import { emptyChatLog } from "../../roomState";
 import { stubJsdomDialog } from "../../testing/jsdomDialog";
+import { installFakeMatchMedia } from "../../testing/fakeMatchMedia";
 
 // jsdom implements neither showModal nor close on <dialog>.
 stubJsdomDialog();
+
+// Every joined render asks whether the viewport is `sm` and up (the
+// chat's shell); jsdom has no matchMedia, so the fake says desktop
+// until the shell tests say otherwise.
+const media = installFakeMatchMedia({ "(min-width: 640px)": true });
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
 
 const ROOM_ID = "0123456789abcdef";
+
+function closedChat(overrides: Partial<RoomChat> = {}): RoomChat {
+  return {
+    log: emptyChatLog(),
+    you: "aaaa",
+    isOpen: false,
+    unseenCount: 0,
+    dockWidth: 320,
+    dockMaxWidth: 461,
+    resizeDock: vi.fn(),
+    toggle: vi.fn(),
+    close: vi.fn(),
+    send: vi.fn(),
+    ...overrides,
+  };
+}
 
 function renderStatus(
   connection: RoomConnection,
@@ -32,6 +57,7 @@ function renderStatus(
     reconnect?: { secondsLeft: number } | null;
     onRetry?: () => void;
     onStartShare?: () => void;
+    chat?: Partial<RoomChat>;
   } = {},
 ): HTMLElement {
   const { container } = render(
@@ -40,6 +66,7 @@ function renderStatus(
       connection={connection}
       reconnect={extra.reconnect ?? null}
       onRetry={extra.onRetry ?? vi.fn()}
+      chat={closedChat(extra.chat)}
       share={share}
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
@@ -343,5 +370,144 @@ describe("RoomStatus", () => {
     fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
 
     expect(screen.queryByText("App audio")).toBeNull();
+  });
+});
+
+describe("RoomStatus chat shells (task 13)", () => {
+  const DESKTOP = "(min-width: 640px)";
+
+  afterEach(() => media.setMatches(DESKTOP, true));
+
+  it("closed: the toggle beside the roster, no dock and no sheet", () => {
+    renderStatus(JOINED);
+
+    expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Room chat" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Room chat" })).toBeNull();
+  });
+
+  it("open on desktop: a dock beside the stage, no dialog", () => {
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+      chat: {
+        isOpen: true,
+        log: {
+          entries: [
+            {
+              type: "chat-sent",
+              peerId: "bbbb",
+              displayName: "bold-lynx",
+              isVisitor: true,
+              text: "docked hello",
+              sentAt: 1,
+              key: 1,
+            },
+          ],
+          isCropped: false,
+        },
+      },
+    });
+
+    const dock = screen.getByRole("complementary", { name: "Room chat" });
+
+    expect(within(dock).getByText("docked hello")).toBeTruthy();
+    expect(
+      within(dock).getByRole("textbox", { name: "Write a message…" }),
+    ).toBeTruthy();
+    // The stage is still there beside it, and no X — the toggle closes.
+    expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Close chat" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Room chat" })).toBeNull();
+  });
+
+  it("open on a phone: a modal sheet with an X, no dock", () => {
+    media.setMatches(DESKTOP, false);
+
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+      chat: { isOpen: true },
+    });
+
+    const sheet = screen.getByRole("dialog", { name: "Room chat" });
+
+    expect(within(sheet).getByRole("button", { name: "Close chat" })).toBeTruthy();
+    expect(
+      within(sheet).getByRole("textbox", { name: "Write a message…" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Room chat" })).toBeNull();
+  });
+
+  it("crossing the breakpoint while open swaps shells — the state is the owner's", () => {
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+      chat: {
+        isOpen: true,
+        log: {
+          entries: [
+            {
+              type: "chat-sent",
+              peerId: "bbbb",
+              displayName: "bold-lynx",
+              isVisitor: true,
+              text: "still here",
+              sentAt: 1,
+              key: 1,
+            },
+          ],
+          isCropped: false,
+        },
+      },
+    });
+
+    expect(screen.getByRole("complementary", { name: "Room chat" })).toBeTruthy();
+
+    // A store change lands in a microtask; act flushes it.
+    act(() => media.setMatches(DESKTOP, false));
+
+    const sheet = screen.getByRole("dialog", { name: "Room chat" });
+
+    expect(within(sheet).getByText("still here")).toBeTruthy();
+    expect(screen.queryByRole("complementary")).toBeNull();
+
+    act(() => media.setMatches(DESKTOP, true));
+
+    const dock = screen.getByRole("complementary", { name: "Room chat" });
+
+    expect(within(dock).getByText("still here")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a draft sent from the dock reaches the session", () => {
+    const chat = closedChat({ isOpen: true });
+
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, { chat });
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Write a message…" }), {
+      target: { value: "hello dock" },
+    });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Write a message…" }), {
+      key: "Enter",
+    });
+
+    expect(chat.send).toHaveBeenCalledWith("hello dock");
+  });
+
+  it("the dock closes on Escape — the sheet's Escape is the dialog's own", () => {
+    const chat = closedChat({ isOpen: true });
+
+    renderStatus(JOINED, { phase: "idle" }, [], undefined, { chat });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(chat.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("the frozen room under the banner keeps the toggle — inert, but honest", () => {
+    renderStatus(
+      { phase: "reconnecting", joined: { ...JOINED } },
+      { phase: "idle" },
+      [],
+      undefined,
+      { reconnect: { secondsLeft: 47 } },
+    );
+
+    expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
   });
 });

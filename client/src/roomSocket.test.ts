@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
-import type { WelcomeMessage } from "@amphi/shared/protocol";
-import { PROTOCOL_VERSION, parseServerMessage } from "@amphi/shared/protocol";
+import type { ChatSentMessage, WelcomeMessage } from "@amphi/shared/protocol";
+import {
+  MAX_CHAT_LENGTH,
+  PROTOCOL_VERSION,
+  parseServerMessage,
+} from "@amphi/shared/protocol";
 import { describe, expect, it, vi } from "vitest";
 import {
   connectToRoom,
@@ -19,9 +23,20 @@ const NOOP_HANDLERS: RoomSocketHandlers = {
   onPeerDisconnected: () => {},
   onPeerReconnected: () => {},
   onPeerRenamed: () => {},
+  onChat: () => {},
   onProducerEvent: () => {},
   onRejected: () => {},
   onClosed: () => {},
+};
+
+/** A relayed chat message as the server stamps it (task 13). */
+const CHAT_SENT: ChatSentMessage = {
+  type: "chat-sent",
+  peerId: "bbbb",
+  displayName: "bold-lynx",
+  isVisitor: true,
+  text: "hello",
+  sentAt: 1_000,
 };
 
 function lastSocket(): FakeWebSocket {
@@ -70,6 +85,8 @@ describe("connectToRoom", () => {
         onPeerReconnected: (peerId) => calls.push(`peer-reconnected:${peerId}`),
         onPeerRenamed: (peerId, name) =>
           calls.push(`renamed:${peerId}:${name}`),
+        onChat: (message) =>
+          calls.push(`chat:${message.peerId}:${message.displayName}:${message.text}`),
         onProducerEvent: (event) => {
           if (event.type === "new") {
             calls.push(
@@ -118,6 +135,14 @@ describe("connectToRoom", () => {
     socket.receive({ type: "peer-left", peerId: "bbbb" });
     socket.receive({ type: "peer-disconnected", peerId: "bbbb" });
     socket.receive({ type: "peer-reconnected", peerId: "bbbb" });
+    socket.receive({
+      type: "chat-sent",
+      peerId: "bbbb",
+      displayName: "bold-lynx",
+      isVisitor: true,
+      text: "hello room",
+      sentAt: 1_000,
+    });
     socket.receive({ type: "pong" });
     socket.receive({
       type: "new-producer",
@@ -138,6 +163,7 @@ describe("connectToRoom", () => {
       "peer-left:bbbb",
       "peer-disconnected:bbbb",
       "peer-reconnected:bbbb",
+      "chat:bbbb:bold-lynx:hello room",
       "new-producer:cccc:video",
       "producer-closed:p1",
       "consumer-closed:c1",
@@ -203,6 +229,102 @@ describe("connectToRoom", () => {
     roomSocket.close();
     roomSocket.rename("swift-heron"); // after hang-up: dropped
     expect(socket.sent).toHaveLength(2);
+  });
+});
+
+describe("chat over the room socket (task 13)", () => {
+  it("sends chat only while open", () => {
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+    );
+    const socket = lastSocket();
+
+    roomSocket.chat("too early"); // mid-handshake: nowhere to go
+    expect(socket.sent).toEqual([]);
+
+    socket.open();
+    roomSocket.chat("hello room");
+    expect(socket.sent).toEqual([
+      JSON.stringify({
+        type: "join",
+        protocolVersion: PROTOCOL_VERSION,
+        displayName: "quiet-falcon",
+      }),
+      JSON.stringify({ type: "chat", text: "hello room" }),
+    ]);
+
+    roomSocket.close();
+    roomSocket.chat("too late"); // after hang-up: dropped
+    expect(socket.sent).toHaveLength(2);
+  });
+
+  it("normalizes a draft before the wire — a pasted tab never becomes a fatal frame", () => {
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+    );
+    const socket = lastSocket();
+    socket.open();
+
+    roomSocket.chat("a\tb");
+    roomSocket.chat("  padded  ");
+    roomSocket.chat("win\r\nlines\rand a lone\r");
+    roomSocket.chat("nul\u0000 and bell\u0007 and esc\u001b");
+    roomSocket.chat("line\nbreak kept");
+
+    expect(socket.sent.slice(1)).toEqual(
+      [
+        "a b",
+        "padded",
+        "win\nlines\nand a lone",
+        "nul and bell and esc",
+        "line\nbreak kept",
+      ].map((text) => JSON.stringify({ type: "chat", text })),
+    );
+  });
+
+  it("drops what normalizes to blank, or over the cap, locally — never a refused frame", () => {
+    const roomSocket = connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      NOOP_HANDLERS,
+      FAKE_WEBSOCKET,
+    );
+    const socket = lastSocket();
+    socket.open();
+
+    roomSocket.chat("   ");
+    roomSocket.chat("\t\t");
+    roomSocket.chat("\n");
+    roomSocket.chat("\u0000");
+    roomSocket.chat(`${"a".repeat(MAX_CHAT_LENGTH)}x`);
+
+    expect(socket.sent).toHaveLength(1); // the join alone
+  });
+
+  it("a chat-sent frame reaches onChat with the server's stamps; a malformed one is ignored", () => {
+    const seen: ChatSentMessage[] = [];
+    connectToRoom(
+      ROOM_ID,
+      "quiet-falcon",
+      { ...NOOP_HANDLERS, onChat: (message) => seen.push(message) },
+      FAKE_WEBSOCKET,
+    );
+    const socket = lastSocket();
+
+    socket.receive(CHAT_SENT);
+    socket.receiveRaw(JSON.stringify({ ...CHAT_SENT, sentAt: "yesterday" }));
+    socket.receiveRaw(
+      JSON.stringify({ ...CHAT_SENT, displayName: " padded " }),
+    );
+    socket.receive({ ...CHAT_SENT, peerId: "aaaa", text: "second" });
+
+    expect(seen).toEqual([CHAT_SENT, { ...CHAT_SENT, peerId: "aaaa", text: "second" }]);
   });
 });
 
@@ -722,6 +844,7 @@ describe("openRoomSession — the retry loop (ROOM4)", () => {
     onJoined?: (welcome: WelcomeMessage) => void;
     onRejected?: (code: string) => void;
     onClosed?: () => void;
+    onChat?: (message: ChatSentMessage) => void;
   }): {
     delays: FakeDelay[];
     clock: { t: number };
@@ -742,6 +865,7 @@ describe("openRoomSession — the retry loop (ROOM4)", () => {
             void code;
           }),
         onClosed: handlers.onClosed ?? (() => {}),
+        onChat: handlers.onChat ?? (() => {}),
         onReconnecting: handlers.onReconnecting,
       },
       FAKE_WEBSOCKET,
@@ -955,5 +1079,45 @@ describe("openRoomSession — the retry loop (ROOM4)", () => {
     // The live attempt is `second`; dropping IT schedules the next retry.
     second.close();
     expect(delays.map((d) => d.ms)).toEqual([1_000, 1_000]);
+  });
+
+  it("proxies chat() to the current attempt only", () => {
+    const { session, delays } = loop({ onReconnecting: () => {} });
+
+    const first = lastSocket();
+    welcomeSocket(first, null);
+    first.close(); // outage; retry scheduled
+    runNextDelay(delays);
+
+    const second = lastSocket();
+    second.open();
+
+    session.chat("hello");
+
+    expect(second.sent.at(-1)).toBe(
+      JSON.stringify({ type: "chat", text: "hello" }),
+    );
+    expect(first.sent).toHaveLength(1); // its join alone — nothing lands on a dead attempt
+  });
+
+  it("a superseded attempt's chat-sent cannot reach the log", () => {
+    const seen: string[] = [];
+    const { delays } = loop({
+      onReconnecting: () => {},
+      onChat: (message) => seen.push(message.text),
+    });
+
+    const first = lastSocket();
+    welcomeSocket(first, null);
+    first.close(); // outage; retry scheduled
+    runNextDelay(delays);
+
+    const second = lastSocket();
+    welcomeSocket(second, null);
+
+    first.receive({ ...CHAT_SENT, text: "stale" }); // the dead socket's frame — generation-stale
+    second.receive({ ...CHAT_SENT, text: "live" });
+
+    expect(seen).toEqual(["live"]);
   });
 });

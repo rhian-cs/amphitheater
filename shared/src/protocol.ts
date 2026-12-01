@@ -18,9 +18,11 @@ import { isValidDisplayName } from "./names.js";
  * and survival — peers carry `connected`, join may carry a
  * `resumeToken`, welcome answers with one, a dropped peer shows as
  * `peer-disconnected` (not left) during the server's grace window,
- * and both ends ping/pong. Bump on any breaking change.
+ * and both ends ping/pong. v6 (task 13): ephemeral text chat — `chat`
+ * goes up, `chat-sent` comes back down to everyone in the room,
+ * author included. Bump on any breaking change.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Server-assigned, opaque per-room peer id. No PII, no cross-room meaning. */
 export type PeerId = string;
@@ -207,10 +209,19 @@ export interface PingMessage {
   type: "ping";
 }
 
+/** Room text chat (task 13). Ephemeral by spec: the server relays and
+ * forgets — nothing is stored, and nothing replays to a late joiner
+ * or to a peer that sat out the message inside its grace window. */
+export interface ChatMessage {
+  type: "chat";
+  text: string;
+}
+
 export type ClientMessage =
   | JoinMessage
   | RenameMessage
   | PingMessage
+  | ChatMessage
   | CreateTransportMessage
   | ConnectTransportMessage
   | ProduceMessage
@@ -218,6 +229,34 @@ export type ClientMessage =
   | ConsumeMessage
   | StopConsumeMessage
   | GetRouterCapabilitiesMessage;
+
+/* Room text chat (v6) -----------------------------------------------
+ *
+ * The same rule on both ends, like a display name: a message is
+ * either valid everywhere or refused at the border.
+ */
+
+/** Longest chat message, in UTF-16 code units — the unit a
+ * textarea's `maxLength` counts, so the client's cap and the server's
+ * agree on the dot. */
+export const MAX_CHAT_LENGTH = 500;
+
+/**
+ * True iff `text` may cross the wire as a chat message: 1–500 units,
+ * trimmed (no blank or padded messages — the client trims the draft
+ * before sending), and no control characters except "\n" (Shift+Enter).
+ * A tab counts as a control character: the client turns tabs into
+ * spaces first, so a pasted tab never costs anyone their connection.
+ */
+export function isValidChatText(text: string): boolean {
+  if (text.length < 1 || text.length > MAX_CHAT_LENGTH) {
+    return false;
+  }
+
+  if (text !== text.trim()) return false;
+
+  return ![...text].some((ch) => (ch < " " && ch !== "\n") || ch === "\u007f");
+}
 
 /* Media signaling (v3) --------------------------------------------------
  *
@@ -354,6 +393,21 @@ export interface PeerRenamedMessage {
   displayName: string;
 }
 
+/** A chat message, relayed (task 13). Sent to everyone in the room, the
+ * author included — the echo is the author's only ack (there is no
+ * optimistic send). `displayName` and `isVisitor` are the registry's
+ * at relay time (a snapshot: a later rename never rewrites history),
+ * and `sentAt` is the server's epoch ms — one clock orders the room,
+ * whatever the clients' clocks say. */
+export interface ChatSentMessage {
+  type: "chat-sent";
+  peerId: PeerId;
+  displayName: string;
+  isVisitor: boolean;
+  text: string;
+  sentAt: number;
+}
+
 export interface ErrorMessage {
   type: "error";
   code: RoomErrorCode;
@@ -433,6 +487,7 @@ export type ServerMessage =
   | PeerDisconnectedMessage
   | PeerReconnectedMessage
   | PeerRenamedMessage
+  | ChatSentMessage
   | ErrorMessage
   | PongMessage
   | TransportCreatedMessage
@@ -484,6 +539,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         : null;
     case "ping":
       return { type: "ping" };
+    case "chat":
+      return typeof candidate.text === "string" &&
+        isValidChatText(candidate.text)
+        ? { type: "chat", text: candidate.text }
+        : null;
     case "create-transport":
       return candidate.direction === "send" || candidate.direction === "recv"
         ? { type: "create-transport", direction: candidate.direction }
@@ -676,6 +736,24 @@ export function parseServerMessage(raw: string): ServerMessage | null {
             type: "peer-renamed",
             peerId: candidate.peerId,
             displayName: candidate.displayName,
+          }
+        : null;
+    case "chat-sent":
+      return typeof candidate.peerId === "string" &&
+        typeof candidate.displayName === "string" &&
+        isValidDisplayName(candidate.displayName) &&
+        typeof candidate.isVisitor === "boolean" &&
+        typeof candidate.text === "string" &&
+        isValidChatText(candidate.text) &&
+        typeof candidate.sentAt === "number" &&
+        Number.isFinite(candidate.sentAt)
+        ? {
+            type: "chat-sent",
+            peerId: candidate.peerId,
+            displayName: candidate.displayName,
+            isVisitor: candidate.isVisitor,
+            text: candidate.text,
+            sentAt: candidate.sentAt,
           }
         : null;
     case "error":

@@ -201,6 +201,17 @@
       "roster": "In the room",
       "you": "(you)",
       "visitorTag": "(visitor)",
+      "chat": {
+        "label": "Chat",
+        "unread": "Chat — {{count}} unread",
+        "close": "Close chat",
+        "resize": "Resize chat",
+        "title": "Room chat",
+        "placeholder": "Write a message…",
+        "send": "Send",
+        "empty": "No messages yet — be the first.",
+        "cropped": "Older messages are gone — this room keeps the last {{count}}."
+      },
       "ended": {
         "connectionLost": "Connection lost — reload the page to rejoin.",
         "protocolMismatch": "This page and the server are out of sync — reload to pick up the new version.",

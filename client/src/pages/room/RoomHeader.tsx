@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, MessageSquare } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import { Roster } from "./Roster";
+import { POPOVER_BUTTON_CLASS } from "./Popover";
 import { ShareControls } from "./ShareControls";
 import { ShareDialog } from "./ShareDialog";
 import type { LayerConnectProps } from "./LayerConnect";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
+import type { RoomChat } from "./useRoomChat";
 
 /** How long the copy button stays a check. */
 const COPIED_MS = 1_500;
+
+/** Past this, the badge stops counting — the accessible name still does. */
+const UNREAD_BADGE_CAP = 99;
 
 /** Icon-only: copies the room's full URL — the string friends paste. */
 function CopyRoomLinkButton({ roomId }: { roomId: string }) {
@@ -50,9 +55,46 @@ function CopyRoomLinkButton({ roomId }: { roomId: string }) {
 }
 
 /**
+ * The chat toggle (task 13): the roster button's look, beside the
+ * roster. Open state is the owner's (`aria-expanded` mirrors it); while
+ * closed, a red badge counts the unseen — capped at 99+ on the badge,
+ * exact in the button's name, which says "Chat — N unread" so a
+ * screen reader hears the truth (the badge itself is decorative).
+ */
+function ChatButton({ chat }: { chat: RoomChat }) {
+  const { t } = useTranslation();
+  const unread = chat.unseenCount;
+
+  return (
+    <button
+      type="button"
+      onClick={chat.toggle}
+      aria-expanded={chat.isOpen}
+      aria-label={
+        unread > 0
+          ? t("room.live.chat.unread", { count: unread })
+          : t("room.live.chat.label")
+      }
+      title={t("room.live.chat.label")}
+      className={`${POPOVER_BUTTON_CLASS} relative`}
+    >
+      <MessageSquare className="size-4" aria-hidden />
+      {unread > 0 && (
+        <span
+          aria-hidden
+          className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
+        >
+          {unread > UNREAD_BADGE_CAP ? `${UNREAD_BADGE_CAP}+` : unread}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
  * The room's only chrome (D4): identity on the left (Room ID + copy),
- * the roster and THE share button on the right. The share button
- * opens the pre-share dialog (quality + app audio) instead
+ * the roster, the chat toggle and THE share button on the right. The
+ * share button opens the pre-share dialog (quality + app audio) instead
  * of starting cold — the choices ride along at confirm, so they
  * can't be forgotten; mid-share there is no path back in (the
  * button is Stop sharing by then), which is exactly the set-once
@@ -63,6 +105,7 @@ export function RoomHeader({
   you,
   isSelfVisitor,
   peers,
+  chat,
   share,
   profileId,
   onProfileChange,
@@ -77,6 +120,7 @@ export function RoomHeader({
   /** The server's verdict on this join (audit L3) — the roster's self tag. */
   isSelfVisitor: boolean;
   peers: PeerView[];
+  chat: RoomChat;
   share: ScreenShareState;
   profileId: ShareProfileId;
   onProfileChange: (id: ShareProfileId) => void;
@@ -101,6 +145,7 @@ export function RoomHeader({
 
       <div className="flex items-center gap-2">
         <Roster you={you} isSelfVisitor={isSelfVisitor} peers={peers} />
+        <ChatButton chat={chat} />
         <ShareControls
           share={share}
           onStart={() => setShareDialogOpen(true)}

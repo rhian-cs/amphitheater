@@ -2,15 +2,25 @@ import { useTranslation } from "react-i18next";
 import { RotateCw, WifiOff } from "lucide-react";
 import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../roomState";
+import { useMediaQuery } from "../../useMediaQuery";
 import type { ShareProfileId } from "../../media/shareProfile";
 import type { ScreenShareState } from "../../media/useScreenShare";
 import type { WatchedShare } from "../../media/watchClient";
 import { ERROR_COPY_KEYS } from "./ShareControls";
 import { RoomHeader } from "./RoomHeader";
+import { ChatDock } from "./ChatDock";
+import { ChatSheet } from "./ChatSheet";
+import type { RoomChat } from "./useRoomChat";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
 import type { LayerConnectProps } from "./LayerConnect";
+
+/** The chat's two shells (task 13): docked beside the stage from `sm`
+ * up, a ~90% sheet below — the shell is chosen by media query, never
+ * hidden with CSS (a shown modal <dialog> makes the rest of the page
+ * inert even when it is `display: none`). Tailwind's `sm` is 640 px. */
+const DESKTOP_CHAT_QUERY = "(min-width: 640px)";
 
 /** Ended reasons → copy keys: codes at the logic layer, prose at render.
  *
@@ -35,6 +45,7 @@ export function RoomStatus({
   connection,
   reconnect,
   onRetry,
+  chat,
   share,
   shareProfileId,
   onShareProfileChange,
@@ -51,6 +62,8 @@ export function RoomStatus({
   reconnect: { secondsLeft: number } | null;
   /** Manual second chance after give-up (ROOM4). */
   onRetry: () => void;
+  /** The room's chat (task 13): log, open state, unseen count, send. */
+  chat: RoomChat;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
@@ -80,6 +93,7 @@ export function RoomStatus({
           you={connection.yourName}
           isSelfVisitor={connection.isSelfVisitor}
           peers={connection.peers}
+          chat={chat}
           share={share}
           shareProfileId={shareProfileId}
           onShareProfileChange={onShareProfileChange}
@@ -108,6 +122,7 @@ export function RoomStatus({
                 you={connection.joined.yourName}
                 isSelfVisitor={connection.joined.isSelfVisitor}
                 peers={connection.joined.peers}
+                chat={chat}
                 share={share}
                 shareProfileId={shareProfileId}
                 onShareProfileChange={onShareProfileChange}
@@ -174,6 +189,7 @@ function JoinedRoom({
   you,
   isSelfVisitor,
   peers,
+  chat,
   share,
   shareProfileId,
   onShareProfileChange,
@@ -189,6 +205,7 @@ function JoinedRoom({
   /** The server's verdict on this join (audit L3) — roster badge. */
   isSelfVisitor: boolean;
   peers: PeerView[];
+  chat: RoomChat;
   share: ScreenShareState;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
@@ -200,6 +217,7 @@ function JoinedRoom({
   layer?: LayerConnectProps;
 }) {
   const { t } = useTranslation();
+  const hasDock = useMediaQuery(DESKTOP_CHAT_QUERY);
 
   // Tiles never show this peer's own share (local preview covers it),
   // so a missing peer can only be a race — a name is still owed, but
@@ -225,6 +243,7 @@ function JoinedRoom({
         you={you}
         isSelfVisitor={isSelfVisitor}
         peers={peers}
+        chat={chat}
         share={share}
         profileId={shareProfileId}
         onProfileChange={onShareProfileChange}
@@ -243,25 +262,33 @@ function JoinedRoom({
         </p>
       )}
 
-      {/* The stage: what the room is showing — others' tiles plus
-          your own veiled SelfTile, all in one layout — filling every
-          remaining pixel (the waiting pitch centers both axes). */}
-      <div className="relative mt-6 flex min-h-0 flex-1 flex-col">
-        {watched.length > 0 || share.phase === "sharing" ? (
-          <ShareTiles
-            shares={watched}
-            nameOf={nameOf}
-            selfStream={share.phase === "sharing" ? share.stream : null}
-          />
-        ) : (
-          <div className="m-auto text-center">
-            <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">
-              <span className="size-2.5 animate-pulse rounded-full bg-primary" />
-              {t("room.waiting.title")}
-            </h1>
-            <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
-          </div>
-        )}
+      {/* The stage and the chat dock, side by side: the dock shrinks
+          the stage (resizable by its splitter, 240 px to 45% of the
+          viewport so the stage keeps the majority — the width is
+          `chat.dockWidth`, clamped live) and tiles reflow through the
+          existing container queries. The sheet is a modal dialog —
+          fixed, over everything — so its place in this row is only a
+          mount point. */}
+      <div className="mt-6 flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {watched.length > 0 || share.phase === "sharing" ? (
+            <ShareTiles
+              shares={watched}
+              nameOf={nameOf}
+              selfStream={share.phase === "sharing" ? share.stream : null}
+            />
+          ) : (
+            <div className="m-auto text-center">
+              <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">
+                <span className="size-2.5 animate-pulse rounded-full bg-primary" />
+                {t("room.waiting.title")}
+              </h1>
+              <p className="mt-3 text-neutral-400">{t("room.waiting.body")}</p>
+            </div>
+          )}
+        </div>
+
+        {chat.isOpen && (hasDock ? <ChatDock chat={chat} /> : <ChatSheet chat={chat} />)}
       </div>
     </div>
   );

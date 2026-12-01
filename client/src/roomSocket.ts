@@ -1,4 +1,5 @@
 import type {
+  ChatSentMessage,
   ClientMessage,
   MediaErrorCode,
   PeerId,
@@ -16,6 +17,7 @@ import {
   PONG_TIMEOUT_MS,
   PROTOCOL_VERSION,
   isMediaErrorCode,
+  isValidChatText,
   parseServerMessage,
 } from "@amphi/shared/protocol";
 
@@ -43,6 +45,10 @@ export type RoomSocketHandlers = {
   /** A grace-window peer re-attached (ROOM3): same seat, live again. */
   onPeerReconnected: (peerId: PeerId) => void;
   onPeerRenamed: (peerId: PeerId, displayName: string) => void;
+  /** A chat message arrived (task 13) — the author's own echo too,
+  * which is the only ack there is. Name, visitor flag and time are
+  * the SERVER's stamps; the client adds nothing. */
+  onChat: (message: ChatSentMessage) => void;
   onProducerEvent: (event: ProducerEvent) => void;
   /** Fatal error frames only — the media codes are request-scoped and never reach this. */
   onRejected: (code: Exclude<RoomErrorCode, MediaErrorCode>) => void;
@@ -77,6 +83,10 @@ export type MediaRequestReject = RoomErrorCode | "connection-lost";
 /** Everything the UI ever needs to do with the socket: rename, hang up, media. */
 export type RoomSocket = {
   rename: (displayName: string) => void;
+  /** Sends a chat draft (task 13) — normalized and checked against
+  * the shared text rule first; a draft that still fails (blank) is
+  * dropped here rather than refused by the server, fatally. */
+  chat: (text: string) => void;
   /** Sends a media request and resolves with its reply frame (rejects: MediaRequestReject). */
   mediaRequest: (message: MediaRequestMessage) => Promise<ServerMessage>;
   /** Fire-and-forget media frames (stop-produce/stop-consume have no reply). */
@@ -104,6 +114,29 @@ function sendLeaveReceipt(roomId: string, resumeToken: string | null): void {
     // A receipt that cannot be delivered changes nothing: the seat
     // rides out grace like any broken link.
   });
+}
+
+/**
+ * A chat draft on its way to the wire (task 13). The shared text rule
+ * refuses every control character but "\n" — and a refused frame is
+ * FATAL: the server answers `invalid-message` and closes. So the
+ * client never sends what the rule would refuse: CR and CRLF become
+ * LF (the textarea's own line ending; a paste may carry others), a tab
+ * becomes the space a reader sees anyway, the remaining invisible
+ * characters are dropped, and the result is trimmed. After this, only
+ * a blank draft (or one over the cap, which the composer's maxLength
+ * prevents) still fails.
+ */
+export function normalizeChatText(draft: string): string {
+  return draft
+    .replace(/\r\n?/g, "\n")
+    .replace(/\t/g, " ")
+    // The class mirrors isValidChatText's refusal exactly — every C0
+    // control character but LF, plus DEL — so the client strips
+    // precisely what the server would otherwise refuse, fatally.
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .trim();
 }
 
 /** Which reply frame answers which request — the protocol's one-outstanding contract. */
@@ -320,6 +353,9 @@ export function connectToRoom(
       case "peer-renamed":
         handlers.onPeerRenamed(message.peerId, message.displayName);
         return;
+      case "chat-sent":
+        handlers.onChat(message);
+        return;
       case "pong":
         // The heartbeat's echo — liveness was stamped above.
         return;
@@ -370,6 +406,18 @@ export function connectToRoom(
     // and braces.
     rename: (newName: string) => {
       send({ type: "rename", displayName: newName });
+    },
+
+    // Task 13: the text rule is enforced HERE, right before the wire —
+    // a frame the server refuses as malformed is fatal (close 1008),
+    // so a pasted tab must never cost a seat. normalizeChatText makes
+    // the draft legal; what still fails the rule is blank, dropped.
+    chat: (text: string) => {
+      const normalized = normalizeChatText(text);
+
+      if (isValidChatText(normalized)) {
+        send({ type: "chat", text: normalized });
+      }
     },
 
     mediaRequest: (message) => {
@@ -566,6 +614,9 @@ export function openRoomSession(
         onPeerRenamed: (peerId, displayName_) => {
           if (gen === generation) handlers.onPeerRenamed(peerId, displayName_);
         },
+        onChat: (message) => {
+          if (gen === generation) handlers.onChat(message);
+        },
         onProducerEvent: (event) => {
           if (gen === generation) handlers.onProducerEvent(event);
         },
@@ -611,6 +662,7 @@ export function openRoomSession(
 
   return {
     rename: (newName) => attempt?.rename(newName),
+    chat: (text) => attempt?.chat(text),
     mediaRequest: (message) =>
       attempt?.mediaRequest(message) ??
       Promise.reject("connection-lost" as MediaRequestReject),

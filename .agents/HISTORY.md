@@ -6309,3 +6309,366 @@ only); e2e not re-run — a version-strings-and-records commit,
 last green 10/10 on `4bd5c15`, this release's only code.
 
 The tag + push are the maintainer's action (rule 8).
+
+## 2026-11-30 · chat moves into scope (Task 13, CHAT0)
+
+Maintainer direction: Amphitheater gets an ephemeral room text chat.
+Chat was a binding non-goal in three places — rule 9, CONTEXT's
+non-goals list, the docs' "Not a meeting tool" line — so the move is
+recorded before any code exists (rule 3). Bookkeeping-only slice, on
+branch `chat` (worktree `../chat`, cut from `5c7a8be`).
+
+- Rule 9 and CONTEXT's non-goals list lose "chat"; recording,
+  reactions and TURN stay out. CONTEXT's status line and the TASKS.md
+  Task 13 stub point at the plan.
+- Plan at `.scratch/CHAT.md` (CHAT0–5). Decisions taken with it:
+  the protocol bumps to v6 (a new client→server frame is breaking
+  against an older server, which would kick a new client on its
+  first message); the panel docks right and shrinks the stage
+  (Google Meet's in-call chat is the reference); Shift+Enter is a
+  newline; 500 characters per message; the client keeps the newest
+  10,000 messages and marks the top of the log once older ones were
+  dropped.
+- The user-facing docs still say "no chat" until CHAT5 ships the
+  feature — docs never advertise what doesn't exist.
+- Gates on the untouched worktree before any edit: typecheck PASS,
+  lint PASS (pre-existing warnings only), server 188/188, client
+  388/388. No code in this slice.
+
+## 2026-11-30 · CHAT1 — the chat wire + server relay, protocol v6
+
+The first code of Task 13: a `chat` frame goes up, `chat-sent` comes
+back down to everyone in the room, author included — the echo is the
+ack, there is no optimistic send. Design at `.scratch/CHAT.md` §3.1–3.2.
+
+- `shared/protocol.ts`: `ChatMessage`, `ChatSentMessage`, both
+  parsers, and `isValidChatText` + `MAX_CHAT_LENGTH = 500` — the
+  display-name rule with a newline exemption (500 UTF-16 units = the
+  textarea's `maxLength` unit, trimmed, `\n` the only control
+  character; the client will turn tabs into spaces before sending, so
+  a paste never costs a connection). `PROTOCOL_VERSION` 5 → 6: a v6
+  client on a v5 server would be kicked on its first message, so the
+  mismatch now surfaces at join as a clean upgrade error.
+- Server: `handleFrame` admits `chat` (gate → limiter → dispatch
+  ping → chat → media → rename); `relayChat` reads the sender's
+  current name + visitor flag from the registry at relay time (a
+  snapshot — renames never rewrite history), stamps `sentAt` from the
+  connection's injectable clock, fans out to all. A seat that is
+  already gone (a leave receipt removed it while the dying page's
+  socket still had a frame in flight) is refused `invalid-state`
+  instead of crashing. Debug log with metadata only — never the text.
+- Fix while there: `isMediaClientMessage` was a deny-list ("anything
+  but join and rename") that would have let `chat` fall into the
+  media switch and vanish silently; it is now an allow-list by type.
+- CONTEXT's `shared/` row said `PROTOCOL_VERSION = 3`; corrected to 6,
+  with the chat frames recorded in the `server/` row too.
+
+Tests: 17 new — parser pins (`protocolFrames.test.ts`: round-trip,
+line breaks, the 500 boundary in units and emoji, blank / padded /
+control characters, the `chat-sent` shape) and real-socket flows
+(`ws.test.ts`: relay to author + witness with a frozen clock, exactly
+one frame back and the socket still open, a rename shows on the next
+message, account vs visitor stamps, oversize → invalid-message, chat
+before join, the shared limiter at 21 frames, a gone seat →
+invalid-state). Gates: server 205/205, client 388/388, typecheck
+PASS, lint PASS (pre-existing warnings only). One gate catch: an
+explicit generic on `nextFrameOf` passed vitest but failed tsc —
+fixed before landing.
+
+## 2026-11-30 · CHAT2 — chat plumbing on the client, no UI yet
+
+The frames CHAT1 put on the wire now have somewhere to land: the
+socket layer translates `chat-sent` into a log and sends `chat`, and
+the hook exposes both. Nothing renders yet — CHAT3/4.
+
+- `roomSocket.ts`: `onChat` handler, `chat(text)` on `RoomSocket`,
+  and the retry loop's proxy (generation-guarded like every handler,
+  so a superseded attempt's late frame never lands).
+  `normalizeChatText` sits right before the wire on purpose: a frame
+  the server refuses is FATAL (close 1008), so the client never sends
+  one — CR/CRLF → LF, tab → space, every other C0 control character
+  and DEL dropped (exactly `isValidChatText`'s refusal, mirrored),
+  trimmed. What still fails is blank or over the cap, dropped locally.
+- `roomState.ts`: `ChatLog = { entries, isCropped }`; `applyChatMessage`
+  appends with `key = last.key + 1` — keys count across the cap where
+  indices would not — drops the oldest past `MAX_CHAT_ENTRIES`
+  (10,000) and latches `isCropped`; only a reset clears it.
+- `useRoomSocket.ts`: `chatLog` state resets beside `setProducers([])`
+  (room/identity change, manual retry) and deliberately NOT in
+  `onJoined` — a resume blip keeps the reader's log. `RoomSession`
+  gains `chatLog` and `chat`.
+- The three `protocolVersion: 5` test fixtures now point at the
+  constant (the bump left them green only because the client never
+  compares).
+
+Tests, 16 new: the reducer (arrival order, monotonic keys across an
+injected cap, latch semantics, the 10,000 default, purity), the
+socket (chat only while OPEN; the normalization table — tab,
+CR/CRLF, NUL/BEL/ESC all become wire-legal; blank and over-cap
+dropped locally; malformed `chat-sent` ignored; retry-loop
+passthrough; a stale attempt's frame dropped), and the hook (collect
++ send, survives the reconnecting phase, resets on retry() and on a
+room change). Gates: client 404/404, server 205/205, typecheck PASS,
+lint PASS (pre-existing warnings only; the control-character regex
+carries an oxlint disable, as the house does for intentional ones).
+
+## 2026-11-30 · CHAT3 — the chat panel components, not yet mounted
+
+The UI that a `ChatLog` renders into, built and tested but mounted
+nowhere yet (CHAT4 threads it into the header and the two shells).
+
+- `chatTime.ts`: the pure `formatChatTime(sentAt, now, locale)` —
+  same local day → "2:32 PM"; another day this year → "Nov 30, 2:32
+  PM"; another year → "Nov 30, 2025, 2:32 PM". Intl in the UI's
+  language (§7 Q7): German reads "30. Nov., 14:32".
+- `ChatEntryRow.tsx`: name with the roster's tags — `(visitor)` when
+  the server says so, `(you)` on own lines — a `<time>` right-aligned,
+  the text below in `whitespace-pre-wrap break-words`. Plain text:
+  React escapes it, nothing is markup or linkified.
+- `ChatPanel.tsx`: the shared body — a `role="log"` + `aria-live`
+  list that follows the bottom only while the reader is within 40 px
+  of it (a reader who scrolled up is never yanked down), the cropped
+  marker as the first row once `isCropped` ("…keeps the last 10,000.",
+  the cap formatted with `Intl` in the UI language), the empty-state
+  line, and `ChatComposer`. "Now" comes from a `useSyncExternalStore`
+  snapshot of local midnight — stable for the day, so no thrash and no
+  midnight timer; reading `Date.now()` in render is impure, and the
+  linter rightly said so (gate catch).
+- `ChatComposer.tsx`: `<textarea rows={1} maxLength={500}>` + a Send
+  button disabled on a blank draft. Enter sends and clears;
+  Shift+Enter is the browser's newline; an Enter during IME
+  composition does not send (`isComposing`, and Safari's `keyCode`
+  229 — it fires compositionend first). The raw draft goes to
+  `onSend`; normalization stays the socket's job (CHAT2).
+- `en.json` `room.live.chat.*`: `title`, `placeholder`, `send`,
+  `empty`, `cropped` — the five this slice uses; `label`, `unread`,
+  `close` land with their consumers in CHAT4.
+
+Tests, 21 new: `chatTime` (today / another day / another year, the
+midnight boundary to the minute, German), `ChatPanel` (row content
+and tags, plain text with the line break intact, date escalation,
+the marker absent → present with the cap → localized, the empty
+state, stick-to-bottom: follows, lets go when the reader scrolls up,
+re-follows within 40 px — scroll metrics mocked on the element),
+`ChatComposer` (Enter sends + clears, Shift+Enter does not, IME Enter
+does not, blank never sends, the button's enabled state, the cap).
+One testing-library note: this RTL version normalizes the DOM side
+of `getByText` but not the matcher, so an expected string containing
+`\n` never matches — assert `textContent` for exact line breaks.
+Gates: client 425/425, server 205/205, typecheck PASS, lint PASS
+(pre-existing warnings only).
+
+## 2026-11-30 · CHAT4 — the mount: a toggle in the header, a dock or a sheet
+
+The chat is reachable: a toggle beside the roster, open while the tab
+lives, a red badge for the unseen, and the panel as a dock beside the
+stage on desktop or a ~90% sheet on phones — both shells in this one
+slice, so no interim commit hid the button on phones (rule 10).
+
+- `useRoomChat.ts` (at the `RoomLive` level, so it outlives the
+  `JoinedRoom` remount every reconnect blip brings): `RoomChat` =
+  `log`, `you`, `isOpen`, `unseenCount`, `toggle`, `close`, `send`.
+  Unseen is DERIVED, never counted in an effect: the newest entry's
+  key minus the key latched when the panel last closed. Open means
+  seen — even in a background tab — so arrivals while open never
+  count; a seen key newer than the log's newest (the session reset
+  the log) reads as zero. `send` is the session's `chat`.
+- `RoomHeader.tsx`: `ChatButton` on the `Popover` button's look (its
+  class string is now the exported `POPOVER_BUTTON_CLASS`),
+  `aria-expanded`, a `bg-red-600` badge capped at 99+ while the
+  accessible name says the exact count ("Chat — 150 unread") — the
+  badge is `aria-hidden`, the name is the truth. Beside the roster.
+- `useMediaQuery.ts` (beside `useStoredValue`): `matchMedia` +
+  `useSyncExternalStore`, one `MediaQueryList` per query cached for
+  the page's life. `JoinedRoom` asks it one question, `(min-width:
+  640px)` — Tailwind's `sm` — and mounts `ChatDock` or `ChatSheet`.
+  The shell is chosen by the query, never hidden with CSS: a shown
+  modal `<dialog>` makes the rest of the page inert even at
+  `display: none`. Crossing the breakpoint while open swaps shells;
+  the state is the owner's.
+- `ChatDock.tsx`: an `<aside aria-label="Room chat">` beside the
+  stage, `w-80` capped at 45vw (the stage keeps half the width at
+  640 px), title-only header — no X (§7 Q11): the button or Escape
+  closes, an outside click never does. The stage + dock row wraps
+  the existing stage `div` untouched.
+- `ChatSheet.tsx`: the native `<dialog>` on the ShareDialog pattern
+  (showModal on mount, `cancel` prevented and funneled to `close`,
+  backdrop click = target === currentTarget), `90vw × 90dvh`, X with
+  `aria-label` "Close chat". `p-0` with an inner flex column, so
+  no padding zone masquerades as backdrop and the dialog keeps the UA
+  `display: none` until opened.
+- i18n: `room.live.chat.{label, unread, close}`.
+
+**Q13 measured — the 10,000-row log in a real browser.** Harness: a
+temporary Vite page rendering `ChatPanel` with N synthetic rows,
+`flushSync` around the render, two `requestAnimationFrame`s to the
+next frame, driven by the repo's Playwright Chromium 153 headless on
+this machine; nothing of it is committed. First run, as CHAT3 had
+left it: an append at the cap cost **~1,560 ms** (1,000 rows: ~100 ms;
+mounting 10,000: ~2.1 s) — fifty times past the plan's ~30 ms bar
+and its "tens of milliseconds" estimate. Two causes, both per row
+per render: (1) `formatChatTime` built a fresh `Intl.DateTimeFormat`
+per call — `toLocaleTimeString` is ~46 µs a call against ~0.7 µs
+with a cached formatter, twenty thousand times per append; (2) every
+row was an un-memoized component, so each append re-rendered all
+10,000. Fixes: formatters cached per locale + options in
+`chatTime.ts`, and `ChatEntryRow` under `memo` (entries keep their
+identity across appends — the log only adds and crops — so a new
+message renders exactly one row). After, production build:
+
+| rows  | mount (one-off) | append at the cap, main thread | next frame |
+| ----- | --------------- | ----------------------------- | ---------- |
+| 1,000 | ~146 ms         | ~0.7 ms (max 0.9)             | ~33 ms     |
+| 5,000 | ~450 ms         | —                             | —          |
+| 10,000| ~650 ms         | **~4 ms (max 15 over 20)**    | ~70 ms     |
+
+Heap ≈ 50 MB and 60k DOM nodes at the cap (6 per row), as the plan
+estimated. Dev mode runs the same append at ~63 ms (dev React,
+unminified) — 15× slower, and the reason to measure the build. The
+one-off cost is mounting a log already at the cap when the panel
+opens (~650 ms; negligible below a thousand rows). Verdict: the plain
+keyed list stays — no `@tanstack/react-virtual`, no new dependency.
+
+Tests, 27 new: `useMediaQuery` (reads the match, follows the query
+live — a store change lands in a microtask, so `act` wraps the fake's
+`setMatches` — resubscribes on a new query, unsubscribes on unmount),
+`useRoomChat` (counts only while closed, a message present at start
+is unseen, open clears and arrivals while open never count, counting
+resumes from where it closed, a reset log isn't swallowed by an older
+seen key, toggle closes), `RoomHeader` (closed / open / badged / 99+
+with the exact name / 99 is the last number spelled out / the header
+never renders the log), `ChatSheet` (opens itself as a modal on
+mount, X / Escape-as-cancel / backdrop close, a content click does
+not), `RoomStatus` shells (closed: no dock or sheet; desktop: an
+`aside` beside the stage, no X, no dialog; phone: a dialog with an
+X, no dock; crossing the breakpoint swaps shells with the log
+intact; a draft from the dock reaches `send`; the dock closes on
+Escape; the frozen room under the banner keeps the toggle). The
+existing e2e suite (10/10) still passes against the new header and
+layout, and a throwaway Playwright script drove a real two-peer room
+through Enter-to-send, the badge, both shells, and Escape at 1280 /
+900 / 640 / 359 — the screenshots read as designed (640: dock at
+45vw, stage keeps the rest). Two e2e traps for CHAT5: a manual
+`browser.newContext()` inherits the project's storageState unless
+handed an empty one, and a deep-linked guest joins without a "Join"
+click.
+
+Gates: client 452/452, server 205/205, e2e 10/10, typecheck PASS,
+lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · CHAT5 — the e2e that caught the badge, and the docs that say "chat"
+
+The closing slice: the chat across the served build with a real
+browser, and the first user-facing text to mention it. The e2e earned
+its keep before it passed — it found a bug every unit test had
+smiled at.
+
+**The bug.** Two pages, the guest types while the admin's chat is
+shut, and the admin's toggle should read "Chat — 1 unread". It read
+"Chat". The frame had arrived (watched on the websocket), the log had
+the row (the dock showed it once opened) — only the count was wrong.
+`applyChatMessage` numbers keys from 0, and `useRoomChat` derived the
+unseen as *newest key − key latched at the last close*, with 0 as its
+"nothing seen". The first message of a session was keyed 0 and read
+as already seen; three messages badged "2". The unit fixtures were
+hand-keyed from 1, so they never met the real fold's first key; the
+CHAT4 screenshot with "3" messages was read as a badge of 3 when it
+said 2. Re-basing keys to 1 only moved the collision — after a reset
+a fresh first message is keyed like the one just read.
+
+**The fix.** Latch the newest *entry object* at close, not its key:
+entries are immutable, the fold never rewrites one, and a reset mints
+new objects even for a replayed key — identity cannot collide. A
+latched entry that has since been cropped away means everything left
+is newer: all unseen, which is the truth. `entries.lastIndexOf(seen)`
+is a pointer scan, microseconds at the 10,000 cap, per `RoomLive`
+render — not per frame. CHAT2's fold is untouched. The regression
+test builds its log through the real `applyChatMessage`, fresh and
+after a reset; the fixtures that hand-key now keep identity across
+appends the way the fold does (a per-key ledger), with `freshLog` for
+resets, and a crop case joined.
+
+**The e2e** (`room.test.ts`, "a chat message badges a closed chat,
+the reply lands, and a phone gets the sheet"): guest types, Enter
+sends, the echo is the ack — the row is the guest's own, `(visitor)
+(you)`; the admin's toggle is collapsed, named "Chat — 1 unread",
+badged "1"; opening mounts the dock (no dialog, no X) with the row,
+and the name is plain "Chat" again; the admin's reply lands in the
+guest's open panel under "E2E Admin" with no visitor tag. A
+360×740 context joins: its log starts EMPTY — chat is never replayed
+to a late joiner, by spec, and the first draft of this test assumed
+otherwise — opens the sheet (a dialog at 324×666, 90% of the
+viewport, no dock), receives a message live, closes from the X, wears
+"Chat — 1 unread" for a message that arrived shut, reopens, and
+closes from a tap on the backdrop. Two e2e traps worth remembering: a
+manual `browser.newContext()` inherits the project's storageState
+unless handed an empty one (the admin would be "guest" too), and
+`pkill -f` from a harness shell matches the shell itself.
+
+**Docs.** `usage.md` gains a **Chat** section (where it sits, Enter /
+Shift+Enter, 500 chars of plain text, the badge and its 99+ cap with
+the exact count for screen readers, ephemeral by design — reload
+empties it, late joiners see nothing earlier, 10,000 kept per tab
+with one honest marker, the server logs that a message went through
+and never what it said — and a "not a backchannel" tip: no direct
+messages, everyone in the room reads everything). The "Not a meeting
+tool — no chat" line in `what-is-amphitheater.md` now says what it
+always meant: no hand-raise, no grids of faces, no scheduled
+anything — the chat is a side channel for "look at the top-left",
+gone when the room is. A README bullet. The docs never advertised the
+feature before this slice; now that it exists, they do.
+
+Gates: client 454/454, server 205/205, e2e 11/11, typecheck PASS,
+lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · CHAT6 — the dock resizes by its edge
+
+Maintainer's ask after the review pass: make the chat expandable by
+drag. The desktop dock gains a window splitter on its inner edge; the
+phone sheet stays at 90% — nothing to drag on a 360 px screen.
+
+- `chatDockWidth.ts` (pure): floor 240 px, ceiling 45% of the
+  viewport — the same cap the fixed dock's CSS had, so the default
+  (320) looks exactly as before at every width and the stage always
+  keeps the majority; arrow keys move the edge 16 px.
+- The width lives in `useRoomChat` beside `isOpen` (in memory, like
+  it), so it survives the dock unmounting on close AND `JoinedRoom`'s
+  remount on a reconnect blip. `RoomChat` gains `dockWidth`,
+  `dockMaxWidth`, `resizeDock`. The ask is clamped when made and
+  again in render, against the viewport NOW — a window shrink narrows
+  the dock rather than overflowing it, and growing back restores the
+  ask. That needs the viewport live: `useViewportWidth`
+  (`useSyncExternalStore` on `resize`, the `useMediaQuery` sibling).
+  The CSS cap (`max-w-[45vw]`) is gone; the DOM and the ARIA values
+  read the same number.
+- `ChatDock.tsx`: the column wrapper carries `style.width`; the
+  splitter (`role="separator"`, `aria-orientation="vertical"`,
+  focusable, `aria-valuenow/min/max`) straddles the inner edge OUTSIDE
+  the overflow-clipping box, so its hit area isn't cut; pointer
+  capture so the pointer may leave the strip mid-drag; left widens,
+  right narrows. Drag state is React state, and the body's
+  `cursor: col-resize` + `user-select: none` live in an effect with a
+  cleanup — an unmount mid-drag restores them. jsdom has no
+  `setPointerCapture`: optional-called. `preventDefault` on
+  pointerdown keeps the press from stealing focus or selecting text;
+  keyboards Tab to it. ArrowLeft/Right resize by the step; Escape
+  still closes. A hairline grip lights on hover, focus, and drag
+  (`group-data-dragging`).
+
+Tests, 15 new: `chatDockWidth` (3), `useViewportWidth` (3),
+`ChatDock` (7: the aside at the owner's width with the splitter
+announcing it, follows the width, a drag reports left-widens /
+right-narrows and the body styles come and go, a cancelled pointer
+ends the drag, a move without a press is nothing, arrow keys, Escape
+still closes), `useRoomChat` (+2: default and bounds; a viewport
+shrink narrows live and growing back restores). Component tests need
+`import "../../i18n"` — without it `t()` returns the key and no role
+query by name finds the element. The e2e (`room.test.ts`, "the chat
+dock widens by its splitter") is the only proof the dock ACTUALLY gets
+wider — jsdom has no layout: drag −160 → 480, +80 → 400, ArrowLeft →
+416, ArrowRight → 400, a sweep of −1200 stops at 576 with
+`aria-valuenow` 576 / `valuemax` 576 / `valuemin` 240. Screenshots at
+the ceiling and the floor read as designed (rows legible at 240).
+
+Gates: client 469/469, server 205/205, e2e 12/12, typecheck PASS,
+lint PASS (pre-existing warnings only).

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  isValidChatText,
+  MAX_CHAT_LENGTH,
   parseClientMessage,
   parseLeaveReceipt,
+  parseServerMessage,
   PROTOCOL_VERSION,
 } from "@amphi/shared/protocol";
 
@@ -130,5 +133,113 @@ describe("parseLeaveReceipt (ROOM4b)", () => {
     expect(parseLeaveReceipt({ resumeToken: "opaque-1", extra: true })).toEqual(
       { resumeToken: "opaque-1" },
     );
+  });
+});
+
+/**
+ * CHAT1 (task 13): pins for the v6 chat frames. The relay's behavior
+ * lives in ws.test.ts through real sockets; these pin the text rule at
+ * its edges — length, padding, control characters — and the
+ * `chat-sent` shape the client parser accepts.
+ */
+describe("parseClientMessage: chat (task 13)", () => {
+  it("round-trips a plain message and ignores unknown fields", () => {
+    expect(parseClientMessage('{"type":"chat","text":"hello"}')).toEqual({
+      type: "chat",
+      text: "hello",
+    });
+
+    expect(
+      parseClientMessage('{"type":"chat","text":"hello","extra":1}'),
+    ).toEqual({ type: "chat", text: "hello" });
+  });
+
+  it("keeps line breaks — Shift+Enter is part of the message", () => {
+    const text = "first line\nsecond line";
+
+    expect(parseClientMessage(JSON.stringify({ type: "chat", text }))).toEqual({
+      type: "chat",
+      text,
+    });
+  });
+
+  it("accepts exactly MAX_CHAT_LENGTH and refuses one unit more", () => {
+    const full = "a".repeat(MAX_CHAT_LENGTH);
+    const frame = (text: string) => JSON.stringify({ type: "chat", text });
+
+    expect(parseClientMessage(frame(full))).toEqual({
+      type: "chat",
+      text: full,
+    });
+    expect(parseClientMessage(frame(`${full}a`))).toBeNull();
+  });
+
+  it("refuses blank, padded, and control-character text", () => {
+    const refused = [
+      "",
+      "   ",
+      "\n",
+      " padded",
+      "padded ",
+      "tab\there",
+      "cr\rhere",
+      "nul\u0000here",
+      "del\u007fhere",
+    ];
+
+    for (const text of refused) {
+      expect(
+        parseClientMessage(JSON.stringify({ type: "chat", text })),
+      ).toBeNull();
+    }
+  });
+
+  it("refuses a missing or non-string text", () => {
+    expect(parseClientMessage('{"type":"chat"}')).toBeNull();
+    expect(parseClientMessage('{"type":"chat","text":7}')).toBeNull();
+  });
+});
+
+describe("isValidChatText (task 13)", () => {
+  it("counts UTF-16 units, the unit a textarea's maxLength counts", () => {
+    // One emoji is two units: 250 of them fill the budget exactly.
+    expect(isValidChatText("😀".repeat(250))).toBe(true);
+    expect(isValidChatText("😀".repeat(251))).toBe(false);
+  });
+
+  it("allows a newline inside, never as padding", () => {
+    expect(isValidChatText("a\nb")).toBe(true);
+    expect(isValidChatText("a\n")).toBe(false);
+    expect(isValidChatText("\na")).toBe(false);
+  });
+});
+
+describe("parseServerMessage: chat-sent (task 13)", () => {
+  const frame = {
+    type: "chat-sent",
+    peerId: "0123456789abcdef",
+    displayName: "amber-otter",
+    isVisitor: true,
+    text: "hello",
+    sentAt: 1_000,
+  };
+
+  it("round-trips the relayed shape", () => {
+    expect(parseServerMessage(JSON.stringify(frame))).toEqual(frame);
+  });
+
+  it("refuses a bad name, bad text, a missing visitor flag, or a bad time", () => {
+    const bad = [
+      { ...frame, displayName: "" },
+      { ...frame, text: "" },
+      { ...frame, text: " padded" },
+      { ...frame, isVisitor: undefined },
+      { ...frame, sentAt: "1000" },
+      { ...frame, sentAt: null },
+    ];
+
+    for (const variant of bad) {
+      expect(parseServerMessage(JSON.stringify(variant))).toBeNull();
+    }
   });
 });
