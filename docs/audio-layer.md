@@ -41,6 +41,12 @@ while a share is active.
   the origin), and it's remembered — revocable from the same menu.
 - Once allowed, the share dialog's *App audio* section lists which
   apps are playing sound; pick some, and only they are shared.
+- Several streams can share at once, each with its own picks. An app
+  one of your live streams already taps is greyed out in the next
+  stream's dialog (*In another stream*) — the same sound never rides
+  two tiles — and the daemon keeps the union of every open tap
+  selected, so one stream starting or stopping its taps never touches
+  another's.
 - Audio flows **only while a share is active**. No session, no taps.
 
 The tray shows the brand icon at all times; its menu's status line
@@ -90,8 +96,9 @@ number it offers.
   and you add it by hand, from the tray, or not at all.
 - The tray's status line makes an active capture visible at a
   glance, with the site it flows to.
-- Stopping the share (or quitting the daemon) stops all taps
-  immediately — there is no background capture.
+- Stopping your last share (or quitting the daemon) stops all taps
+  immediately — stopping one stream releases only its own. There is
+  no background capture.
 - A tab that stops reading — frozen, crashed, or hostile — can't
   hold capture or queue unbounded audio on your machine: its
   session is reaped within seconds and the connection closed.

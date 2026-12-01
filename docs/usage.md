@@ -66,18 +66,26 @@ when the [Audio Layer](/audio-layer) daemon is connected, and is
 the layer's whole point; without it, audio comes from the browser's
 own picker as ever (pick a tab or screen with sound).
 
-The dialog comes up before every share — retries included, where
-dropping a preset is the first thing to try — and **Cancel** (or a
-click outside the dialog) closes it cleanly. To stop, use **Stop
-sharing** — or the stop bar your browser shows; both do the same
-thing.
+The dialog comes up before every share — every stream, retries
+included, where dropping a preset is the first thing to try — and
+**Cancel** (or a click outside the dialog) closes it cleanly. To stop
+one stream, use the **Stop sharing** button on its tile — or the stop
+bar your browser shows; both do the same thing. The header's button
+never stops anything: with a stream live it reads **Share more
+screens**.
 
-While you share, your own video appears as a dimmed tile labeled
-**Your Stream**: it's your local preview (a mirror, not something you
-watch), dimmed so it doesn't compete with the real audience view.
+Each of your streams appears as a dimmed tile labeled **Your Stream**
+— with several, **Your Stream · 2** and so on. It's your local
+preview (a mirror, not something you watch), dimmed so it doesn't
+compete with the real audience view.
 
-One share per person: to switch what you're sharing, stop first, then
-share again (the app tells you if you forget).
+Several streams at once: share a screen and a window together, say —
+up to five per person. Every stream is its own tile for everyone,
+with its own quality and app-audio picks, and stops from its own
+tile. At the limit the header button reads **Stream limit reached**
+until a Stop frees a slot. If a start fails while another stream is
+live, the red line shows under the header and the button reads **Try
+again** — the live stream is untouched.
 
 ## Watching
 
@@ -97,8 +105,9 @@ When nobody is sharing, the room says so, and anybody can start.
   stage in equal-sized tiles while the other tiles wait in a strip
   with just the essentials — mute, pin, picture-in-picture. Pinning a
   lone share is allowed on purpose — it stays big when a second
-  sharer joins. Pinning is private to you; everyone arranges their
-  own stage.
+  sharer joins. A sharer's two streams pin apart: pin one and its
+  sibling waits in the strip. Pinning is private to you; everyone
+  arranges their own stage.
 
 ## The room header
 
@@ -143,7 +152,8 @@ A dropped connection is an outage the app works, not a page it
 surrenders: a banner with a countdown holds your seat for a minute
 while it tries to get you back — and it usually does, without you
 touching anything. Watching continues even across a server restart;
-so does sharing, right from the still-running capture. If the outage
+so does sharing — every live stream, right from the still-running
+captures. If the outage
 outlasts the minute, the room says so and offers to try again. Rooms
 still end honestly — *this room is full*; *this room is gone* (it sat
 empty long enough to be cleaned up) — and leaving is instant and

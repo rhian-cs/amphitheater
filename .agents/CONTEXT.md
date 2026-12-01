@@ -200,13 +200,16 @@ adds version strings and records only); layer cargo suites green
 **2026-11-30: multi-share series (MS, plan at `.scratch/MULTI-SHARE.md`;
 branch `multi-share`, worktree `multi-share/`) — MS1 (`e3ae5b3`, wire +
 server, protocol v7), MS2 (`fab897f`, a tile per share), MS3a
-(`fe27d33`, the plural hook) and MS3b (`2d225d4`, the visible feature)
-committed; MS4 (app audio per stream — `openAudioTap`, the tap
+(`fe27d33`, the plural hook), MS3b (`2d225d4`, the visible feature) and
+MS4 (`263a4b2`, app audio per stream — `openAudioTap`, the tap
 router's union select + per-source demux, taken apps greyed out)
-implemented on the branch, pending review. Gates: server 206 / client
-433 / e2e 12/12 / typecheck + lint green. No daemon change, no wire
-change: `LAYER_PROTOCOL_VERSION` stays 1. Next: MS5 (docs + manual
-rows).**
+committed; MS5 (docs: usage, architecture/screensharing, audio-layer,
+the capture checklist) implemented on the branch, pending review.
+Gates at the rebased tip (2026-12-01, on `main` `c53102e` with chat): server
+223 / client 514 / e2e 14/14 / typecheck + lint green; MS5 is prose only (docs build + typecheck green). No daemon
+change, no wire change: `LAYER_PROTOCOL_VERSION` stays 1. Owed to the
+maintainer: the real-hardware no-dropout row, the version bump
+(0.4.1 → 0.5.0) and the release.**
 **2026-11-03: desktop removal series (DR, plan at
 `.scratch/DESKTOP-REMOVAL.md`; branch `desktop-removal`) — DR1
 landed: the release pipeline no longer builds or ships the

@@ -7001,3 +7001,67 @@ Not yet: the real-hardware row (plan: MS4 on real hardware — confirm
 no audible dropout on stream A when B starts and stops its taps; the
 engines say incremental, the ear confirms), the ~360 px check of the
 hint text in the picker (it wraps inside the row), and MS5 — docs.
+
+## 2026-11-30 · MS5: docs — several streams in the prose
+
+Last slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`, MS3b `2d225d4`, MS4 `263a4b2`). Prose only; the three
+docs pages are HEAD-dirty under prettier so every edit is
+hand-formatted (the delta count on each file matches HEAD's — the
+one extra on audio-layer.md is the `*…*` emphasis style the whole
+file already uses). Public-safe per the docs hygiene rule: no task
+numbers, no slice names, no internal paths — scanned.
+
+- `docs/usage.md`: the dialog comes up before every stream; Stop is
+  on each own tile and the header never stops anything (Share more
+  screens while live); **Your Stream · 2** with several; the "One
+  share per person" paragraph replaced by several-streams-at-once
+  (up to five, Stream limit reached, a failed second start reads Try
+  again beside the live tile); a sharer's two streams pin apart;
+  a restart keeps every live stream.
+- `docs/architecture/screensharing.md`: a share is one stream, a
+  sharer may run five; a tile per SHARE under one name; the sequence
+  carries `shareId` on create-transport and the new-producer
+  fan-out, with a paragraph on what the id rides and that each share
+  retires its own transport; five media error codes (the sixth-share
+  refusal included); the cap in "sane caps"; the Audio Layer tail
+  gets the union-and-demux sentence.
+- `docs/audio-layer.md`: several streams, each with its own picks;
+  an app a live stream taps is greyed out (In another stream); the
+  daemon holds the union so one stream's taps are never touched; the
+  privacy bullet says stopping one stream releases only its own.
+- `.scratch/CAPTURE-CHECKLIST.md` (untracked, shared): the stale
+  "red pulse You are sharing" row — copy that no longer exists —
+  corrected to the current UI; "one tile per sharer" → per share;
+  the Stop and double-click rows reworded; a new "Several streams
+  (v7)" section (second stream, stop one, stop bar, pin apart, the
+  cap, a failed second attempt, ~360 px, restart with two, and the
+  Audio Layer rows incl. the owed no-dropout check).
+
+Gates: docs build (VitePress) + typecheck green; no code touched.
+
+Rebased 2026-12-01 onto `main` (`c53102e`) after the chat branch
+landed — and chat had taken protocol 6 for its own wire change, so
+multi-share's bump is **7** (every "v6" in this series' comments, test
+names and bookkeeping reads v7; chat's stay 6). Resolved per slice:
+CONTEXT's three table rows (chat's prose + ours, spliced by hand each
+time), HISTORY (chat's entries first, ours after), `protocol.ts`'s
+version comment, the `protocolFrames`/`roomSocket` tests (both sides'
+fixtures kept), `RoomHeader`/`RoomStatus`/`RoomLive`/`ShareTiles`
+and their tests (chat's `chat` prop beside our `sharing`), and the
+e2e file (chat's two tests, then ours). Two things git could not see:
+chat's new `RoomHeader.test`/`RoomStatus.test` were written against the
+pre-MS3b API (`share`, `onStop`) and were adapted in MS3b; and a
+shared closing brace went missing in two files where both sides
+appended after one tail (`protocolFrames.test.ts`, `e2e/room.test.ts`)
+— the former folded into MS1 as a fixup; and chat's limiter test
+counted 20 frames from before MS1 moved `RATE_LIMIT_MAX_MESSAGES` to
+100 — it reads the constant now, folded into MS1 too. Final hashes:
+MS1 `e3ae5b3`, MS2 `fab897f`, MS3a `fe27d33`, MS3b `2d225d4`, MS4
+`263a4b2`, MS5 this commit. Gates at the tip: server 223 / client 514 /
+e2e 14/14 / typecheck + lint green.
+
+Still owed: the real-hardware no-dropout row, and the ~360 px
+eyeball of the picker's hint (automated e2e can't connect a layer).
+Then the maintainer's: the version bump (six `package.json` 0.4.1 →
+0.5.0), tag, push, release.
