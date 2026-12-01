@@ -285,7 +285,11 @@ docs de-"ephemeral"ed) landed `227b70a` after review; series merged
 to main, followed by the maintainer's share-pipeline fixes
 (`5525985` stopped share frees the send transport, `d95f2fa` failed
 pipelines can't strand state). **Task 11 closed: v0.2.0 released
-2026-10-18.**
+2026-10-18.** **2026-11-30: Task 13 (ephemeral room text chat, CHAT
+series) started — maintainer direction; chat, a binding non-goal
+until today, moved into scope first (rule 9 and the non-goals list
+below lost it — bookkeeping-only CHAT0, on branch `chat`).** Plan at
+`.scratch/CHAT.md`; the wire protocol goes to v6 with it (CHAT1).
 target HM1 (+HM2 if smooth).
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
@@ -325,7 +329,10 @@ are covered by browser portal capture and the Audio Layer).
   stay unwired.
 - **No p2p mesh in v1** — centralized SFU only (may return post-v1 with
   its own room-id prefix).
-- No chat, recording, reactions, mobile native apps, TURN.
+- No recording, reactions, mobile native apps, TURN. Chat is the one
+  entry that left this list: the maintainer moved it into scope on
+  2026-11-30 (Task 13) as an **ephemeral** room text chat — nothing
+  persists, nothing replays — so "in-memory by default" still holds.
 - No multi-server scaling. Persistence is users/sessions, **room
   identity/TTL** (survives restarts — ROOM1), and **network history**
   (per-room traffic samples + room lifetimes, node:sqlite, 14-day

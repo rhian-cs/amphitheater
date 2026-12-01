@@ -6309,3 +6309,28 @@ only); e2e not re-run — a version-strings-and-records commit,
 last green 10/10 on `4bd5c15`, this release's only code.
 
 The tag + push are the maintainer's action (rule 8).
+
+## 2026-11-30 · chat moves into scope (Task 13, CHAT0)
+
+Maintainer direction: Amphitheater gets an ephemeral room text chat.
+Chat was a binding non-goal in three places — rule 9, CONTEXT's
+non-goals list, the docs' "Not a meeting tool" line — so the move is
+recorded before any code exists (rule 3). Bookkeeping-only slice, on
+branch `chat` (worktree `../chat`, cut from `5c7a8be`).
+
+- Rule 9 and CONTEXT's non-goals list lose "chat"; recording,
+  reactions and TURN stay out. CONTEXT's status line and the TASKS.md
+  Task 13 stub point at the plan.
+- Plan at `.scratch/CHAT.md` (CHAT0–5). Decisions taken with it:
+  the protocol bumps to v6 (a new client→server frame is breaking
+  against an older server, which would kick a new client on its
+  first message); the panel docks right and shrinks the stage
+  (Google Meet's in-call chat is the reference); Shift+Enter is a
+  newline; 500 characters per message; the client keeps the newest
+  10,000 messages and marks the top of the log once older ones were
+  dropped.
+- The user-facing docs still say "no chat" until CHAT5 ships the
+  feature — docs never advertise what doesn't exist.
+- Gates on the untouched worktree before any edit: typecheck PASS,
+  lint PASS (pre-existing warnings only), server 188/188, client
+  388/388. No code in this slice.
