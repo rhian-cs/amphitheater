@@ -75,6 +75,22 @@ describe("waitForLayer", () => {
     expect(probe).toHaveBeenCalledTimes(6);
   });
 
+  it("a probe that throws reads absent — the wait goes on, and settles", async () => {
+    vi.useFakeTimers();
+    const probe = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue(ABSENT);
+
+    const waiting = waitForLayer(probe, { waitMs: 5000 });
+    await vi.advanceTimersByTimeAsync(LAYER_LAUNCH_POLL_INTERVAL_MS);
+    // The throw is one bad answer, not the end of the wait.
+    expect(probe).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(waiting).resolves.toEqual(ABSENT);
+  });
+
   it("rejects with the abort reason — a probe in flight doesn't re-arm it", async () => {
     vi.useFakeTimers();
     const controller = new AbortController();

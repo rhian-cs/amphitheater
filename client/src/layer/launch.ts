@@ -39,7 +39,9 @@ export function canLaunchFromPage(): boolean {
 /**
  * Waits for the daemon to come up: polls until it answers, the
  * budget is spent (the last answer is returned), or the wait is
- * aborted (rejects with the abort reason).
+ * aborted (rejects with the abort reason). A probe that throws
+ * reads absent — probe.ts's rule for every failure — so the wait
+ * always settles; it never hangs on a bad poll.
  */
 export function waitForLayer(
   probe: () => Promise<LayerProbeResult>,
@@ -76,7 +78,12 @@ export function waitForLayer(
     signal?.addEventListener("abort", onAbort, { once: true });
 
     const poll = async (): Promise<void> => {
-      const result = await probe();
+      let result: LayerProbeResult;
+      try {
+        result = await probe();
+      } catch {
+        result = { status: "absent" };
+      }
 
       // Aborted mid-probe: the rejection already happened, and this
       // continuation must not re-arm the timer.

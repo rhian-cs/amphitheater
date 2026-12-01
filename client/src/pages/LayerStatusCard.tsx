@@ -7,16 +7,24 @@
  * The single-client rule shapes the design: a test connection reads
  * the welcome and hangs up, so sitting on Settings can never hold
  * the slot a room needs.
+ *
+ * Since BL4 the card can also START the daemon: when nothing answers
+ * and the page has a fine pointer, Open Amphitheater Audio Layer hands
+ * amphitheater://audio-layer to the OS (the daemon registered itself
+ * for it, BL2) and the card waits for the answer. Check again ends
+ * the wait at any point and looks afresh; so does leaving the page.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { LAYER_LAUNCH_URL } from "@amphi/shared/layer";
 import {
   createLayerConnection,
   type LayerConnectionDeps,
   type LayerConnectionState,
 } from "../layer/layerBridge";
+import { canLaunchFromPage, waitForLayer } from "../layer/launch";
 import { probeLayer } from "../layer/probe";
 
 /** Connection states the card reports as-is. */
@@ -30,9 +38,13 @@ const REPORTED: readonly LayerConnectionState[] = [
   "failed",
 ];
 
+const BUTTON_CLASS =
+  "rounded-md border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800";
+
 type CardState =
   | "checking"
   | "missing"
+  | "opening"
   | "ready"
   | "ok"
   | LayerConnectionState;
@@ -42,17 +54,31 @@ export type LayerStatusCardProps = {
   probe?: () => ReturnType<typeof probeLayer>;
   /** Creation-only (first render wins) — tests inject fakes. */
   connectionDeps?: LayerConnectionDeps;
+  /** The OS hand-off. The default navigates — tests inject a spy. */
+  openUrl?: (url: string) => void;
+  /** Whether to offer the launch; a coarse-pointer page never does. */
+  canLaunch?: boolean;
 };
 
 export function LayerStatusCard({
   probe = () => probeLayer({}),
   connectionDeps,
+  openUrl = (url) => location.assign(url),
+  canLaunch = canLaunchFromPage(),
 }: LayerStatusCardProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<CardState>("checking");
 
   // One connection per card, built once; the test button drives it.
   const [connection] = useState(() => createLayerConnection(connectionDeps));
+
+  // The launch wait in flight, if any — Check again or unmount ends it.
+  const launchWait = useRef<AbortController | null>(null);
+
+  const endLaunchWait = useCallback((): void => {
+    launchWait.current?.abort();
+    launchWait.current = null;
+  }, []);
 
   // Probe only: health says "installed and running" without
   // touching the WS slot.
@@ -64,9 +90,39 @@ export function LayerStatusCard({
   }, [probe]);
 
   const recheck = useCallback((): void => {
+    // A launch wait in flight ends here: the user asked for a fresh
+    // look, not a longer wait.
+    endLaunchWait();
     setState("checking");
     runProbe();
-  }, [runProbe]);
+  }, [endLaunchWait, runProbe]);
+
+  const open = useCallback((): void => {
+    // The navigation is the first statement, before any await — the
+    // browser's prompt needs the click's gesture still live. It is
+    // never repeated on its own: a spent budget reads missing and the
+    // user decides again.
+    openUrl(LAYER_LAUNCH_URL);
+    setState("opening");
+
+    const controller = new AbortController();
+    launchWait.current = controller;
+    void (async () => {
+      try {
+        const health = await waitForLayer(probe, {
+          signal: controller.signal,
+        });
+        // Aborted: Check again or unmount owns the state now.
+        if (controller.signal.aborted) return;
+        setState(health.status === "ok" ? "ready" : "missing");
+      } catch {
+        // The abort is the wait's only rejection (a throwing probe
+        // reads absent inside waitForLayer).
+      } finally {
+        if (launchWait.current === controller) launchWait.current = null;
+      }
+    })();
+  }, [openUrl, probe]);
 
   useEffect(() => {
     // Initial state is already "checking" — no synchronous set here.
@@ -88,8 +144,9 @@ export function LayerStatusCard({
     return () => {
       off();
       connection.close();
+      endLaunchWait();
     };
-  }, [connection, runProbe]);
+  }, [connection, runProbe, endLaunchWait]);
 
   return (
     <section className="mt-8" aria-label={t("settings.layer.heading")}>
@@ -100,11 +157,13 @@ export function LayerStatusCard({
       <p className="mt-3 text-sm">{statusLine(state, t)}</p>
 
       <div className="mt-3 flex gap-3">
-        <button
-          type="button"
-          className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800"
-          onClick={recheck}
-        >
+        {state === "missing" && canLaunch && (
+          <button type="button" className={BUTTON_CLASS} onClick={open}>
+            {t("settings.layer.open")}
+          </button>
+        )}
+
+        <button type="button" className={BUTTON_CLASS} onClick={recheck}>
           {t("settings.layer.recheck")}
         </button>
 
@@ -115,7 +174,7 @@ export function LayerStatusCard({
           state === "failed") && (
           <button
             type="button"
-            className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800"
+            className={BUTTON_CLASS}
             onClick={() => void connection.connect()}
           >
             {t("settings.layer.test")}
@@ -132,6 +191,8 @@ function statusLine(state: CardState, t: TFunction): string {
       return t("settings.layer.checking");
     case "missing":
       return t("settings.layer.missing");
+    case "opening":
+      return t("settings.layer.opening");
     case "ready":
       return t("settings.layer.ready");
     case "connecting":

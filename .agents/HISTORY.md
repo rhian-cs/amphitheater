@@ -7306,3 +7306,56 @@ unobjected); the plan's copy table.
   Open → the browser's prompt → the daemon starts → the picker
   replaces the offer within a second or two. CONTEXT's client row and
   Task 12 block updated.
+
+## 2026-12-01 · BL4: the Settings card offers the launch — Check again is the way out
+
+Fourth slice of the browser-launch series (BL1 `c9eba78`, BL2
+`b797aa1`, BL3 `56e648a`), the second surface: the Settings page's
+Audio Layer diagnostic, when nothing answers, offers **Open
+Amphitheater Audio Layer** next to *Check again*. Same mechanism as
+the share dialog (BL3), smaller shape: the card has no connection to
+ride — the click hands `amphitheater://audio-layer` to the OS and the
+card polls its own probe until the daemon answers. Rulings riding
+BL0: the inert URL; coarse-pointer devices never see the button; the
+60 s budget at a 1 s poll; the plan's copy table.
+
+- `LayerStatusCard.tsx`: `CardState` gains `"opening"`; new props
+  `openUrl` (default `location.assign` — tests inject a spy) and
+  `canLaunch` (default `canLaunchFromPage()`). The handler: the
+  navigation is the first statement, before any await; then
+  `waitForLayer` over the card's own `probe` prop (the silent 1.5 s
+  timeout — never a prompt's 90 s) → `ready` / back to `missing`.
+  The wait is kept in a ref with its AbortController; **Check again
+  ends it** (the plan's implementer's call: abort the wait rather
+  than disable the button — a user who dismissed the browser's prompt
+  wants a fresh look, not a longer wait), and so does unmount. The
+  Open button shows only in `missing` and `canLaunch`; the three
+  buttons share one class constant.
+- `launch.ts`, one hardening the card exposed: `waitForLayer`'s poll
+  had no try/catch, so a probe that THREW left the promise unsettled
+  forever — on the card that is a "Waiting…" with no way out, the
+  one shape rule 10 forbids. A throwing probe now reads `absent`
+  (probe.ts's rule for every failure; `probeLayer` itself never
+  throws, so production was not at risk — but the card depends on
+  the contract). Test row added.
+- Copy (`en.json`): `settings.layer.missing` revised in place to
+  "Not running — open it, or install it to share app audio."; new
+  `settings.layer.open`, `settings.layer.opening`. No key removed.
+  No hint on the card — the plan's table keeps the long hint to the
+  share dialog.
+- Tests: client **409** (404 at `56e648a`) — the card's 4 new rows
+  (no Open when `canLaunch` is false, folded into the missing row;
+  Open navigates once, synchronously, and the daemon is found; a
+  spent budget reads missing again with one navigation; Check again
+  ends the wait and the poll stops; unmount ends the wait) and the
+  launch.ts row for the throwing probe. The timer rows switch to
+  fake timers AFTER the first `findByRole` and BEFORE the click, so
+  the wait's poll is on the fake clock and the budget can be
+  advanced in `act`. Both abort rows verified by mutation: removing
+  either `endLaunchWait()` call fails exactly its row.
+- Gates: `pnpm typecheck`, `pnpm lint` (nothing new), `pnpm test`
+  (client 409, server 188). The manual row is the maintainer's:
+  daemon stopped → Settings → *Not running — open it…* + Open → the
+  browser's prompt → *Waiting for the Audio Layer to start…* → *The
+  Audio Layer is running.* + Test connection. CONTEXT's Task 12 block
+  and gate counts updated.
