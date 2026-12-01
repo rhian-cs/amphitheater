@@ -20,6 +20,7 @@ function fakeShare(): ScreenShare {
   const listeners: Array<() => void> = [];
 
   return {
+    shareId: "share-1",
     stream: { getTracks: () => [] } as unknown as MediaStream,
     stop: () => {
       for (const listener of listeners) listener();
@@ -123,6 +124,7 @@ describe("useScreenShare", () => {
     const republish = vi.fn();
 
     const share: ScreenShare = {
+      shareId: "share-1",
       stream: { getTracks: () => [] } as unknown as MediaStream,
       stop: () => {
         for (const listener of listeners) listener();

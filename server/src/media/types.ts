@@ -1,4 +1,4 @@
-import type { MediaDirection, MediaKind, PeerId } from "@amphi/shared/protocol";
+import type { MediaKind, PeerId } from "@amphi/shared/protocol";
 // mediasoup 3.28 ships all types under a namespace subpath — the
 // package root exports runtime values only.
 import type {
@@ -21,22 +21,32 @@ import type {
  * outcomes and teardown results, never frames.
  */
 
-export type PeerTransport = {
-  transport: WebRtcTransport;
-  direction: MediaDirection;
-};
+/** A peer's transport. One recv per peer; one send PER SHARE (v7) —
+ * the share's producers ride it and inherit its id. The transport op
+ * enforces both. */
+export type PeerTransport =
+  | { transport: WebRtcTransport; direction: "send"; shareId: string }
+  | { transport: WebRtcTransport; direction: "recv" };
 
-/** A registered producer: the mediasoup object plus the share
- * metadata it was declared with (viewer-facing, nothing enforces it). */
+/** Which transport to create. The signaling layer hands over the parsed
+ * create-transport frame itself — it has exactly this shape — so the
+ * media layer stays socket-blind and the id can never go missing. */
+export type TransportSpec =
+  { direction: "send"; shareId: string } | { direction: "recv" };
+
+/** A registered producer: the mediasoup object, the share it belongs
+ * to (its transport's id), and the metadata it was declared with
+ * (viewer-facing, nothing enforces it). */
 export type PeerProducer = {
   producer: Producer;
+  shareId: string;
   targetFps?: number;
 };
 
 export type MediaPeer = {
-  /** At most one per direction — the transport op enforces it. */
+  /** At most one recv, and one send per share — the transport op enforces it. */
   transports: Map<string, PeerTransport>;
-  /** At most one producer per kind — the produce op enforces it. */
+  /** At most one producer per kind per share — the produce op enforces it. */
   producers: Map<string, PeerProducer>;
   /** At most one consumer per producer — the consume op enforces it. */
   consumers: Map<string, Consumer>;
@@ -67,10 +77,13 @@ export type TransportCreated =
       iceCandidates: IceCandidate[];
       dtlsParameters: DtlsParameters;
     }
-  | { ok: false; reason: "duplicate-direction" | "peer-gone" };
+  | {
+      ok: false;
+      reason: "duplicate-direction" | "share-limit" | "peer-gone";
+    };
 
 export type ProduceOutcome =
-  | { ok: true; producerId: string }
+  | { ok: true; producerId: string; shareId: string }
   | {
       ok: false;
       reason:
@@ -103,6 +116,10 @@ export type MediaTeardown = {
   closedProducers: string[];
   closedConsumers: { ownerPeerId: PeerId; consumerId: string }[];
 };
+
+/** What one stop-produce closed, plus the share it belonged to — the
+ * caller's log line names the stream, not just the track. */
+export type StoppedProducer = { teardown: MediaTeardown; shareId: string };
 
 export const EMPTY_TEARDOWN: MediaTeardown = {
   closedProducers: [],

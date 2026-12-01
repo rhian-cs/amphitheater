@@ -87,7 +87,18 @@ export type ShareTransport = {
   send: (message: MediaClientMessage) => void;
 };
 
+/** v7: a fresh share id — opaque on the wire; `isShareId` (shared)
+ * is the pattern both parsers pin. A secure-context API, like the
+ * capture that precedes it. */
+function mintShareId(): string {
+  return crypto.randomUUID();
+}
+
 export type ScreenShare = {
+  /** This stream's id on the wire (v7): minted at start, kept across a
+   * republish — viewers' tiles key on it, so a restart re-publishes
+   * under the SAME id and nothing blinks. */
+  shareId: string;
   /** The captured stream — the sharer previews it locally (no self-consume). */
   stream: MediaStream;
   /** Full stop: tracks, producers, transport. Idempotent. */
@@ -218,11 +229,14 @@ export async function startScreenShare(
     stream.addTrack(audio.track);
   }
 
+  const shareId = mintShareId();
+
   try {
     return finishShare(
       transport,
       stream,
-      await publishTracks(transport, stream, profile, createDevice),
+      shareId,
+      await publishTracks(transport, stream, profile, createDevice, shareId),
       {
         profile,
         createDevice,
@@ -250,12 +264,15 @@ type LivePublish = {
  * send transport → one producer per track. Shared by the initial
  * publish and ROOM6's post-restart republish (same stream, new
  * server identity). Transport/producers that fail mid-flight close
- * before the error escapes, exactly like the original inline flow. */
+ * before the error escapes, exactly like the original inline flow.
+ * The send transport is created FOR the share (v7): its id rides the
+ * request, and the server ties the producers to it. */
 async function publishTracks(
   transport: ShareTransport,
   stream: MediaStream,
   profile: ShareProfile,
   createDevice: () => DeviceLike,
+  shareId: string,
 ): Promise<LivePublish> {
   const capsReply = await transport.request({
     type: "get-router-capabilities",
@@ -269,6 +286,7 @@ async function publishTracks(
   const created = await transport.request({
     type: "create-transport",
     direction: "send",
+    shareId,
   });
   if (created.type !== "transport-created") throw new Error("unexpected reply");
 
@@ -381,6 +399,7 @@ async function produceOver(
 function finishShare(
   transport: ShareTransport,
   stream: MediaStream,
+  shareId: string,
   initial: LivePublish,
   opts: {
     profile: ShareProfile;
@@ -430,6 +449,7 @@ function finishShare(
   }
 
   return {
+    shareId,
     stream,
     stop,
     onEnded: (listener) => {
@@ -457,6 +477,7 @@ function finishShare(
           stream,
           opts.profile,
           opts.createDevice,
+          shareId,
         );
       } catch (err) {
         // Half-published is not published: stop the capture so no

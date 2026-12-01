@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   isValidChatText,
   MAX_CHAT_LENGTH,
+  isMediaErrorCode,
+  MAX_SHARES_PER_PEER,
   parseClientMessage,
   parseLeaveReceipt,
   parseServerMessage,
@@ -241,5 +243,100 @@ describe("parseServerMessage: chat-sent (task 13)", () => {
     for (const variant of bad) {
       expect(parseServerMessage(JSON.stringify(variant))).toBeNull();
     }
+  });
+});
+
+/**
+ * v7 (multi-share): a send transport is created FOR a share, and the
+ * share rides every producer view so viewers group tiles per stream.
+ * The parser pins are the whole contract: a shareless send must never
+ * arrive as a silently shareless transport, and the id is bounded
+ * (client-chosen, fanned out to every peer).
+ */
+describe("v7: share ids on the wire", () => {
+  const YOU = {
+    id: "aaaa",
+    displayName: "amber-otter",
+    isVisitor: true,
+    connected: true,
+  };
+
+  it("round-trips a send with its share id, and a bare recv", () => {
+    const send = {
+      type: "create-transport",
+      direction: "send",
+      shareId: "3f2a9c1e-uuid_like-1",
+    };
+
+    expect(parseClientMessage(JSON.stringify(send))).toEqual(send);
+    expect(
+      parseClientMessage('{"type":"create-transport","direction":"recv"}'),
+    ).toEqual({ type: "create-transport", direction: "recv" });
+  });
+
+  it("rejects a shareless send, a share on a recv, and off-pattern ids", () => {
+    const malformed = [
+      { type: "create-transport", direction: "send" },
+      { type: "create-transport", direction: "send", shareId: "" },
+      { type: "create-transport", direction: "send", shareId: 7 },
+      { type: "create-transport", direction: "send", shareId: "has spaces" },
+      { type: "create-transport", direction: "send", shareId: "x".repeat(65) },
+      { type: "create-transport", direction: "recv", shareId: "s1" },
+    ];
+
+    for (const frame of malformed) {
+      expect(parseClientMessage(JSON.stringify(frame))).toBeNull();
+    }
+  });
+
+  it("carries the share on new-producer and the welcome snapshot — and rejects without it", () => {
+    const announced = {
+      type: "new-producer",
+      producerId: "p1",
+      peerId: "bbbb",
+      shareId: "s1",
+      kind: "video",
+      targetFps: 60,
+    };
+
+    expect(parseServerMessage(JSON.stringify(announced))).toEqual(announced);
+
+    const { shareId: _dropped, ...shareless } = announced;
+
+    expect(parseServerMessage(JSON.stringify(shareless))).toBeNull();
+
+    const track = {
+      peerId: "bbbb",
+      shareId: "s1",
+      producerId: "p1",
+      kind: "video",
+    };
+    const welcome = {
+      type: "welcome",
+      protocolVersion: PROTOCOL_VERSION,
+      you: YOU,
+      peers: [],
+      producers: [track],
+    };
+
+    expect(parseServerMessage(JSON.stringify(welcome))).toEqual(welcome);
+    expect(
+      parseServerMessage(
+        JSON.stringify({
+          ...welcome,
+          producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("answers the share cap with its own request-scoped code", () => {
+    const error = parseServerMessage(
+      '{"type":"error","code":"share-limit-reached"}',
+    );
+
+    expect(error).toEqual({ type: "error", code: "share-limit-reached" });
+    expect(isMediaErrorCode("share-limit-reached")).toBe(true);
+    expect(MAX_SHARES_PER_PEER).toBe(5);
   });
 });

@@ -5,7 +5,7 @@ import type { ScreenShareState } from "../../media/useScreenShare";
 
 /** Share failure codes → copy keys: codes at the logic layer, prose at render.
  *
- * The four media codes are absent BY TYPE — the hook lands it in idle
+ * The media codes are absent BY TYPE — the hook lands it in idle
  * before it could ever render. Fatal room error codes reuse the
  * ended copy — if one of those fails a share, the session is ending
  * too and the same prose is the truth. (D4: the FAILED LINE renders
@@ -16,6 +16,7 @@ export const ERROR_COPY_KEYS = {
   "unknown-transport": "room.live.share.errors.unknown-transport",
   "unknown-producer": "room.live.share.errors.unknown-producer",
   "already-shared": "room.live.share.errors.already-shared",
+  "share-limit-reached": "room.live.share.errors.share-limit-reached",
   "media-failed": "room.live.share.errors.media-failed",
   "connection-lost": "room.live.share.errors.connection-lost",
   "protocol-mismatch": "room.live.ended.protocolMismatch",

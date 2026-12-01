@@ -90,7 +90,7 @@ describe("connectToRoom", () => {
         onProducerEvent: (event) => {
           if (event.type === "new") {
             calls.push(
-              `new-producer:${event.producer.peerId}:${event.producer.kind}`,
+              `new-producer:${event.producer.peerId}:${event.producer.shareId}:${event.producer.kind}:${event.producer.targetFps ?? "-"}`,
             );
           } else if (event.type === "closed") {
             calls.push(`producer-closed:${event.producerId}`);
@@ -147,8 +147,10 @@ describe("connectToRoom", () => {
     socket.receive({
       type: "new-producer",
       peerId: "cccc",
+      shareId: "s1",
       producerId: "p1",
       kind: "video",
+      targetFps: 60,
     });
     socket.receive({ type: "producer-closed", producerId: "p1" });
     socket.receive({ type: "consumer-closed", consumerId: "c1" });
@@ -164,7 +166,7 @@ describe("connectToRoom", () => {
       "peer-disconnected:bbbb",
       "peer-reconnected:bbbb",
       "chat:bbbb:bold-lynx:hello room",
-      "new-producer:cccc:video",
+      "new-producer:cccc:s1:video:60",
       "producer-closed:p1",
       "consumer-closed:c1",
       "rejected:room-full",
@@ -386,6 +388,7 @@ describe("media requests over the room socket", () => {
     const reply = roomSocket.mediaRequest({
       type: "create-transport",
       direction: "send",
+      shareId: "s1",
     });
 
     await flush();
@@ -518,7 +521,9 @@ describe("parseServerMessage", () => {
               connected: true,
             },
           ],
-          producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
+          producers: [
+            { peerId: "bbbb", shareId: "s1", producerId: "p1", kind: "video" },
+          ],
         }),
       ),
     ).toEqual({
@@ -538,7 +543,9 @@ describe("parseServerMessage", () => {
           connected: true,
         },
       ],
-      producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
+      producers: [
+        { peerId: "bbbb", shareId: "s1", producerId: "p1", kind: "video" },
+      ],
     });
 
     expect(
@@ -641,6 +648,7 @@ describe("parseServerMessage", () => {
       type: "new-producer",
       producerId: "p1",
       peerId: "bbbb",
+      shareId: "s1",
       kind: "video",
       targetFps: 60,
     });
@@ -649,6 +657,7 @@ describe("parseServerMessage", () => {
       type: "new-producer",
       producerId: "p1",
       peerId: "bbbb",
+      shareId: "s1",
       kind: "video",
       targetFps: 60,
     });
@@ -658,6 +667,7 @@ describe("parseServerMessage", () => {
       type: "new-producer",
       producerId: "p1",
       peerId: "bbbb",
+      shareId: "s1",
       kind: "video",
     });
 
@@ -689,6 +699,11 @@ describe("parseServerMessage", () => {
       // fps target present but not a positive number = malformed frame.
       '{"type":"new-producer","producerId":"p1","peerId":"b","kind":"video","targetFps":"sixty"}',
       '{"type":"new-producer","producerId":"p1","peerId":"b","kind":"video","targetFps":0}',
+      // v7 strictness: a producer view without a share id no longer
+      // parses — and neither does an off-pattern id.
+      '{"type":"new-producer","producerId":"p1","peerId":"b","kind":"video"}',
+      '{"type":"new-producer","producerId":"p1","peerId":"b","shareId":"has spaces","kind":"video"}',
+      '{"type":"welcome","protocolVersion":6,"you":{"id":"a","displayName":"y","isVisitor":true,"connected":true},"peers":[],"producers":[{"peerId":"b","producerId":"p1","kind":"video"}]}',
       '{"type":"error","code":"made-up"}',
       '{"type":"error"}',
       '{"type":"totally-new"}',

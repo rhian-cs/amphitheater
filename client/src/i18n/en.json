@@ -258,6 +258,7 @@
           "unknown-transport": "Sharing hit a problem — try again.",
           "unknown-producer": "Sharing hit a problem — try again.",
           "already-shared": "Already sharing — stop the current share first.",
+          "share-limit-reached": "That's the most streams you can share at once — stop one to share another.",
           "media-failed": "Sharing hit a problem — try again.",
           "connection-lost": "Connection lost — reload the page to rejoin."
         },

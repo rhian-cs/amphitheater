@@ -254,11 +254,11 @@ describe("useRoomSocket", () => {
         protocolVersion: PROTOCOL_VERSION,
         you: { id: "aaaa", displayName: "quiet-falcon", isVisitor: true, connected: true },
         peers: [],
-        producers: [{ peerId: "bbbb", producerId: "p1", kind: "video" }],
+        producers: [{ peerId: "bbbb", shareId: "s1", producerId: "p1", kind: "video" }],
       });
     });
     expect(result.current.producers).toEqual([
-      { peerId: "bbbb", producerId: "p1", kind: "video" },
+      { peerId: "bbbb", shareId: "s1", producerId: "p1", kind: "video" },
     ]);
 
     act(() => {
@@ -266,26 +266,28 @@ describe("useRoomSocket", () => {
       socket.receive({
         type: "new-producer",
         peerId: "bbbb",
+        shareId: "s1",
         producerId: "p1",
         kind: "video",
       });
       socket.receive({
         type: "new-producer",
         peerId: "bbbb",
+        shareId: "s1",
         producerId: "p2",
         kind: "audio",
       });
     });
     expect(result.current.producers).toEqual([
-      { peerId: "bbbb", producerId: "p1", kind: "video" },
-      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+      { peerId: "bbbb", shareId: "s1", producerId: "p1", kind: "video" },
+      { peerId: "bbbb", shareId: "s1", producerId: "p2", kind: "audio" },
     ]);
 
     act(() => {
       socket.receive({ type: "producer-closed", producerId: "p1" });
     });
     expect(result.current.producers).toEqual([
-      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+      { peerId: "bbbb", shareId: "s1", producerId: "p2", kind: "audio" },
     ]);
 
     // consumer-closed is deliberately inert here (tiles key off
@@ -294,7 +296,7 @@ describe("useRoomSocket", () => {
       socket.receive({ type: "consumer-closed", consumerId: "c1" });
     });
     expect(result.current.producers).toEqual([
-      { peerId: "bbbb", producerId: "p2", kind: "audio" },
+      { peerId: "bbbb", shareId: "s1", producerId: "p2", kind: "audio" },
     ]);
   });
 

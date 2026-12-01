@@ -98,7 +98,7 @@ export function handleFrame(deps: FrameDeps): void {
   // cannot send ws protocol-level pings; the reply proves — on an
   // otherwise idle link — that the server is still there. Counted by
   // the limiter above like every frame: one ping per PING_INTERVAL_MS
-  // spends a tenth of the window's budget.
+  // spends a fiftieth of the window's budget.
   if (message.type === "ping") {
     sendFrame(deps.socket, { type: "pong" });
 

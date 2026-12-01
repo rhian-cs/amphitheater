@@ -7,7 +7,9 @@ import type { SignalContext } from "./context.js";
 import { reply } from "./context.js";
 import { announceTeardown } from "./teardown.js";
 
-/** Share frames: a sharer starting and stopping outgoing tracks. */
+/** Share frames: a sharer starting and stopping outgoing tracks. A
+ * producer's share is its transport's (v7) — the op reads it from
+ * there, so the produce frame itself carries no id. */
 
 export async function onProduce(
   ctx: SignalContext,
@@ -47,6 +49,7 @@ export async function onProduce(
       type: "new-producer",
       peerId: ctx.peerId,
       producerId: result.producerId,
+      shareId: result.shareId,
       kind: message.kind,
       ...(message.targetFps !== undefined
         ? { targetFps: message.targetFps }
@@ -56,7 +59,12 @@ export async function onProduce(
   );
 
   ctx.log.info(
-    { roomId: ctx.roomId, peerId: ctx.peerId, kind: message.kind },
+    {
+      roomId: ctx.roomId,
+      peerId: ctx.peerId,
+      shareId: result.shareId,
+      kind: message.kind,
+    },
     "share started",
   );
 }
@@ -65,18 +73,23 @@ export async function onStopProduce(
   ctx: SignalContext,
   message: StopProduceMessage,
 ): Promise<void> {
-  const teardown = ctx.media.stopProduce(
+  const stopped = ctx.media.stopProduce(
     ctx.roomId,
     ctx.peerId,
     message.producerId,
   );
 
-  if (!teardown) return; // idempotent double-stop
+  if (!stopped) return; // idempotent double-stop
 
-  announceTeardown(ctx.rooms, ctx.roomId, teardown);
+  announceTeardown(ctx.rooms, ctx.roomId, stopped.teardown);
 
   ctx.log.info(
-    { roomId: ctx.roomId, peerId: ctx.peerId, producerId: message.producerId },
+    {
+      roomId: ctx.roomId,
+      peerId: ctx.peerId,
+      shareId: stopped.shareId,
+      producerId: message.producerId,
+    },
     "share stopped",
   );
 }

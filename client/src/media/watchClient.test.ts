@@ -211,8 +211,18 @@ function makeWatcher(failConsume = false): {
   };
 }
 
-const VIDEO = { peerId: "bbbb", producerId: "p1", kind: "video" } as const;
-const AUDIO = { peerId: "bbbb", producerId: "p2", kind: "audio" } as const;
+const VIDEO = {
+  peerId: "bbbb",
+  shareId: "s1",
+  producerId: "p1",
+  kind: "video",
+} as const;
+const AUDIO = {
+  peerId: "bbbb",
+  shareId: "s1",
+  producerId: "p2",
+  kind: "audio",
+} as const;
 
 describe("createWatcher", () => {
   it("consumes a sharer's video and audio into one share", async () => {
@@ -271,7 +281,12 @@ describe("createWatcher", () => {
     const { watcher } = makeWatcher();
 
     await watcher.watch(VIDEO);
-    await watcher.watch({ peerId: "cccc", producerId: "p3", kind: "video" });
+    await watcher.watch({
+      peerId: "cccc",
+      shareId: "s3",
+      producerId: "p3",
+      kind: "video",
+    });
 
     expect(watcher.shares.map((share) => share.peerId)).toEqual([
       "bbbb",

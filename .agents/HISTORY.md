@@ -6672,3 +6672,81 @@ the ceiling and the floor read as designed (rows legible at 240).
 
 Gates: client 469/469, server 205/205, e2e 12/12, typecheck PASS,
 lint PASS (pre-existing warnings only).
+
+## 2026-11-30 · MS1: share ids on the wire — protocol v7 (multi-share 1/5)
+
+First slice of the multi-share series (plan `.scratch/MULTI-SHARE.md`,
+branch `multi-share`, worktree `multi-share/`). Maintainer rulings
+that shaped it, same day: one send transport PER STREAM (over one per
+peer — the independent-pipeline argument won), a cap of five streams
+per sharer, app audio by client-side union select (the Audio Layer's
+wire is untouched — protocol stays 1, Cargo stays 0.1.0), Stop lives
+on each own tile, no overlapping app audio. Implementing, not yet
+reviewed — nothing here counts as landed.
+
+Why a wire change at all: a share was an implicit "the video + audio
+producers of one peer". Two streams from one peer need an identity of
+their own on both the produce path and every viewer.
+
+- `shared/protocol.ts` → v7. `create-transport` is a union now: a
+  send carries `shareId`, a recv never does (the parser rejects either
+  rule broken — a shareless send must not arrive as a silently
+  shareless transport). `ProducerView` and `new-producer` require
+  `shareId` (welcome snapshot + fan-out). `isShareId` pins the id to
+  1–64 of `[A-Za-z0-9_-]`: client-chosen, fanned out to every peer and
+  into log lines. New constants: `MAX_SHARES_PER_PEER = 5`, and
+  `share-limit-reached` joins the request-scoped media codes (honest
+  copy over "stop the current share first").
+- Server rules (`media/transport.ts`, `produce.ts`, `roomState.ts`):
+  a share is the set of producers under one `shareId`, LIVE while it
+  has at least one. Send create: refused while that share is live
+  (`already-shared`), refused past the cap (`share-limit-reached`),
+  and every EMPTY send transport is swept on the way in — only one
+  start is in flight per client, so an empty one is an abandoned
+  pipeline that could otherwise strand a transport per failed start.
+  Produce: one track per kind PER SHARE (scoped to the transport's
+  share). Stop: the last producer of a share retires THAT share's
+  transport, siblings keep theirs. The two directions have different
+  rules now, so each has its own gate; `openTransport` looks the peer
+  up again after the awaits (the old code held a pre-await reference).
+  `PeerTransport`/`PeerProducer` are unions/plain with the id, so the
+  op layer never needs an assertion. Logs: `share started` / `share
+  stopped` carry `shareId` (rule 6).
+- Client pipeline (`shareClient.ts`): each stream mints a
+  `crypto.randomUUID()` at start, rides it on the send create, and
+  reuses it on republish — viewers' tiles will key on it, so a
+  restart re-publishes under the SAME id.
+- **The limiter had to move.** The sliding window was 20 frames per
+  10 s, counted media frames and pings, and crossing it is FATAL (the
+  socket closes). A start is five frames and a stop two, so the cap
+  of five could not be used: the fifth start inside ten seconds got
+  the sharer kicked. `RATE_LIMIT_MAX_MESSAGES` 20 → 100, with the
+  arithmetic on the constant; a flood is still bounded at ten frames
+  a second. `ws.test.ts` now reads the constant instead of a literal
+  20 (it would have kept passing at the wrong number).
+- Incidental, flagged for veto: `roomSocket.ts`'s `new-producer`
+  mapping built the `ProducerView` by hand and DROPPED `targetFps` —
+  a share arriving live showed no declared target in its stats panel
+  while the welcome snapshot's did. Rewriting that mapping knowingly
+  dropping a field was not an option; the frame is now carried whole
+  and the handler test pins it. One line + one assertion to revert if
+  the maintainer prefers it as its own slice.
+- Tests: server 188 → 206 — `protocolFrames` (v7 parser pins incl.
+  malformed shapes), `mediaSignaling` (two streams side by side with
+  stopping one sparing the other; per-share kind uniqueness; a sixth
+  stream refused by name and a stopped one freeing the slot; the
+  existing share tests carry ids), new `produce.test.ts` +
+  `transport.test.ts` for what a socket can't observe (per-share
+  transport retirement, the empty-transport sweep, the cap, recv
+  rules unchanged). Client fixtures carry `shareId`; `shareClient.test`
+  pins the id on the frame and across a republish.
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 388/388, e2e 10/10 (the synthetic-canvas
+pipeline and the restart republish, both over v7 in a real browser).
+
+What this slice does NOT do yet, on purpose: the UI can still start
+only one stream (MS3b), and `watchClient` still groups tiles by
+`peerId` (MS2) — so with one stream the app behaves exactly as before.
+Versions: no package.json moves (release-time); `PROTOCOL_VERSION` 6
+means old clients get the clean upgrade error.
