@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { LiveShare, ScreenShareState } from "../../media/useScreenShares";
 import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
@@ -58,6 +58,8 @@ function renderStatus(
     onRetry?: () => void;
     onStartShare?: () => void;
     chat?: Partial<RoomChat>;
+    /** Overrides the own tiles; by default they follow `share`. */
+    selfStreams?: readonly LiveShare[];
   } = {},
 ): HTMLElement {
   const { container } = render(
@@ -68,6 +70,15 @@ function renderStatus(
       onRetry={extra.onRetry ?? vi.fn()}
       chat={closedChat(extra.chat)}
       share={share}
+      // The controls read the singular view; the tiles take the
+      // collection. Derived from `share` the way RoomLive does, so a
+      // test passes one state and both stay in step.
+      selfStreams={
+        extra.selfStreams ??
+        (share.phase === "sharing"
+          ? [{ shareId: "self-1", stream: share.stream }]
+          : [])
+      }
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
       watched={watched}
@@ -348,6 +359,26 @@ describe("RoomStatus", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
+  });
+
+  it("shows a failed second attempt's prose beside the live stream (v7)", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+
+    renderStatus(
+      JOINED,
+      { phase: "failed", code: "share-limit-reached" },
+      [],
+      undefined,
+      { selfStreams: [{ shareId: "self-1", stream }] },
+    );
+
+    // The red line rides under the header while the first stream's
+    // veiled tile stays on the stage — Try again is the button.
+    expect(screen.getByRole("alert").textContent).toContain(
+      "most streams you can share",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
   });
 
   it("carries the app-audio section in the dialog when the shell reports apps", () => {

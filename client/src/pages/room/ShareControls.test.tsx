@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { ScreenShareState } from "../../media/useScreenShares";
 import { ShareControls } from "./ShareControls";
 import "../../i18n"; // initializes i18next for useTranslation
 

@@ -1,0 +1,304 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  AppAudioBridge,
+  DesktopAudioSelection,
+} from "@amphi/shared/appaudio";
+import {
+  startScreenShare,
+  toShareError,
+  type ScreenShare,
+  type ShareErrorCode,
+  type ShareTransport,
+} from "./shareClient";
+import type { ShareProfile } from "./shareProfile";
+
+/** One live stream as the UI sees it: its id on the wire and the
+ * capture to preview. The pipeline behind it (tracks, producers, send
+ * transport) stays the hook's business — the UI only hands the id
+ * back to stop it. */
+export type LiveShare = { shareId: string; stream: MediaStream };
+
+/** The failure codes a share can land — a dismissed picker is never
+ * one of them (the hook returns to quiet idle instead). */
+export type ShareFailureCode = Exclude<ShareErrorCode, "capture-cancelled">;
+
+/** The share as the UI sees it — one phase at a time, like the connection.
+ *
+ * MS3a bridge: the controls still take this SINGLE view, derived from
+ * the collection by `toShareState`; MS3b replaces it with the
+ * collection's own button rule. */
+export type ScreenShareState =
+  | { phase: "idle" }
+  | { phase: "starting" }
+  | { phase: "sharing"; stream: MediaStream }
+  | { phase: "failed"; code: ShareFailureCode };
+
+/** A start attempt must settle within this, or the watchdog fails it.
+ *
+ * Why a watchdog at all: the Electron portal paths have more than one
+ * way to strand a capture (Wayland's getSources rejection is caught
+ * in the shell's handler, but history says not every flavor will be
+ * — electron#39112 / #47980). The user always has Cancel while
+ * starting; the watchdog is the unattended case. It must outlast a
+ * leisurely picker sit, so 30s — wrongly timed costs one click. */
+const ATTEMPT_TIMEOUT_MS = 30_000;
+
+/** What a start carries besides the profile: the per-app audio
+ * choice plus the bridge it came from (the Linux shell or a
+ * connected Audio Layer) — pure passthrough to the starter. */
+export type ScreenShareStartDeps = {
+  audio?: DesktopAudioSelection;
+  bridge?: AppAudioBridge;
+};
+
+export type ScreenSharesSession = {
+  /** Live streams in start order — each owns its pipeline. */
+  shares: readonly LiveShare[];
+  /** A start is in flight. ONE at a time: a second click is ignored
+   * until this one settles (the picker is modal anyway). */
+  attempting: boolean;
+  /** The last failed attempt's code — the red line + Try again. It
+   * outlives a stream stopping and clears only when the next attempt
+   * begins. Null after a dismissed picker (never news). */
+  failure: ShareFailureCode | null;
+  /**
+   * Captures and publishes the screen at a profile; allowed while
+   * other streams are live, ignored while a start is in flight. The
+   * deps ride through to the starter (per-app audio choice — 5c —
+   * and the bridge it came from).
+   */
+  start: (profile: ShareProfile, deps?: ScreenShareStartDeps) => void;
+  /** Stops one live stream by id; a gone id is a no-op. */
+  stop: (shareId: string) => void;
+  /** Stops every live stream. */
+  stopAll: () => void;
+  /**
+   * Abandons a start that hasn't settled: idle immediately, and a
+   * late-arriving capture is stopped rather than adopted. Never
+   * touches the live streams.
+   */
+  cancel: () => void;
+  /**
+   * ROOM6: re-publish every live capture under a fresh server
+   * identity (a restart is a fresh join). The streams go one at a
+   * time, in start order — one publish pipeline at a time; a share
+   * that fails is stopped and lands `failure` while its siblings still
+   * get their turn (the honest "Try again" state, never a ghost
+   * preview). Serialized: back-to-back calls (a double restart, say)
+   * queue. No-op with nothing live.
+   */
+  republish: () => Promise<void>;
+};
+
+/** The single-share view the singular UI still takes (MS3a): the
+ * button's own rule, in order — an attempt in flight, then the last
+ * failure (Try again, even with a stream live), then live (the FIRST
+ * stream's — the only one today's UI can start), then idle. */
+export function toShareState(
+  session: Pick<ScreenSharesSession, "attempting" | "failure" | "shares">,
+): ScreenShareState {
+  if (session.attempting) return { phase: "starting" };
+  if (session.failure) return { phase: "failed", code: session.failure };
+
+  const first = session.shares[0];
+
+  return first ? { phase: "sharing", stream: first.stream } : { phase: "idle" };
+}
+
+/**
+ * Owns the share lifecycles for a mounted room page: capture →
+ * publish on success, a copy-ready failure code otherwise. Several
+ * streams may be live at once (v7), each with its own pipeline; a
+ * stream ends on stop(shareId) OR on its own (browser stop bar /
+ * track death) — both leave through the pipeline's onEnded, the one
+ * place a share goes. Page leave stops everything.
+ */
+export function useScreenShares(
+  transport: ShareTransport,
+  starter: (
+    transport: ShareTransport,
+    profile: ShareProfile,
+    deps?: ScreenShareStartDeps,
+  ) => Promise<ScreenShare> = startScreenShare,
+): ScreenSharesSession {
+  const [shares, setShares] = useState<LiveShare[]>([]);
+  const [attempting, setAttempting] = useState(false);
+  const [failure, setFailure] = useState<ShareFailureCode | null>(null);
+
+  // shareId → pipeline: the source of truth for what is live. The
+  // `shares` array mirrors it for render, in start order.
+  const liveRef = useRef(new Map<string, ScreenShare>());
+
+  // ROOM6: republish calls chain onto this tail — one publish
+  // pipeline at a time over the live streams, restarts queue.
+  const republishTailRef = useRef<Promise<void>>(Promise.resolve());
+
+  // The in-flight start attempt (null when none). cancel() and the
+  // watchdog both flip `stale` so a late settle is dropped, never
+  // adopted — first settle wins, whoever settles first.
+  const attemptRef = useRef<{
+    stale: boolean;
+    watchdog: ReturnType<typeof setTimeout>;
+  } | null>(null);
+
+  // The ref half of settling an attempt: mark it stale, stop its
+  // watchdog, forget it. It reads the ref when CALLED — the unmount
+  // cleanup needs the latest attempt, not the one at effect setup.
+  const releaseAttempt = useCallback((): void => {
+    const attempt = attemptRef.current;
+
+    if (attempt) {
+      attempt.stale = true;
+      clearTimeout(attempt.watchdog);
+    }
+
+    attemptRef.current = null;
+  }, []);
+
+  const settleAttempt = useCallback((): void => {
+    releaseAttempt();
+    setAttempting(false);
+  }, [releaseAttempt]);
+
+  // A stream's end — stop(), stopAll(), the browser's stop bar, a
+  // dead track, a failed republish — all arrive through onEnded, so
+  // this is the one place a share leaves.
+  const retire = useCallback((shareId: string): void => {
+    liveRef.current.delete(shareId);
+    setShares((current) =>
+      current.filter((share) => share.shareId !== shareId),
+    );
+  }, []);
+
+  const start = useCallback(
+    (profile: ShareProfile, deps?: ScreenShareStartDeps) => {
+      if (attemptRef.current) return;
+
+      setFailure(null);
+      setAttempting(true);
+
+      const attempt = {
+        stale: false,
+        watchdog: setTimeout(() => {
+          if (attemptRef.current !== attempt) return;
+
+          settleAttempt();
+          setFailure("capture-failed");
+        }, ATTEMPT_TIMEOUT_MS),
+      };
+      attemptRef.current = attempt;
+
+      starter(transport, profile, deps)
+        .then((active) => {
+          const wasStale = attempt.stale;
+
+          if (!wasStale) settleAttempt();
+
+          // Late (cancelled/timed-out) settle: stop the capture on
+          // the spot — a share nobody tracks is a ghost, not a share.
+          if (wasStale) {
+            active.stop();
+
+            return;
+          }
+
+          liveRef.current.set(active.shareId, active);
+          active.onEnded(() => retire(active.shareId));
+          setShares((current) => [
+            ...current,
+            { shareId: active.shareId, stream: active.stream },
+          ]);
+        })
+        .catch((err: unknown) => {
+          // A stale attempt's settle is dropped whole: the success
+          // path stops its capture above, and a failure here is not
+          // news — cancel() or the watchdog already said the last
+          // word, and the live streams must not read about it.
+          if (attempt.stale) return;
+
+          settleAttempt();
+
+          const error = toShareError(err);
+
+          // A dismissed picker isn't news — log it and carry on;
+          // whatever was live stays live, untouched.
+          if (error.code === "capture-cancelled") {
+            console.info("screen share cancelled by user");
+
+            return;
+          }
+
+          setFailure(error.code as ShareFailureCode);
+        });
+    },
+    [transport, starter, retire, settleAttempt],
+  );
+
+  const stop = useCallback((shareId: string): void => {
+    // stop() is total: a gone id → no-op; the ended listener does the
+    // state transition, so this stays side-effect-shaped.
+    liveRef.current.get(shareId)?.stop();
+  }, []);
+
+  const stopAll = useCallback((): void => {
+    // Copy first: each stop() retires its own entry on the way out.
+    for (const active of [...liveRef.current.values()]) active.stop();
+  }, []);
+
+  const cancel = useCallback((): void => {
+    if (!attemptRef.current) return;
+
+    settleAttempt();
+  }, [settleAttempt]);
+
+  const republish = useCallback((): Promise<void> => {
+    const run = republishTailRef.current.then(async () => {
+      let code: ShareFailureCode | null = null;
+
+      // Whatever is live when its turn comes, in start order. A dead
+      // share's republish is a no-op by its own contract.
+      for (const active of [...liveRef.current.values()]) {
+        try {
+          await active.republish(transport);
+        } catch (err: unknown) {
+          // Half-published is not published: the capture is already
+          // stopped by the failed republish (shareClient's contract)
+          // — stop() again is the idempotent guarantee — and the
+          // stream left through onEnded. Land the first code; the
+          // siblings still get their turn.
+          active.stop();
+          code ??= toShareError(err).code as ShareFailureCode;
+        }
+      }
+
+      if (code !== null) setFailure(code);
+    });
+
+    republishTailRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+
+    return run;
+  }, [transport]);
+
+  // Leaving the page stops every capture — never a lingering producer
+  // — and abandons any attempt in flight.
+  useEffect(() => {
+    return () => {
+      stopAll();
+      releaseAttempt();
+    };
+  }, [stopAll, releaseAttempt]);
+
+  return {
+    shares,
+    attempting,
+    failure,
+    start,
+    stop,
+    stopAll,
+    cancel,
+    republish,
+  };
+}

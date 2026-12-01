@@ -4,7 +4,7 @@ import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../roomState";
 import { useMediaQuery } from "../../useMediaQuery";
 import type { ShareProfileId } from "../../media/shareProfile";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { LiveShare, ScreenShareState } from "../../media/useScreenShares";
 import type { WatchedShare } from "../../media/watchClient";
 import { ERROR_COPY_KEYS } from "./ShareControls";
 import { RoomHeader } from "./RoomHeader";
@@ -47,6 +47,7 @@ export function RoomStatus({
   onRetry,
   chat,
   share,
+  selfStreams,
   shareProfileId,
   onShareProfileChange,
   watched,
@@ -65,6 +66,8 @@ export function RoomStatus({
   /** The room's chat (task 13): log, open state, unseen count, send. */
   chat: RoomChat;
   share: ScreenShareState;
+  /** This peer's own live shares — the veiled SelfTiles. */
+  selfStreams: readonly LiveShare[];
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
   /** Other peers' live shares — the tiles this peer watches. */
@@ -95,6 +98,7 @@ export function RoomStatus({
           peers={connection.peers}
           chat={chat}
           share={share}
+          selfStreams={selfStreams}
           shareProfileId={shareProfileId}
           onShareProfileChange={onShareProfileChange}
           watched={watched}
@@ -124,6 +128,7 @@ export function RoomStatus({
                 peers={connection.joined.peers}
                 chat={chat}
                 share={share}
+                selfStreams={selfStreams}
                 shareProfileId={shareProfileId}
                 onShareProfileChange={onShareProfileChange}
                 watched={watched}
@@ -191,6 +196,7 @@ function JoinedRoom({
   peers,
   chat,
   share,
+  selfStreams,
   shareProfileId,
   onShareProfileChange,
   watched,
@@ -207,6 +213,7 @@ function JoinedRoom({
   peers: PeerView[];
   chat: RoomChat;
   share: ScreenShareState;
+  selfStreams: readonly LiveShare[];
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
   watched: readonly WatchedShare[];
@@ -254,8 +261,9 @@ function JoinedRoom({
         layer={layer}
       />
 
-      {/* The failed share's prose rides under the header — the
-          button already says Try again. */}
+      {/* The failed attempt's prose rides under the header — the
+          button already says Try again. It shows beside a live stream
+          too: a second start that failed while the first still runs. */}
       {share.phase === "failed" && (
         <p role="alert" className="mt-3 text-sm text-red-400">
           {t(ERROR_COPY_KEYS[share.code])}
@@ -271,12 +279,8 @@ function JoinedRoom({
           mount point. */}
       <div className="mt-6 flex min-h-0 flex-1">
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {watched.length > 0 || share.phase === "sharing" ? (
-            <ShareTiles
-              shares={watched}
-              nameOf={nameOf}
-              selfStream={share.phase === "sharing" ? share.stream : null}
-            />
+          {watched.length > 0 || selfStreams.length > 0 ? (
+            <ShareTiles shares={watched} nameOf={nameOf} selfStreams={selfStreams} />
           ) : (
             <div className="m-auto text-center">
               <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">

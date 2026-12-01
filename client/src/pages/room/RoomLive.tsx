@@ -1,7 +1,7 @@
 import type { RoomView } from "@amphi/shared/rooms";
 import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
-import { useScreenShare } from "../../media/useScreenShare";
+import { toShareState, useScreenShares } from "../../media/useScreenShares";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
@@ -15,9 +15,11 @@ import { useShareSurvival } from "./useShareSurvival";
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
-  const { share, start, stop, cancel, republish } = useScreenShare(
-    session.media,
-  );
+  const sharing = useScreenShares(session.media);
+  // The controls are still singular (MS3a): they read the collection
+  // through the single view, and the header's Stop stops everything.
+  const share = toShareState(sharing);
+  const { start, cancel, republish } = sharing;
 
   // The chat's UI state (task 13) lives here, not in JoinedRoom: open
   // panel and unseen count must survive the remount every reconnect
@@ -54,10 +56,13 @@ export function RoomLive({ room }: { room: RoomView }) {
     session.producers,
   );
 
-  // The share's survival across connection fates — terminal ends
-  // stop the capture, a fresh identity (restart) re-publishes it —
-  // lives in its own hook beside the other room-page wiring.
-  useShareSurvival(session.connection, share, { stop, republish });
+  // The shares' survival across connection fates — terminal ends
+  // stop every capture, a fresh identity (restart) re-publishes them
+  // in order — lives in its own hook beside the other room-page wiring.
+  useShareSurvival(session.connection, sharing.shares, {
+    stopAll: sharing.stopAll,
+    republish,
+  });
 
   return (
     <main className="flex min-h-0 w-full flex-1 flex-col">
@@ -68,6 +73,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         onRetry={session.retry}
         chat={chat}
         share={share}
+        selfStreams={sharing.shares}
         watched={watched}
         onStartShare={() =>
           start(SHARE_PROFILES[profileId], {
@@ -75,7 +81,7 @@ export function RoomLive({ room }: { room: RoomView }) {
             bridge: layer.bridge ?? undefined,
           })
         }
-        onStopShare={stop}
+        onStopShare={sharing.stopAll}
         onCancelShare={cancel}
         shareProfileId={profileId}
         onShareProfileChange={setProfileId}

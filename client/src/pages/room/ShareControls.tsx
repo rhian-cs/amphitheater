@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { LoaderCircle, MonitorUp, Square } from "lucide-react";
 import type { ShareErrorCode } from "../../media/shareClient";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { ScreenShareState } from "../../media/useScreenShares";
 
 /** Share failure codes → copy keys: codes at the logic layer, prose at render.
  *

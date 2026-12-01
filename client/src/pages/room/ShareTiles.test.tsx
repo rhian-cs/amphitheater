@@ -249,7 +249,7 @@ describe("ShareTiles", () => {
       <ShareTiles
         shares={[{ peerId: "bbbb", shareId: "s-bbbb" }]}
         nameOf={nameOf}
-        selfStream={stream}
+        selfStreams={[{ shareId: "self-1", stream }]}
       />,
     );
 
@@ -266,6 +266,34 @@ describe("ShareTiles", () => {
     expect(veil?.querySelector("button")).toBeNull();
     expect(screen.getByText("Your Stream").className).toContain("6cqw");
     expect(screen.getByText("Your Stream").className).toContain("whitespace-nowrap");
+  });
+
+  it("rides two of the sharer's own streams as two veiled tiles, keyed apart (v7)", () => {
+    const streamOf = (id: string): MediaStream =>
+      ({ getTracks: () => [], id }) as unknown as MediaStream;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { container } = render(
+      <ShareTiles
+        shares={[]}
+        nameOf={nameOf}
+        selfStreams={[
+          { shareId: "self-1", stream: streamOf("a") },
+          { shareId: "self-2", stream: streamOf("b") },
+        ]}
+      />,
+    );
+
+    // Two own tiles count toward the geometry — a 2-column grid —
+    // each a mirror with its own label, and no key collision.
+    const grid = container.firstElementChild as HTMLElement;
+
+    expect(grid.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+    expect(container.querySelectorAll("video")).toHaveLength(2);
+    expect(screen.getAllByText("Your Stream")).toHaveLength(2);
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+
+    error.mockRestore();
   });
 
   describe("several streams from one sharer (v7)", () => {

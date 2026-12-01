@@ -6788,3 +6788,67 @@ only), server 206/206, client 395/395, e2e 10/10.
 Not yet: the UI can still start only one stream (MS3b), so in the
 running app every sharer still has exactly one tile — this slice is
 the viewer half waiting for the sharer half.
+
+## 2026-11-30 · MS3a: the sharer's hook goes plural — UI unchanged
+
+Third slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`). The sharer
+side still ran one `ScreenShareState`; `useScreenShare` held one
+pipeline in a ref and one phase in state. It is now `useScreenShares`
+(the old hook and its suite are gone): a Map of live pipelines keyed
+by `shareId` is the source of truth, `shares: LiveShare[]` mirrors it
+for render in start order, and the attempt and the failure are their
+own state. Nothing the user can do changes yet — the controls still
+read one view, and the UI can still start only one stream.
+
+- `useScreenShares.ts`: `start()` is allowed while streams are live
+  and ignored while an attempt is in flight (ONE at a time, Cancel +
+  30 s watchdog as before). Every end — `stop(shareId)`, `stopAll`,
+  the browser's stop bar, a failed republish — leaves through the
+  pipeline's `onEnded`, the one exit (`retire`). `republish()` walks
+  the live streams sequentially, one pipeline at a time; a share
+  that fails is stopped (idempotently — shareClient already stopped
+  it) and lands the first code while its siblings still get their
+  turn. `failure` outlives a stream stopping and clears only when
+  the next attempt begins.
+- `toShareState(session)` derives the single view the controls take
+  (MS3b retires it): attempt → starting, failure → failed (Try
+  again, even beside a live stream), first stream → sharing, else
+  idle. `RoomLive` derives it and threads `sharing.shares` as
+  `selfStreams` through `RoomStatus` → `JoinedRoom` → `ShareTiles`,
+  which renders one veiled `SelfTile` per own stream, keyed by
+  `shareId`. The header's Stop calls `stopAll` for now.
+- `useShareSurvival` takes the collection: a terminal end stops ALL,
+  a fresh identity calls the collection's `republish` (which iterates
+  itself), and the seat resets when the LAST stream stops — a second
+  stream under the same seat never re-publishes, and one of two
+  stopping keeps the seat for the survivor.
+- Tightened, flagged: a STALE attempt's rejection is now dropped
+  whole. The old hook stopped a late success but still landed a late
+  failure (even `capture-cancelled` after the watchdog, which would
+  have wiped the failed state to idle). Cancel and the watchdog say
+  the last word — otherwise a red line would appear over a start the
+  user already abandoned, beside a live stream.
+- Tests: client 395 → 408. `useScreenShares.test.tsx` ports the eleven
+  single-share cases and adds eight under "several streams from one
+  sharer": a second start while live (own ids, first stays), stopping
+  one leaves the other, cancelling attempt 2 leaves share 1 (late
+  settle stopped), an ended track on share 1 leaves share 2, a failed
+  second attempt lands the code with the first still live, unmount
+  stops every stream, a stale failure is not news, republish walks
+  in order and one failure doesn't strand the rest — plus
+  `toShareState`'s ordering. `useShareSurvival.test` (+2),
+  `ShareTiles.test` (two own tiles, no key collision),
+  `RoomStatus.test` (the red line beside a live tile).
+- Lint: the unmount cleanup calls `stopAll()` + `releaseAttempt()`
+  instead of reading `ref.current` directly (oxlint's exhaustive-deps
+  heuristic); `settleAttempt` became a stable callback so the deps are
+  honest. Pre-existing warning on `ShareControls.tsx:14`
+  (`only-export-components`) verified present on the HEAD blob.
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 408/408, e2e 10/10.
+
+Not yet: MS3b — `ShareControls` reads the collection ("Share more
+screens" at ≥ 1 live, disabled at the cap with number-free copy),
+`SelfTile` gets its always-visible top-right Stop, the ordinal label,
+and the two-share e2e.

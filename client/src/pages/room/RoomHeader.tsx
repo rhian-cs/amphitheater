@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, Copy, MessageSquare } from "lucide-react";
 import type { PeerView } from "@amphi/shared/protocol";
 import type { ShareProfileId } from "../../media/shareProfile";
-import type { ScreenShareState } from "../../media/useScreenShare";
+import type { ScreenShareState } from "../../media/useScreenShares";
 import { Roster } from "./Roster";
 import { POPOVER_BUTTON_CLASS } from "./Popover";
 import { ShareControls } from "./ShareControls";

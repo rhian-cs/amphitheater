@@ -2,17 +2,19 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PeerId } from "@amphi/shared/protocol";
 import type { WatchedShare } from "../../media/watchClient";
+import type { LiveShare } from "../../media/useScreenShares";
 import { SelfTile } from "./SelfTile";
 import { ShareTile } from "./ShareTile";
 import { tileGrid } from "./tileLayout";
 
 /**
  * Every live share in the room, one tile per share — including
- * YOUR OWN: the sharer's local stream rides as a veiled SelfTile in
- * the same layout (review round 2: it's "just another stream", dimmed
- * and labelled, instead of a special-case corner widget). Since v7 a
- * sharer may run several streams; each is its own tile, under the
- * same name. The default is the squarest grid filling the stage;
+ * YOUR OWN: the sharer's local streams ride as veiled SelfTiles in
+ * the same layout (review round 2: they're "just another stream",
+ * dimmed and labelled, instead of a special-case corner widget). Since
+ * v7 a sharer may run several streams; each is its own tile —
+ * watched or own — under the same name. The default is the squarest
+ * grid filling the stage;
  * pinning (viewer-local, any NUMBER of shares) gives the pinned set
  * the stage as an equal-space grid and collapses the rest — the self
  * tile included — into a strip. Pinning a lone share is allowed on
@@ -25,7 +27,7 @@ import { tileGrid } from "./tileLayout";
 export function ShareTiles({
   shares,
   nameOf,
-  selfStream = null,
+  selfStreams = [],
 }: {
   shares: readonly WatchedShare[];
   nameOf: (peerId: PeerId) => {
@@ -34,8 +36,8 @@ export function ShareTiles({
     /** False while the sharer rides out the grace window (ROOM5). */
     connected?: boolean;
   };
-  /** This peer's own live share, if sharing — rendered as a SelfTile. */
-  selfStream?: MediaStream | null;
+  /** This peer's own live shares, in start order — one SelfTile each. */
+  selfStreams?: readonly LiveShare[];
 }) {
   const { t } = useTranslation();
   // Pins are per share (v7): a sharer's two streams pin apart, and
@@ -61,7 +63,7 @@ export function ShareTiles({
     );
 
   if (pinnedShares.length > 0) {
-    const stripHasTiles = rest.length > 0 || selfStream !== null;
+    const stripHasTiles = rest.length > 0 || selfStreams.length > 0;
     const { columns } = tileGrid(pinnedShares.length);
 
     return (
@@ -104,11 +106,14 @@ export function ShareTiles({
                   />
                 </div>
               ))}
-              {selfStream && (
-                <div className="aspect-video w-64 shrink-0 @min-[900px]:w-full">
-                  <SelfTile stream={selfStream} />
+              {selfStreams.map((self) => (
+                <div
+                  key={self.shareId}
+                  className="aspect-video w-64 shrink-0 @min-[900px]:w-full"
+                >
+                  <SelfTile stream={self.stream} />
                 </div>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -116,7 +121,7 @@ export function ShareTiles({
     );
   }
 
-  const { columns } = tileGrid(shares.length + (selfStream ? 1 : 0));
+  const { columns } = tileGrid(shares.length + selfStreams.length);
 
   return (
     <div
@@ -133,7 +138,9 @@ export function ShareTiles({
           onTogglePin={() => togglePin(share.shareId)}
         />
       ))}
-      {selfStream && <SelfTile stream={selfStream} />}
+      {selfStreams.map((self) => (
+        <SelfTile key={self.shareId} stream={self.stream} />
+      ))}
     </div>
   );
 }
