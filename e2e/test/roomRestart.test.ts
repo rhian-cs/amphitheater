@@ -166,6 +166,11 @@ test("a room, its people, and the stream ride out a server restart", async ({
 
     await sharer.getByRole("button", { name: "Share your screen" }).click();
     await sharer.getByRole("button", { name: "Start sharing" }).click();
+    // A stream live: the header offers the next start, and the Stop
+    // is on the sharer's own tile (v7 — the header never ends a stream).
+    await expect(
+      sharer.getByRole("button", { name: "Share more screens" }),
+    ).toBeVisible();
     await expect(
       sharer.getByRole("button", { name: "Stop sharing" }),
     ).toBeVisible();
@@ -220,10 +225,14 @@ test("a room, its people, and the stream ride out a server restart", async ({
 
     // The sharer never stopped sharing — the capture rode out the
     // restart locally, and the re-publish (ROOM6) is what brings the
-    // producers back server-side.
+    // producers back server-side: the own tile (with its Stop) and
+    // the header's Share more screens are both back.
+    await expect(
+      sharer.getByRole("button", { name: "Share more screens" }),
+    ).toBeVisible({ timeout: 10_000 });
     await expect(
       sharer.getByRole("button", { name: "Stop sharing" }),
-    ).toBeVisible({ timeout: 10_000 });
+    ).toBeVisible();
 
     await expect(tile).toBeVisible({ timeout: 20_000 });
     await expect

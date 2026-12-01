@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyChatLog, type ChatLog } from "../../roomState";
 import { RoomHeader } from "./RoomHeader";
 import type { RoomChat } from "./useRoomChat";
+import type { ShareSessionView } from "../../media/useScreenShares";
 import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
@@ -25,6 +26,8 @@ function chatWith(overrides: Partial<RoomChat> = {}): RoomChat {
   };
 }
 
+const IDLE: ShareSessionView = { attempting: false, failure: null, shares: [] };
+
 function renderHeader(chat: RoomChat) {
   render(
     <RoomHeader
@@ -33,11 +36,10 @@ function renderHeader(chat: RoomChat) {
       isSelfVisitor
       peers={[]}
       chat={chat}
-      share={{ phase: "idle" }}
+      sharing={IDLE}
       profileId="1080p30"
       onProfileChange={vi.fn()}
       onStart={vi.fn()}
-      onStop={vi.fn()}
       onCancel={vi.fn()}
     />,
   );

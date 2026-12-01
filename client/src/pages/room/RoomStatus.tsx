@@ -4,7 +4,7 @@ import type { PeerId, PeerView } from "@amphi/shared/protocol";
 import type { EndedReason, RoomConnection } from "../../roomState";
 import { useMediaQuery } from "../../useMediaQuery";
 import type { ShareProfileId } from "../../media/shareProfile";
-import type { LiveShare, ScreenShareState } from "../../media/useScreenShares";
+import type { ShareSessionView } from "../../media/useScreenShares";
 import type { WatchedShare } from "../../media/watchClient";
 import { ERROR_COPY_KEYS } from "./ShareControls";
 import { RoomHeader } from "./RoomHeader";
@@ -46,8 +46,7 @@ export function RoomStatus({
   reconnect,
   onRetry,
   chat,
-  share,
-  selfStreams,
+  sharing,
   shareProfileId,
   onShareProfileChange,
   watched,
@@ -65,15 +64,16 @@ export function RoomStatus({
   onRetry: () => void;
   /** The room's chat (task 13): log, open state, unseen count, send. */
   chat: RoomChat;
-  share: ScreenShareState;
-  /** This peer's own live shares — the veiled SelfTiles. */
-  selfStreams: readonly LiveShare[];
+  /** The share session as the UI reads it: the header button's rule,
+   * the failed line, and this peer's own veiled SelfTiles. */
+  sharing: ShareSessionView;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
   /** Other peers' live shares — the tiles this peer watches. */
   watched: readonly WatchedShare[];
   onStartShare: () => void;
-  onStopShare: () => void;
+  /** Ends ONE of this peer's own streams — a tile's Stop button. */
+  onStopShare: (shareId: string) => void;
   onCancelShare: () => void;
   /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
@@ -97,8 +97,7 @@ export function RoomStatus({
           isSelfVisitor={connection.isSelfVisitor}
           peers={connection.peers}
           chat={chat}
-          share={share}
-          selfStreams={selfStreams}
+          sharing={sharing}
           shareProfileId={shareProfileId}
           onShareProfileChange={onShareProfileChange}
           watched={watched}
@@ -127,8 +126,7 @@ export function RoomStatus({
                 isSelfVisitor={connection.joined.isSelfVisitor}
                 peers={connection.joined.peers}
                 chat={chat}
-                share={share}
-                selfStreams={selfStreams}
+                sharing={sharing}
                 shareProfileId={shareProfileId}
                 onShareProfileChange={onShareProfileChange}
                 watched={watched}
@@ -195,8 +193,7 @@ function JoinedRoom({
   isSelfVisitor,
   peers,
   chat,
-  share,
-  selfStreams,
+  sharing,
   shareProfileId,
   onShareProfileChange,
   watched,
@@ -212,13 +209,12 @@ function JoinedRoom({
   isSelfVisitor: boolean;
   peers: PeerView[];
   chat: RoomChat;
-  share: ScreenShareState;
-  selfStreams: readonly LiveShare[];
+  sharing: ShareSessionView;
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
   watched: readonly WatchedShare[];
   onStartShare: () => void;
-  onStopShare: () => void;
+  onStopShare: (shareId: string) => void;
   onCancelShare: () => void;
   audio?: ShareAudioPickerProps;
   layer?: LayerConnectProps;
@@ -251,22 +247,23 @@ function JoinedRoom({
         isSelfVisitor={isSelfVisitor}
         peers={peers}
         chat={chat}
-        share={share}
+        sharing={sharing}
         profileId={shareProfileId}
         onProfileChange={onShareProfileChange}
         onStart={onStartShare}
-        onStop={onStopShare}
         onCancel={onCancelShare}
         audio={audio}
         layer={layer}
       />
 
       {/* The failed attempt's prose rides under the header — the
-          button already says Try again. It shows beside a live stream
-          too: a second start that failed while the first still runs. */}
-      {share.phase === "failed" && (
+          button already says Try again. It shows beside live streams
+          too: a second start that failed while the first still
+          * runs. Read off the session, not the button: a failure on
+          * record is news whatever the button's state. */}
+      {sharing.failure && (
         <p role="alert" className="mt-3 text-sm text-red-400">
-          {t(ERROR_COPY_KEYS[share.code])}
+          {t(ERROR_COPY_KEYS[sharing.failure])}
         </p>
       )}
 
@@ -279,8 +276,13 @@ function JoinedRoom({
           mount point. */}
       <div className="mt-6 flex min-h-0 flex-1">
         <div className="relative flex min-h-0 flex-1 flex-col">
-          {watched.length > 0 || selfStreams.length > 0 ? (
-            <ShareTiles shares={watched} nameOf={nameOf} selfStreams={selfStreams} />
+          {watched.length > 0 || sharing.shares.length > 0 ? (
+            <ShareTiles
+              shares={watched}
+              nameOf={nameOf}
+              selfStreams={sharing.shares}
+              onStopShare={onStopShare}
+            />
           ) : (
             <div className="m-auto text-center">
               <h1 className="flex items-center justify-center gap-3 text-xl font-semibold">

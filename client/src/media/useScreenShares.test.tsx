@@ -8,7 +8,7 @@ import {
   type ScreenShare,
   type ShareTransport,
 } from "./shareClient";
-import { toShareState, useScreenShares } from "./useScreenShares";
+import { toShareControl, useScreenShares } from "./useScreenShares";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
@@ -466,8 +466,8 @@ describe("useScreenShares", () => {
 
       expect(result.current.failure).toBe("share-limit-reached");
       expect(result.current.shares).toHaveLength(1);
-      expect(toShareState(result.current)).toEqual({
-        phase: "failed",
+      expect(toShareControl(result.current)).toEqual({
+        kind: "failed",
         code: "share-limit-reached",
       });
     });
@@ -564,32 +564,55 @@ describe("useScreenShares", () => {
   });
 });
 
-describe("toShareState", () => {
+describe("toShareControl (the header button's rule, v7)", () => {
   const stream = {} as MediaStream;
   const live = [{ shareId: "share-1", stream }];
+  const five = Array.from({ length: 5 }, (_, index) => ({
+    shareId: `share-${index + 1}`,
+    stream,
+  }));
 
-  it("reads the button's rule: attempt, then failure, then live, then idle", () => {
+  it("reads the rule in order: attempt, cap, failure, live, idle", () => {
     expect(
-      toShareState({ attempting: false, failure: null, shares: [] }),
-    ).toEqual({
-      phase: "idle",
-    });
+      toShareControl({ attempting: false, failure: null, shares: [] }),
+    ).toEqual({ kind: "idle" });
     expect(
-      toShareState({ attempting: false, failure: null, shares: live }),
-    ).toEqual({ phase: "sharing", stream });
+      toShareControl({ attempting: false, failure: null, shares: live }),
+    ).toEqual({ kind: "more" });
     expect(
-      toShareState({
+      toShareControl({
         attempting: false,
         failure: "share-limit-reached",
         shares: live,
       }),
-    ).toEqual({ phase: "failed", code: "share-limit-reached" });
+    ).toEqual({ kind: "failed", code: "share-limit-reached" });
     expect(
-      toShareState({
+      toShareControl({
         attempting: true,
         failure: "share-limit-reached",
         shares: live,
       }),
-    ).toEqual({ phase: "starting" });
+    ).toEqual({ kind: "starting" });
+  });
+
+  it("the cap is the server's number, and it outranks a failure", () => {
+    expect(
+      toShareControl({ attempting: false, failure: null, shares: five }),
+    ).toEqual({ kind: "limit" });
+    expect(
+      toShareControl({
+        attempting: false,
+        failure: "share-limit-reached",
+        shares: five,
+      }),
+    ).toEqual({ kind: "limit" });
+    // One short of the cap is still a start.
+    expect(
+      toShareControl({
+        attempting: false,
+        failure: null,
+        shares: five.slice(0, 4),
+      }),
+    ).toEqual({ kind: "more" });
   });
 });

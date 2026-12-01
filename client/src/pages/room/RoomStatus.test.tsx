@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LiveShare, ScreenShareState } from "../../media/useScreenShares";
+import type { ShareSessionView } from "../../media/useScreenShares";
 import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
@@ -48,9 +48,30 @@ function closedChat(overrides: Partial<RoomChat> = {}): RoomChat {
   };
 }
 
+const IDLE: ShareSessionView = {
+  attempting: false,
+  failure: null,
+  shares: [],
+};
+
+function fakeStream(): MediaStream {
+  return { getTracks: () => [] } as unknown as MediaStream;
+}
+
+/** `count` of this peer's own live streams, nothing else in flight. */
+function live(count = 1): ShareSessionView {
+  return {
+    ...IDLE,
+    shares: Array.from({ length: count }, (_, index) => ({
+      shareId: `self-${index + 1}`,
+      stream: fakeStream(),
+    })),
+  };
+}
+
 function renderStatus(
   connection: RoomConnection,
-  share: ScreenShareState = { phase: "idle" },
+  sharing: ShareSessionView = IDLE,
   watched: readonly WatchedShare[] = [],
   audio?: ShareAudioPickerProps,
   extra: {
@@ -58,8 +79,7 @@ function renderStatus(
     onRetry?: () => void;
     onStartShare?: () => void;
     chat?: Partial<RoomChat>;
-    /** Overrides the own tiles; by default they follow `share`. */
-    selfStreams?: readonly LiveShare[];
+    onStopShare?: (shareId: string) => void;
   } = {},
 ): HTMLElement {
   const { container } = render(
@@ -69,21 +89,12 @@ function renderStatus(
       reconnect={extra.reconnect ?? null}
       onRetry={extra.onRetry ?? vi.fn()}
       chat={closedChat(extra.chat)}
-      share={share}
-      // The controls read the singular view; the tiles take the
-      // collection. Derived from `share` the way RoomLive does, so a
-      // test passes one state and both stay in step.
-      selfStreams={
-        extra.selfStreams ??
-        (share.phase === "sharing"
-          ? [{ shareId: "self-1", stream: share.stream }]
-          : [])
-      }
+      sharing={sharing}
       shareProfileId="1080p30"
       onShareProfileChange={vi.fn()}
       watched={watched}
       onStartShare={extra.onStartShare ?? vi.fn()}
-      onStopShare={vi.fn()}
+      onStopShare={extra.onStopShare ?? vi.fn()}
       onCancelShare={vi.fn()}
       audio={audio}
     />,
@@ -123,7 +134,7 @@ describe("RoomStatus", () => {
   it("banners a reconnecting outage over the frozen room (ROOM4)", () => {
     renderStatus(
       { phase: "reconnecting", joined: { ...JOINED } },
-      { phase: "idle" },
+      IDLE,
       [],
       undefined,
       { reconnect: { secondsLeft: 47 } },
@@ -142,7 +153,7 @@ describe("RoomStatus", () => {
   it("banners reconnecting over the pulse when dropped mid-handshake", () => {
     const { textContent } = renderStatus(
       { phase: "reconnecting", joined: null },
-      { phase: "idle" },
+      IDLE,
       [],
       undefined,
       { reconnect: { secondsLeft: 60 } },
@@ -158,7 +169,7 @@ describe("RoomStatus", () => {
 
     renderStatus(
       { phase: "ended", reason: "reconnect-timeout" },
-      { phase: "idle" },
+      IDLE,
       [],
       undefined,
       { onRetry },
@@ -248,7 +259,7 @@ describe("RoomStatus", () => {
   });
 
   it("shows watched tiles instead of waiting copy while others share", () => {
-    const container = renderStatus(JOINED, { phase: "idle" }, [
+    const container = renderStatus(JOINED, IDLE, [
       { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
     ]);
 
@@ -263,39 +274,72 @@ describe("RoomStatus", () => {
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
-  it("swaps to Stop sharing with a preview while this peer shares — no picker path mid-share", () => {
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
+  it("offers Share more screens with a preview while this peer shares — Stop is on the tile (v7)", () => {
+    const onStopShare = vi.fn();
 
-    renderStatus(JOINED, { phase: "sharing", stream }, [], {
-      apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
-      picked: [],
-      onToggleApp: vi.fn(),
-      onRefresh: vi.fn(),
-    });
+    renderStatus(
+      JOINED,
+      live(),
+      [],
+      {
+        apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
+        picked: [],
+        onToggleApp: vi.fn(),
+        onRefresh: vi.fn(),
+      },
+      { onStopShare },
+    );
 
-    expect(screen.getByRole("button", { name: "Stop sharing" })).toBeTruthy();
+    // The header never ends a stream: its button is the next start.
+    expect(
+      screen.getByRole("button", { name: "Share more screens" }),
+    ).toBeTruthy();
     expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
 
     // Sharing alone: the preview is a REAL tile filling the stage
-    // (no special-case widget), veiled and labelled as yours.
+    // (no special-case widget), veiled and labelled as yours — with
+    // its own Stop, which reports THIS stream's id.
     expect(screen.getByText("Your Stream")).toBeTruthy();
     expect(
       screen.getByRole("list", { name: "Live screen shares" }),
     ).toBeTruthy();
 
-    // Set-once by construction now: the pickers live in the pre-share
-    // dialog, and mid-share there is no path back in (the button IS
-    // Stop sharing) — nothing to disable, nothing that could lie.
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
+
+    expect(onStopShare).toHaveBeenCalledWith("self-1");
+
+    // A stream live: the next start opens the pre-share dialog
+    // afresh (the path back IN, by design — each stream picks its
+    // own quality and app audio), and nothing is open until then.
     expect(screen.queryByRole("button", { name: "Quality" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "App audio" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Share more screens" }));
+
+    expect(
+      screen.getByRole("dialog", { name: "Share your screen" }),
+    ).toBeTruthy();
+  });
+
+  it("two own tiles stop apart — each Stop reports its own id (v7)", () => {
+    const onStopShare = vi.fn();
+
+    renderStatus(JOINED, live(2), [], undefined, { onStopShare });
+
+    expect(screen.getByText("Your Stream · 1")).toBeTruthy();
+    expect(screen.getByText("Your Stream · 2")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop sharing stream 2" }),
+    );
+
+    expect(onStopShare).toHaveBeenCalledTimes(1);
+    expect(onStopShare).toHaveBeenCalledWith("self-2");
   });
 
   it("rides the self tile alongside watched shares — veiled, unlabelled peers stay clean", () => {
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
-
-    const container = renderStatus(JOINED, { phase: "sharing", stream }, [
+    const container = renderStatus(JOINED, live(), [
       { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
     ]);
 
@@ -309,7 +353,7 @@ describe("RoomStatus", () => {
   it("opens the pre-share dialog from the share button and starts on confirm", () => {
     const onStartShare = vi.fn();
 
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, { onStartShare });
+    renderStatus(JOINED, IDLE, [], undefined, { onStartShare });
 
     fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
 
@@ -348,7 +392,7 @@ describe("RoomStatus", () => {
   });
 
   it("puts the failed share's prose under the header, retry attached", () => {
-    renderStatus(JOINED, { phase: "failed", code: "capture-failed" });
+    renderStatus(JOINED, { ...IDLE, failure: "capture-failed" });
 
     expect(screen.getByRole("alert").textContent).toContain(
       "Screen capture didn't start",
@@ -362,27 +406,24 @@ describe("RoomStatus", () => {
   });
 
   it("shows a failed second attempt's prose beside the live stream (v7)", () => {
-    const stream = { getTracks: () => [] } as unknown as MediaStream;
-
-    renderStatus(
-      JOINED,
-      { phase: "failed", code: "share-limit-reached" },
-      [],
-      undefined,
-      { selfStreams: [{ shareId: "self-1", stream }] },
-    );
+    renderStatus(JOINED, {
+      ...live(),
+      failure: "share-limit-reached",
+    });
 
     // The red line rides under the header while the first stream's
-    // veiled tile stays on the stage — Try again is the button.
+    // veiled tile stays on the stage — Try again is the button, and
+    // the tile's Stop is how the user frees a slot.
     expect(screen.getByRole("alert").textContent).toContain(
       "most streams you can share",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop sharing" })).toBeTruthy();
   });
 
   it("carries the app-audio section in the dialog when the shell reports apps", () => {
-    renderStatus(JOINED, { phase: "idle" }, [], {
+    renderStatus(JOINED, IDLE, [], {
       apps: [{ pid: 1, name: "firefox", sourceIds: ["1"] }],
       picked: [],
       onToggleApp: vi.fn(),
@@ -418,7 +459,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   });
 
   it("open on desktop: a dock beside the stage, no dialog", () => {
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+    renderStatus(JOINED, IDLE, [], undefined, {
       chat: {
         isOpen: true,
         log: {
@@ -453,7 +494,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   it("open on a phone: a modal sheet with an X, no dock", () => {
     media.setMatches(DESKTOP, false);
 
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+    renderStatus(JOINED, IDLE, [], undefined, {
       chat: { isOpen: true },
     });
 
@@ -467,7 +508,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   });
 
   it("crossing the breakpoint while open swaps shells — the state is the owner's", () => {
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, {
+    renderStatus(JOINED, IDLE, [], undefined, {
       chat: {
         isOpen: true,
         log: {
@@ -508,7 +549,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   it("a draft sent from the dock reaches the session", () => {
     const chat = closedChat({ isOpen: true });
 
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, { chat });
+    renderStatus(JOINED, IDLE, [], undefined, { chat });
 
     fireEvent.change(screen.getByRole("textbox", { name: "Write a message…" }), {
       target: { value: "hello dock" },
@@ -523,7 +564,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   it("the dock closes on Escape — the sheet's Escape is the dialog's own", () => {
     const chat = closedChat({ isOpen: true });
 
-    renderStatus(JOINED, { phase: "idle" }, [], undefined, { chat });
+    renderStatus(JOINED, IDLE, [], undefined, { chat });
 
     fireEvent.keyDown(document, { key: "Escape" });
 
@@ -533,7 +574,7 @@ describe("RoomStatus chat shells (task 13)", () => {
   it("the frozen room under the banner keeps the toggle — inert, but honest", () => {
     renderStatus(
       { phase: "reconnecting", joined: { ...JOINED } },
-      { phase: "idle" },
+      IDLE,
       [],
       undefined,
       { reconnect: { secondsLeft: 47 } },

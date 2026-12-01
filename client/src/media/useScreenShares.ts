@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MAX_SHARES_PER_PEER } from "@amphi/shared/protocol";
 import type {
   AppAudioBridge,
   DesktopAudioSelection,
@@ -22,16 +23,34 @@ export type LiveShare = { shareId: string; stream: MediaStream };
  * one of them (the hook returns to quiet idle instead). */
 export type ShareFailureCode = Exclude<ShareErrorCode, "capture-cancelled">;
 
-/** The share as the UI sees it — one phase at a time, like the connection.
- *
- * MS3a bridge: the controls still take this SINGLE view, derived from
- * the collection by `toShareState`; MS3b replaces it with the
- * collection's own button rule. */
-export type ScreenShareState =
-  | { phase: "idle" }
-  | { phase: "starting" }
-  | { phase: "sharing"; stream: MediaStream }
-  | { phase: "failed"; code: ShareFailureCode };
+/** What the header's ONE share button should be — the button's own
+ * rule over the collection (v7), in order: a start in flight (Cancel,
+ * the escape hatch, always first), the cap (disabled with the limit
+ * copy — the server refuses a sixth regardless, so the client says
+ * so before the picker), the last failure (Try again, even beside a
+ * live stream — a second start that failed is the user's to retry),
+ * then live (Share more screens) or idle (Share your screen). */
+export type ShareControl =
+  | { kind: "starting" }
+  | { kind: "limit" }
+  | { kind: "failed"; code: ShareFailureCode }
+  | { kind: "more" }
+  | { kind: "idle" };
+
+/** The slice of the session the UI reads: the controls' rule, the
+ * failed line and the own tiles all derive from these three. */
+export type ShareSessionView = Pick<
+  ScreenSharesSession,
+  "attempting" | "failure" | "shares"
+>;
+
+export function toShareControl(session: ShareSessionView): ShareControl {
+  if (session.attempting) return { kind: "starting" };
+  if (session.shares.length >= MAX_SHARES_PER_PEER) return { kind: "limit" };
+  if (session.failure) return { kind: "failed", code: session.failure };
+
+  return session.shares.length > 0 ? { kind: "more" } : { kind: "idle" };
+}
 
 /** A start attempt must settle within this, or the watchdog fails it.
  *
@@ -89,21 +108,6 @@ export type ScreenSharesSession = {
    */
   republish: () => Promise<void>;
 };
-
-/** The single-share view the singular UI still takes (MS3a): the
- * button's own rule, in order — an attempt in flight, then the last
- * failure (Try again, even with a stream live), then live (the FIRST
- * stream's — the only one today's UI can start), then idle. */
-export function toShareState(
-  session: Pick<ScreenSharesSession, "attempting" | "failure" | "shares">,
-): ScreenShareState {
-  if (session.attempting) return { phase: "starting" };
-  if (session.failure) return { phase: "failed", code: session.failure };
-
-  const first = session.shares[0];
-
-  return first ? { phase: "sharing", stream: first.stream } : { phase: "idle" };
-}
 
 /**
  * Owns the share lifecycles for a mounted room page: capture →

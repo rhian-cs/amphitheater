@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import type { PeerId } from "@amphi/shared/protocol";
 import type { WatchedShare } from "../../media/watchClient";
@@ -28,6 +28,7 @@ export function ShareTiles({
   shares,
   nameOf,
   selfStreams = [],
+  onStopShare,
 }: {
   shares: readonly WatchedShare[];
   nameOf: (peerId: PeerId) => {
@@ -38,6 +39,9 @@ export function ShareTiles({
   };
   /** This peer's own live shares, in start order — one SelfTile each. */
   selfStreams?: readonly LiveShare[];
+  /** Ends one of this peer's own streams by id — the tiles' Stop
+   * buttons. Omit for a read-only layout (no buttons). */
+  onStopShare?: (shareId: string) => void;
 }) {
   const { t } = useTranslation();
   // Pins are per share (v7): a sharer's two streams pin apart, and
@@ -61,6 +65,18 @@ export function ShareTiles({
         ? current.filter((id) => id !== shareId)
         : [...current, shareId],
     );
+
+  // One mirror per own stream, Stop button and all — the ordinal is
+  // its position among them, so the tiles read apart when several.
+  const selfTile = (self: LiveShare, index: number): ReactElement => (
+    <SelfTile
+      key={self.shareId}
+      stream={self.stream}
+      ordinal={index + 1}
+      total={selfStreams.length}
+      onStop={onStopShare ? () => onStopShare(self.shareId) : undefined}
+    />
+  );
 
   if (pinnedShares.length > 0) {
     const stripHasTiles = rest.length > 0 || selfStreams.length > 0;
@@ -106,12 +122,12 @@ export function ShareTiles({
                   />
                 </div>
               ))}
-              {selfStreams.map((self) => (
+              {selfStreams.map((self, index) => (
                 <div
                   key={self.shareId}
                   className="aspect-video w-64 shrink-0 @min-[900px]:w-full"
                 >
-                  <SelfTile stream={self.stream} />
+                  {selfTile(self, index)}
                 </div>
               ))}
             </div>
@@ -138,9 +154,7 @@ export function ShareTiles({
           onTogglePin={() => togglePin(share.shareId)}
         />
       ))}
-      {selfStreams.map((self) => (
-        <SelfTile key={self.shareId} stream={self.stream} />
-      ))}
+      {selfStreams.map((self, index) => selfTile(self, index))}
     </div>
   );
 }

@@ -260,18 +260,55 @@ describe("ShareTiles", () => {
     expect(container.querySelectorAll("video")).toHaveLength(2);
     expect(screen.getByText("Your Stream")).toBeTruthy();
 
-    // It is a mirror, not a watch target — no controls, no pin —
-    // and the label scales with the card, one line always.
+    // It is a mirror, not a watch target — no pin, and no Stop
+    // unless the layout is given the handler (a read-only layout
+    // stays bare). The label scales with the card, one line always.
     const veil = screen.getByText("Your Stream").closest("div");
+
     expect(veil?.querySelector("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop sharing" })).toBeNull();
     expect(screen.getByText("Your Stream").className).toContain("6cqw");
     expect(screen.getByText("Your Stream").className).toContain("whitespace-nowrap");
   });
 
-  it("rides two of the sharer's own streams as two veiled tiles, keyed apart (v7)", () => {
+  it("gives the own tile an always-visible Stop that reports its id (v7)", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const onStopShare = vi.fn();
+
+    const { container } = render(
+      <ShareTiles
+        shares={[]}
+        nameOf={nameOf}
+        selfStreams={[{ shareId: "self-1", stream }]}
+        onStopShare={onStopShare}
+      />,
+    );
+
+    // One own stream: no ordinal anywhere — the plain names.
+    const stop = screen.getByRole("button", { name: "Stop sharing" });
+
+    // Outside the veil (a sibling of it, not a child), so it stays put
+    // while the veil lifts on hover — and never hover-only (rule 10:
+    // no opacity-0, no pointer-events-none in its classes).
+    const veil = screen.getByText("Your Stream").closest("div");
+    const tile = container.firstElementChild?.firstElementChild;
+
+    expect(veil).not.toContain(stop);
+    expect(stop.parentElement?.parentElement).toBe(tile);
+    expect(stop.parentElement?.className).toMatch(/top-2 right-2/);
+    expect(stop.className).not.toMatch(/opacity-0|pointer-events-none/);
+    expect(screen.getByText("Your Stream")).toBeTruthy();
+
+    fireEvent.click(stop);
+
+    expect(onStopShare).toHaveBeenCalledWith("self-1");
+  });
+
+  it("rides two of the sharer's own streams as two veiled tiles, keyed apart, stopping apart (v7)", () => {
     const streamOf = (id: string): MediaStream =>
       ({ getTracks: () => [], id }) as unknown as MediaStream;
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onStopShare = vi.fn();
 
     const { container } = render(
       <ShareTiles
@@ -281,16 +318,27 @@ describe("ShareTiles", () => {
           { shareId: "self-1", stream: streamOf("a") },
           { shareId: "self-2", stream: streamOf("b") },
         ]}
+        onStopShare={onStopShare}
       />,
     );
 
     // Two own tiles count toward the geometry — a 2-column grid —
-    // each a mirror with its own label, and no key collision.
+    // each a mirror with its own ordinal label and its own Stop,
+    // and no key collision.
     const grid = container.firstElementChild as HTMLElement;
 
     expect(grid.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
     expect(container.querySelectorAll("video")).toHaveLength(2);
-    expect(screen.getAllByText("Your Stream")).toHaveLength(2);
+    expect(screen.getByText("Your Stream · 1")).toBeTruthy();
+    expect(screen.getByText("Your Stream · 2")).toBeTruthy();
+    expect(screen.queryByText("Your Stream")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop sharing stream 2" }),
+    );
+
+    expect(onStopShare).toHaveBeenCalledTimes(1);
+    expect(onStopShare).toHaveBeenCalledWith("self-2");
     expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 
     error.mockRestore();

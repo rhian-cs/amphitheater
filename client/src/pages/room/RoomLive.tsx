@@ -1,7 +1,7 @@
 import type { RoomView } from "@amphi/shared/rooms";
 import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
-import { toShareState, useScreenShares } from "../../media/useScreenShares";
+import { useScreenShares } from "../../media/useScreenShares";
 import { useWatchedShares } from "../../media/useWatchedShares";
 import { currentYou } from "../../roomState";
 import { useRoomSocket } from "../../useRoomSocket";
@@ -16,9 +16,6 @@ import { useShareSurvival } from "./useShareSurvival";
 export function RoomLive({ room }: { room: RoomView }) {
   const session = useRoomSocket(room.id);
   const sharing = useScreenShares(session.media);
-  // The controls are still singular (MS3a): they read the collection
-  // through the single view, and the header's Stop stops everything.
-  const share = toShareState(sharing);
   const { start, cancel, republish } = sharing;
 
   // The chat's UI state (task 13) lives here, not in JoinedRoom: open
@@ -72,8 +69,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         reconnect={session.reconnect}
         onRetry={session.retry}
         chat={chat}
-        share={share}
-        selfStreams={sharing.shares}
+        sharing={sharing}
         watched={watched}
         onStartShare={() =>
           start(SHARE_PROFILES[profileId], {
@@ -81,7 +77,7 @@ export function RoomLive({ room }: { room: RoomView }) {
             bridge: layer.bridge ?? undefined,
           })
         }
-        onStopShare={sharing.stopAll}
+        onStopShare={sharing.stop}
         onCancelShare={cancel}
         shareProfileId={profileId}
         onShareProfileChange={setProfileId}

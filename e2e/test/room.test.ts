@@ -16,6 +16,27 @@ async function openRoster(page: Page) {
   return page.getByRole("dialog", { name: "In the room" });
 }
 
+/** The ~360 px viewport (AGENTS rule 10): the page must not scroll
+ * sideways, and the header's share button must sit inside the
+ * viewport — whatever its state. Measured, never assumed. */
+async function expectFitsNarrow(page: Page, buttonName: string) {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  const box = await page
+    .getByRole("button", { name: buttonName })
+    .boundingBox();
+
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+}
+
 /**
  * The sharing loop across the served build: an account mints the room
  * (3d), an anonymous guest deep-links in (SPA fallback + open join),
@@ -550,4 +571,182 @@ test("the chat dock widens by its splitter — a drag, or the arrow keys", async
   await expect(splitter).toHaveAttribute("aria-valuenow", "576");
   await expect(splitter).toHaveAttribute("aria-valuemax", "576");
   await expect(splitter).toHaveAttribute("aria-valuemin", "240");
+});
+
+/** A synthetic "screen" per getDisplayMedia call: a canvas that keeps
+ * painting, kept referenced so it isn't collected. */
+function injectCanvasCapture(): void {
+  Object.defineProperty(navigator, "mediaDevices", {
+    value: {
+      getDisplayMedia: () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 360;
+
+        const kept = (window as unknown as Record<string, unknown>).__keep as
+          HTMLElement[] | undefined;
+
+        (window as unknown as Record<string, unknown>).__keep = [
+          ...(kept ?? []),
+          canvas,
+        ];
+
+        const ctx = canvas.getContext("2d");
+
+        if (ctx) {
+          ctx.fillStyle = "#3366aa";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          setInterval(() => {
+            ctx.fillStyle = Math.random() < 0.5 ? "#3366aa" : "#aa6633";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }, 100);
+        }
+
+        return Promise.resolve(canvas.captureStream(10));
+      },
+    },
+  });
+}
+
+/** One pre-share dialog round trip: open from `opener`, confirm. */
+async function startOneShare(page: Page, opener: string) {
+  await page.getByRole("button", { name: opener }).click();
+  await page.getByRole("button", { name: "Start sharing" }).click();
+}
+
+/** A viewer's tiles: the videos in the live-shares list, with their
+ * readyState — media frames have arrived once it reaches
+ * HAVE_METADATA (1). */
+const tileReadyStates = (page: Page) =>
+  page
+    .getByRole("list", { name: "Live screen shares" })
+    .locator("video")
+    .evaluateAll((videos) =>
+      videos.map((video) => (video as HTMLVideoElement).readyState),
+    );
+
+/**
+ * v7: one sharer, several streams (MS3b). Every start is its own
+ * pre-share dialog; the header never says Stop — each own tile does.
+ * Stopping one leaves the other, on both sides. The sharer's page
+ * runs at the ~360 px viewport throughout (rule 10).
+ */
+test("two shares from one page arrive as two tiles; stopping one leaves one", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(injectCanvasCapture);
+  await page.setViewportSize({ width: 360, height: 740 });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  const roomUrl = page.url();
+
+  // Stream one: the header flips to Share more screens, and the
+  // Stop is on the tile — plain names while there's one.
+  await startOneShare(page, "Share your screen");
+  await expect(
+    page.getByRole("button", { name: "Share more screens" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Stop sharing" }),
+  ).toBeVisible();
+  await expect(page.getByText("Your Stream")).toBeVisible();
+  await expectFitsNarrow(page, "Share more screens");
+
+  // Stream two: the dialog opens afresh, and both tiles take an
+  // ordinal so they read apart.
+  await startOneShare(page, "Share more screens");
+  await expect(page.getByText("Your Stream · 1")).toBeVisible();
+  await expect(page.getByText("Your Stream · 2")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Stop sharing stream 2" }),
+  ).toBeVisible();
+  await expectFitsNarrow(page, "Share more screens");
+
+  // A viewer sees two tiles, both receiving.
+  const viewer = await browser.newContext();
+  const viewerPage = await viewer.newPage();
+  await viewerPage.goto(roomUrl);
+  const tiles = viewerPage
+    .getByRole("list", { name: "Live screen shares" })
+    .locator("video");
+
+  await expect(tiles).toHaveCount(2, { timeout: 20_000 });
+  await expect
+    .poll(
+      async () => (await tileReadyStates(viewerPage)).every((s) => s >= 1),
+      {
+        timeout: 20_000,
+      },
+    )
+    .toBe(true);
+
+  // Stopping stream two from ITS tile: the viewer keeps one, and the
+  // sharer's remaining tile drops the ordinal.
+  await page.getByRole("button", { name: "Stop sharing stream 2" }).click();
+
+  await expect(tiles).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.getByText("Your Stream")).toBeVisible();
+  await expect(page.getByText("Your Stream · 1")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Share more screens" }),
+  ).toBeVisible();
+
+  // The last one goes the same way: back to the first state.
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+
+  await expect(tiles).toHaveCount(0, { timeout: 10_000 });
+  await expect(
+    page.getByRole("button", { name: "Share your screen" }),
+  ).toBeVisible();
+
+  await viewer.close();
+});
+
+/**
+ * The cap: five live streams disable the header button with the
+ * number-free limit copy, and a tile's Stop hands the slot back.
+ */
+test("at the cap the button is disabled with the limit copy; a Stop frees it", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(injectCanvasCapture);
+  await page.setViewportSize({ width: 360, height: 740 });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  await startOneShare(page, "Share your screen");
+
+  for (let i = 0; i < 4; i++) {
+    await expect(
+      page.getByRole("button", { name: "Share more screens" }),
+    ).toBeVisible();
+    await startOneShare(page, "Share more screens");
+  }
+
+  const limit = page.getByRole("button", { name: "Stream limit reached" });
+
+  await expect(limit).toBeDisabled();
+  expect(await limit.textContent()).not.toMatch(/\d/);
+  await expect(page.getByText("Your Stream · 5")).toBeVisible();
+  await expectFitsNarrow(page, "Stream limit reached");
+
+  // No sixth dialog from the header.
+  await limit.click({ force: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // One Stop frees the slot: the button is a start again.
+  await page.getByRole("button", { name: "Stop sharing stream 3" }).click();
+  await expect(
+    page.getByRole("button", { name: "Share more screens" }),
+  ).toBeVisible();
+  await expect(page.getByText("Your Stream · 4")).toBeVisible();
+  await expect(page.getByText("Your Stream · 5")).toHaveCount(0);
 });

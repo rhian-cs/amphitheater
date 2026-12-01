@@ -6852,3 +6852,71 @@ Not yet: MS3b — `ShareControls` reads the collection ("Share more
 screens" at ≥ 1 live, disabled at the cap with number-free copy),
 `SelfTile` gets its always-visible top-right Stop, the ordinal label,
 and the two-share e2e.
+
+## 2026-11-30 · MS3b: the visible feature — Share more screens, a Stop per tile
+
+Fourth slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`). The first slice a user can see: one sharer may now run
+up to MAX_SHARES_PER_PEER streams from the UI. The header's button
+never says Stop any more — each of the sharer's own tiles carries its
+own Stop — and every start opens the pre-share dialog afresh, so each
+stream picks its own quality (and, from MS4, its own app audio).
+
+- `useScreenShares.ts`: the MS3a bridge (`ScreenShareState` +
+  `toShareState`) is retired for `ShareSessionView` (the session's
+  `attempting`/`failure`/`shares`) + `ShareControl` + `toShareControl`,
+  the button's rule IN ORDER: attempt → Cancel (the escape hatch,
+  always first), the cap (≥ 5 live) → disabled "Stream limit
+  reached", failure → Try again (even beside a live stream), live →
+  "Share more screens", else "Share your screen". The cap outranks a
+  failure on record: if five read live here, the server's count is
+  the truth and a sixth can't start — the honest button is disabled.
+- `ShareControls`: takes `sharing`, renders the five controls; the
+  disabled limit button SAYS so in its label (number-free, no hover
+  needed). `onStop` is gone. `RoomHeader`/`RoomStatus` take `sharing`
+  instead of `share` + `selfStreams`; `RoomStatus.onStopShare(shareId)`
+  goes to the tiles (RoomLive wires `sharing.stop`; `stopAll` stays
+  the survival hook's). The failed line reads `sharing.failure`
+  directly — news whatever the button's state.
+- `SelfTile`: `onStop`, `ordinal`, `total`. The Stop is top-right,
+  size-8, ALWAYS visible (no opacity-0/pointer-events-none — rule
+  10), a sibling of the veil so it stays put while the veil lifts; the
+  veil now also lifts on `group-focus-within`, so the content is
+  checkable by keyboard before stopping. With several own tiles the
+  label takes an ordinal ("Your Stream · 2") and so does the Stop's
+  name. `ShareTiles` passes position among the own streams, both grid
+  and strip paths, through one `selfTile()` helper; a read-only layout
+  (no handler) renders no button.
+- i18n: `actionMore` ("Share more screens"), `limit` ("Stream limit
+  reached"), `yourStreamOrdinal`; BEYOND the plan's list, flagged:
+  `stopOrdinal` ("Stop sharing stream {{n}}") — two own tiles would
+  otherwise carry identical accessible names. `yourStream` moved up
+  beside its siblings (one definition, not two).
+- An old invariant reversed on purpose: "set-once by construction, no
+  path back in mid-share" (the dialog opened only from idle/failed).
+  The path back IN is the point of multi-share.
+- Rule 10, measured not assumed: the e2e runs the sharer's page at
+  360×740 throughout — no sideways scroll and the header button sits
+  inside the viewport in every state (Share more screens, the disabled
+  limit).
+- Tests: client 408 → 415. `ShareControls.test` (8: the five
+  controls, failure outranks Share more screens, the cap outranks a
+  failure, Cancel outranks everything); `RoomStatus.test` (Stop on the
+  tile reports `self-1`; two own tiles stop apart; Share more screens
+  opens the dialog afresh); `ShareTiles.test` (the Stop is outside the
+  veil, on the tile root, never hover-only; two own tiles keyed and
+  stopping apart); `useScreenShares.test` (`toShareControl`'s order,
+  the cap is the server's number). e2e 10 → 12: two injected canvas
+  shares from one page → a viewer sees two tiles, both receiving;
+  stopping one leaves one, ordinals drop; the cap: five disable the
+  button with number-free copy, a tile's Stop frees it. `roomRestart`
+  e2e now asserts the new model explicitly (Share more screens + the
+  tile's Stop) instead of leaning on the old name.
+
+Gates on the branch: typecheck + lint green (the pre-existing
+`only-export-components` warning on `ShareControls.tsx` only), server
+206/206, client 415/415, e2e 12/12.
+
+Not yet: MS4 — app audio per stream (the bridge's single `select` /
+  `setAudioDataHandler` is still one per client; apps tapped by a live
+  stream are not yet disabled in the next picker), MS5 — docs.
