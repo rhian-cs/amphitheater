@@ -1,4 +1,5 @@
 import type {
+  ChatSentMessage,
   MediaErrorCode,
   PeerId,
   PeerView,
@@ -226,4 +227,51 @@ export function applyProducerEvent(
   }
 
   return producers;
+}
+
+/* ---- chat log (task 13) -------------------------------------------- */
+
+/**
+ * The newest messages the client keeps — 10,000. Ephemeral by spec:
+ * nothing persists, a reload starts empty; the cap only bounds
+ * memory and render. Past it the OLDEST go, and the log says so.
+ */
+export const MAX_CHAT_ENTRIES = 10_000;
+
+/** One relayed message plus its list key — the key is monotonic and
+ * survives the cap, which array indices would not. */
+export type ChatEntry = ChatSentMessage & { key: number };
+
+export type ChatLog = {
+  entries: ChatEntry[];
+  /** Latched the first time anything is dropped; only a reset (a new
+   * session) clears it. Drives the "older messages are gone" line. */
+  isCropped: boolean;
+};
+
+export function emptyChatLog(): ChatLog {
+  return { entries: [], isCropped: false };
+}
+
+/**
+ * Folds one `chat-sent` into the log: appended with `key = last.key
+ * + 1`, and past `maxEntries` the oldest entry goes and `isCropped`
+ * latches. Pure — the input is never touched — so React's state
+ * updates stay honest under StrictMode's double-invocation. The cap
+ * is a parameter so tests crop with small numbers; production rides
+ * the default.
+ */
+export function applyChatMessage(
+  log: ChatLog,
+  message: ChatSentMessage,
+  maxEntries: number = MAX_CHAT_ENTRIES,
+): ChatLog {
+  const last = log.entries.at(-1);
+  const entries = [...log.entries, { ...message, key: (last?.key ?? -1) + 1 }];
+
+  if (entries.length <= maxEntries) {
+    return { entries, isCropped: log.isCropped };
+  }
+
+  return { entries: entries.slice(entries.length - maxEntries), isCropped: true };
 }

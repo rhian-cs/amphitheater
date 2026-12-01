@@ -5,6 +5,7 @@ import {
   renderHook,
   type RenderHookResult,
 } from "@testing-library/react";
+import type { ChatSentMessage } from "@amphi/shared/protocol";
 import { PROTOCOL_VERSION } from "@amphi/shared/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetDisplayName } from "./displayName";
@@ -12,6 +13,16 @@ import { FAKE_WEBSOCKET, FakeWebSocket } from "./testing/fakeWebSocket";
 import { useRoomSocket, type RoomSession } from "./useRoomSocket";
 
 const ROOM_ID = "0123456789abcdef";
+
+/** A relayed chat message as the server stamps it (task 13). */
+const CHAT_SENT: ChatSentMessage = {
+  type: "chat-sent",
+  peerId: "bbbb",
+  displayName: "bold-lynx",
+  isVisitor: true,
+  text: "hello",
+  sentAt: 1_000,
+};
 
 const sessionState = {
   isPending: false,
@@ -149,6 +160,87 @@ describe("useRoomSocket", () => {
     expect(socket.sent.at(-1)).toBe(
       JSON.stringify({ type: "rename", displayName: "bold-lynx" }),
     );
+  });
+
+  it("collects chat into the log and sends chat over the socket (task 13)", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => join(socket));
+
+    expect(result.current.chatLog).toEqual({ entries: [], isCropped: false });
+
+    act(() => socket.receive(CHAT_SENT));
+    act(() =>
+      socket.receive({
+        ...CHAT_SENT,
+        peerId: "aaaa",
+        displayName: "amber-otter",
+        text: "mine, echoed back",
+      }),
+    );
+
+    expect(
+      result.current.chatLog.entries.map((e) => [e.key, e.peerId, e.text]),
+    ).toEqual([
+      [0, "bbbb", "hello"],
+      [1, "aaaa", "mine, echoed back"],
+    ]);
+
+    act(() => result.current.chat("  hello room  "));
+
+    expect(socket.sent.at(-1)).toBe(
+      JSON.stringify({ type: "chat", text: "hello room" }),
+    );
+  });
+
+  it("the chat log survives a resume blip — reconnecting does not clear it", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.receive(CHAT_SENT);
+    });
+    act(() => socket.close()); // network drop: the retry loop takes over
+
+    expect(result.current.connection.phase).toBe("reconnecting");
+    expect(result.current.chatLog.entries.map((e) => e.text)).toEqual([
+      "hello",
+    ]);
+  });
+
+  it("the chat log resets on a manual retry — a new session, a new log", () => {
+    const { result } = renderRoomHook();
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.receive(CHAT_SENT);
+    });
+    act(() => socket.close());
+    act(() => result.current.retry());
+
+    expect(result.current.connection).toEqual({ phase: "connecting" });
+    expect(result.current.chatLog).toEqual({ entries: [], isCropped: false });
+  });
+
+  it("the chat log resets when the room changes", () => {
+    const { result, rerender } = renderHook(
+      ({ roomId }: { roomId: string }) => useRoomSocket(roomId, FAKE_WEBSOCKET),
+      { initialProps: { roomId: ROOM_ID } },
+    );
+    const socket = lastSocket();
+
+    act(() => {
+      join(socket);
+      socket.receive(CHAT_SENT);
+    });
+    expect(result.current.chatLog.entries).toHaveLength(1);
+
+    rerender({ roomId: "fedcba9876543210" });
+
+    expect(result.current.chatLog).toEqual({ entries: [], isCropped: false });
   });
 
   it("tracks producers: welcome snapshot, live arrivals, closures, no duplicates", () => {

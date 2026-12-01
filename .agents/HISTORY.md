@@ -6374,3 +6374,40 @@ invalid-state). Gates: server 205/205, client 388/388, typecheck
 PASS, lint PASS (pre-existing warnings only). One gate catch: an
 explicit generic on `nextFrameOf` passed vitest but failed tsc —
 fixed before landing.
+
+## 2026-11-30 · CHAT2 — chat plumbing on the client, no UI yet
+
+The frames CHAT1 put on the wire now have somewhere to land: the
+socket layer translates `chat-sent` into a log and sends `chat`, and
+the hook exposes both. Nothing renders yet — CHAT3/4.
+
+- `roomSocket.ts`: `onChat` handler, `chat(text)` on `RoomSocket`,
+  and the retry loop's proxy (generation-guarded like every handler,
+  so a superseded attempt's late frame never lands).
+  `normalizeChatText` sits right before the wire on purpose: a frame
+  the server refuses is FATAL (close 1008), so the client never sends
+  one — CR/CRLF → LF, tab → space, every other C0 control character
+  and DEL dropped (exactly `isValidChatText`'s refusal, mirrored),
+  trimmed. What still fails is blank or over the cap, dropped locally.
+- `roomState.ts`: `ChatLog = { entries, isCropped }`; `applyChatMessage`
+  appends with `key = last.key + 1` — keys count across the cap where
+  indices would not — drops the oldest past `MAX_CHAT_ENTRIES`
+  (10,000) and latches `isCropped`; only a reset clears it.
+- `useRoomSocket.ts`: `chatLog` state resets beside `setProducers([])`
+  (room/identity change, manual retry) and deliberately NOT in
+  `onJoined` — a resume blip keeps the reader's log. `RoomSession`
+  gains `chatLog` and `chat`.
+- The three `protocolVersion: 5` test fixtures now point at the
+  constant (the bump left them green only because the client never
+  compares).
+
+Tests, 16 new: the reducer (arrival order, monotonic keys across an
+injected cap, latch semantics, the 10,000 default, purity), the
+socket (chat only while OPEN; the normalization table — tab,
+CR/CRLF, NUL/BEL/ESC all become wire-legal; blank and over-cap
+dropped locally; malformed `chat-sent` ignored; retry-loop
+passthrough; a stale attempt's frame dropped), and the hook (collect
++ send, survives the reconnecting phase, resets on retry() and on a
+room change). Gates: client 404/404, server 205/205, typecheck PASS,
+lint PASS (pre-existing warnings only; the control-character regex
+carries an oxlint disable, as the house does for intentional ones).

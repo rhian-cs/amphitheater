@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import type { PeerView, ProducerView } from "@amphi/shared/protocol";
-import type { WelcomeMessage } from "@amphi/shared/protocol";
+import type {
+  ChatSentMessage,
+  PeerView,
+  ProducerView,
+  WelcomeMessage,
+} from "@amphi/shared/protocol";
+import { PROTOCOL_VERSION } from "@amphi/shared/protocol";
 import {
+  MAX_CHAT_ENTRIES,
+  applyChatMessage,
   applyClosed,
   applyGaveUp,
   applyPeerDisconnected,
@@ -13,6 +20,7 @@ import {
   applyProducerEvent,
   connectionFromWelcome,
   currentYou,
+  emptyChatLog,
   isJoined,
   type RoomConnection,
 } from "./roomState";
@@ -26,7 +34,7 @@ import {
 
 const WELCOME: WelcomeMessage = {
   type: "welcome",
-  protocolVersion: 5,
+  protocolVersion: PROTOCOL_VERSION,
   you: { id: "aaaa", displayName: "amber-otter", isVisitor: true, connected: true },
   peers: [{ id: "bbbb", displayName: "bold-lynx", isVisitor: false, connected: true }],
   producers: [],
@@ -237,5 +245,87 @@ describe("isJoined", () => {
   it("narrows exactly the joined phase", () => {
     expect(isJoined(joined())).toBe(true);
     expect(isJoined({ phase: "connecting" })).toBe(false);
+  });
+});
+
+describe("chat log (task 13)", () => {
+  const message = (text: string, peerId = "bbbb"): ChatSentMessage => ({
+    type: "chat-sent",
+    peerId,
+    displayName: "bold-lynx",
+    isVisitor: true,
+    text,
+    sentAt: 1_000,
+  });
+
+  it("starts empty and not cropped", () => {
+    expect(emptyChatLog()).toEqual({ entries: [], isCropped: false });
+  });
+
+  it("appends in arrival order, each entry the wire fields plus a key", () => {
+    const log = applyChatMessage(emptyChatLog(), message("first"));
+
+    expect(log).toEqual({
+      entries: [{ ...message("first"), key: 0 }],
+      isCropped: false,
+    });
+
+    const later = applyChatMessage(log, message("second"), 10);
+
+    expect(later.entries.map((e) => [e.key, e.text])).toEqual([
+      [0, "first"],
+      [1, "second"],
+    ]);
+  });
+
+  it("drops the oldest past the cap; keys keep counting — indices would not", () => {
+    let log = emptyChatLog();
+
+    for (let i = 0; i < 5; i++) log = applyChatMessage(log, message(`m${i}`), 3);
+
+    expect(log.entries.map((e) => [e.key, e.text])).toEqual([
+      [2, "m2"],
+      [3, "m3"],
+      [4, "m4"],
+    ]);
+    expect(log.isCropped).toBe(true);
+  });
+
+  it("latches isCropped on the first drop — only a reset clears it", () => {
+    let log = emptyChatLog();
+
+    log = applyChatMessage(log, message("a"), 2);
+    log = applyChatMessage(log, message("b"), 2);
+    expect(log.isCropped).toBe(false); // at the cap, not past it
+
+    log = applyChatMessage(log, message("c"), 2);
+    expect(log.isCropped).toBe(true);
+    expect(log.entries.map((e) => e.text)).toEqual(["b", "c"]);
+
+    log = applyChatMessage(log, message("d"), 2);
+    expect(log.isCropped).toBe(true); // and it stays
+    expect(emptyChatLog().isCropped).toBe(false);
+  });
+
+  it("defaults the cap to MAX_CHAT_ENTRIES", () => {
+    let log = emptyChatLog();
+
+    for (let i = 0; i <= MAX_CHAT_ENTRIES; i++) {
+      log = applyChatMessage(log, message(`${i}`));
+    }
+
+    expect(log.entries).toHaveLength(MAX_CHAT_ENTRIES);
+    expect(log.entries[0].key).toBe(1);
+    expect(log.entries.at(-1)?.key).toBe(MAX_CHAT_ENTRIES);
+    expect(log.isCropped).toBe(true);
+  });
+
+  it("is pure — the input log is never touched", () => {
+    const before = applyChatMessage(emptyChatLog(), message("a"));
+    const snapshot = structuredClone(before);
+
+    applyChatMessage(before, message("b"));
+
+    expect(before).toEqual(snapshot);
   });
 });
