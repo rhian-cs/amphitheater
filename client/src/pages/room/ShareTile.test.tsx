@@ -70,7 +70,7 @@ function videoOf(container: HTMLElement): HTMLVideoElement {
 
 describe("ShareTile", () => {
   it("labels the tile and its video with the sharer's name", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -96,6 +96,7 @@ describe("ShareTile", () => {
       let bytes = 1_000_000;
       const share: WatchedShare = {
         peerId: "bbbb",
+        shareId: "s1",
         video: fakeTrack(),
         targetFps: 30,
         readStats: () =>
@@ -142,7 +143,7 @@ describe("ShareTile", () => {
   });
 
   it("flags a grace-window sharer on the chip (ROOM5)", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(
       <ShareTile
@@ -157,7 +158,7 @@ describe("ShareTile", () => {
   });
 
   it("starts unmuted at full volume — audio on by default", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -174,7 +175,7 @@ describe("ShareTile", () => {
   });
 
   it("falls back to muted when the browser refuses unmuted autoplay", async () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
     const play = vi
       .fn()
       .mockRejectedValueOnce(
@@ -213,7 +214,7 @@ describe("ShareTile", () => {
   });
 
   it("unmutes when the slider is dragged above zero — the pair is linked", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -228,7 +229,7 @@ describe("ShareTile", () => {
   });
 
   it("mutes when the slider hits zero — the button state follows", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -244,7 +245,7 @@ describe("ShareTile", () => {
   });
 
   it("unmute restores the last audible volume, not the default", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -263,7 +264,7 @@ describe("ShareTile", () => {
   });
 
   it("shows no pin control unless the parent passes one", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -271,7 +272,7 @@ describe("ShareTile", () => {
   });
 
   it("pins via the parent callback and reflects the pinned state", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
     const onTogglePin = vi.fn();
 
     const { rerender } = render(
@@ -304,7 +305,7 @@ describe("ShareTile", () => {
   });
 
   it("hides picture-in-picture where the JS API is absent (jsdom, Firefox)", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -314,7 +315,7 @@ describe("ShareTile", () => {
   });
 
   it("enters and leaves picture-in-picture where the API exists", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
     const requestPip = vi.fn().mockResolvedValue(undefined);
     const exitPip = vi.fn().mockResolvedValue(undefined);
 
@@ -370,7 +371,7 @@ describe("ShareTile", () => {
   });
 
   it("double-clicks the video surface to fullscreen — and only the video", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -387,7 +388,7 @@ describe("ShareTile", () => {
   });
 
   it("fades the name chip on tile hover and keeps it on chip hover", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -401,7 +402,7 @@ describe("ShareTile", () => {
   });
 
   it("parks the name chip top-left below sm, bottom-left from sm up", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -421,7 +422,7 @@ describe("ShareTile", () => {
   });
 
   it("tags an anonymous sharer in the name chip, not an account (L3)", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { unmount } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor />,
@@ -436,7 +437,7 @@ describe("ShareTile", () => {
   });
 
   it("keeps the controls visible below sm and hover-revealed from sm up", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
     const onTogglePin = vi.fn();
 
     render(
@@ -478,7 +479,7 @@ describe("ShareTile", () => {
   });
 
   it("keeps the volume slider always visible at a fixed width", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -491,7 +492,7 @@ describe("ShareTile", () => {
   });
 
   it("lays the controls out mute → slider → pin → fullscreen", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     render(
       <ShareTile
@@ -517,6 +518,7 @@ describe("ShareTile", () => {
   it("carries the compact control set as a strip tile", () => {
     const share: WatchedShare = {
       peerId: "bbbb",
+      shareId: "s1",
       video: fakeTrack(),
       readStats: () => Promise.resolve({ video: fakeStatsReport() }),
     };
@@ -579,7 +581,7 @@ describe("ShareTile", () => {
   });
 
   it("fullscreens the tile container", () => {
-    const share: WatchedShare = { peerId: "bbbb", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,

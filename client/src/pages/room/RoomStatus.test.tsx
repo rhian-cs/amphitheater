@@ -238,7 +238,7 @@ describe("RoomStatus", () => {
 
   it("shows watched tiles instead of waiting copy while others share", () => {
     const container = renderStatus(JOINED, { phase: "idle" }, [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
     ]);
 
     expect(
@@ -285,7 +285,7 @@ describe("RoomStatus", () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
 
     const container = renderStatus(JOINED, { phase: "sharing", stream }, [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
     ]);
 
     // One watched tile + the veiled self tile, all in the one stage.

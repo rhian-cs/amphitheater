@@ -11,7 +11,9 @@ import type { MediaClientMessage, MediaRequestMessage } from "../roomSocket";
 /**
  * Watch-side media orchestration (task 4c): producers in, mediasoup-client
  * Device + one recv transport + one consumer per producer, tracks out.
- * Grouped by sharer so the UI renders one tile per peer. All requests go
+ * Grouped by stream so the UI renders one tile per share: a sharer's
+ * video and audio of one stream are one tile, and (v7) two of their
+ * streams are two. All requests go
  * through the room socket's queued mediaRequest — the one-outstanding
  * contract holds even while this peer is itself sharing.
  */
@@ -63,9 +65,14 @@ export type WatchTransport = {
   send: (message: MediaClientMessage) => void;
 };
 
-/** One sharer's tracks as the UI sees them: a tile per peer, not per track. */
+/** One stream's tracks as the UI sees them: a tile per share, not per
+ * track — and since v7 not per sharer either. */
 export type WatchedShare = {
   peerId: PeerId;
+  /** The stream this tile renders (v7): the sharer's own id for it,
+   * minted at start and kept across a republish. Unique per sharer —
+   * two of a sharer's streams are two tiles under the same name. */
+  shareId: string;
   video?: MediaStreamTrack;
   audio?: MediaStreamTrack;
   /** The sharer's declared fps target (video shares) — the stats
@@ -78,6 +85,7 @@ export type WatchedShare = {
 
 type Entry = {
   peerId: PeerId;
+  shareId: string;
   kind: MediaKind;
   targetFps?: number;
   consumer?: ConsumerLike;
@@ -213,24 +221,37 @@ export function createWatcher(
   }
 
   function emit(): void {
-    // Group by sharer: video and audio from one peer become one tile.
-    const groups = new Map<PeerId, Entry[]>();
+    // Group by stream: a share's video and audio become one tile, and
+    // (v7) two shares from one sharer stay two tiles — the pair
+    // (sharer, shareId) is a tile's identity, neither half alone. The
+    // nested map keeps a sharer's tiles adjacent, in arrival order.
+    const byPeer = new Map<PeerId, Map<string, Entry[]>>();
 
     for (const entry of entries.values()) {
       if (!entry.consumer) continue;
 
-      const group = groups.get(entry.peerId) ?? [];
+      const byShare = byPeer.get(entry.peerId) ?? new Map();
+      const group = byShare.get(entry.shareId) ?? [];
       group.push(entry);
-      groups.set(entry.peerId, group);
+      byShare.set(entry.shareId, group);
+      byPeer.set(entry.peerId, byShare);
     }
 
-    shares = [...groups.entries()].map(([peerId, group]) => ({
-      peerId,
-      video: consumerOf(group, "video")?.track,
-      audio: consumerOf(group, "audio")?.track,
-      targetFps: group.find((entry) => entry.kind === "video")?.targetFps,
-      readStats: readStatsOf(group),
-    }));
+    shares = [];
+
+    for (const [peerId, byShare] of byPeer) {
+      for (const [shareId, group] of byShare) {
+        shares.push({
+          peerId,
+          shareId,
+          video: consumerOf(group, "video")?.track,
+          audio: consumerOf(group, "audio")?.track,
+          targetFps: group.find((entry) => entry.kind === "video")?.targetFps,
+          readStats: readStatsOf(group),
+        });
+      }
+    }
+
     for (const listener of listeners) listener();
   }
 
@@ -240,6 +261,7 @@ export function createWatcher(
     if (entries.has(producer.producerId)) return;
     entries.set(producer.producerId, {
       peerId: producer.peerId,
+      shareId: producer.shareId,
       kind: producer.kind,
       targetFps: producer.targetFps,
     });

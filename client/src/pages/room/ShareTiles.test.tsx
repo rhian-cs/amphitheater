@@ -40,11 +40,20 @@ function pinButtonFor(name: string): HTMLElement {
     .querySelector("button[aria-pressed]") as HTMLElement;
 }
 
+// Two tiles can carry one name (a sharer's several streams, v7) —
+// the nth tile of that name, in render order.
+function pinButtonForNth(name: string, index: number): HTMLElement {
+  return screen
+    .getAllByText(name)
+    [index]!.closest("div")!
+    .querySelector("button[aria-pressed]") as HTMLElement;
+}
+
 describe("ShareTiles", () => {
   it("renders one named tile per sharer", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", audio: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", audio: {} as MediaStreamTrack },
     ];
 
     const { container } = render(
@@ -60,7 +69,7 @@ describe("ShareTiles", () => {
   });
 
   it("lays two shares out as two columns", () => {
-    const shares: WatchedShare[] = [{ peerId: "bbbb" }, { peerId: "cccc" }];
+    const shares: WatchedShare[] = [{ peerId: "bbbb", shareId: "s-bbbb" }, { peerId: "cccc", shareId: "s-cccc" }];
 
     const { container } = render(
       <ShareTiles shares={shares} nameOf={nameOf} />,
@@ -72,8 +81,8 @@ describe("ShareTiles", () => {
 
   it("pinned share takes the stage, the rest collapse to a strip", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
     ];
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -102,8 +111,8 @@ describe("ShareTiles", () => {
 
   it("falls back to the grid when the pinned share goes away", () => {
     const two: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
     ];
 
     const { rerender } = render(<ShareTiles shares={two} nameOf={nameOf} />);
@@ -121,9 +130,9 @@ describe("ShareTiles", () => {
 
   it("multiple pins share the stage equally, the unpinned rest wait in the strip", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
-      { peerId: "dddd", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
     ];
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -155,9 +164,9 @@ describe("ShareTiles", () => {
 
   it("unpinning one of several pins leaves the others staged", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
-      { peerId: "dddd", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
     ];
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -179,9 +188,9 @@ describe("ShareTiles", () => {
 
   it("a stopped share drops only its own pin; survivors keep the stage", () => {
     const three: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
-      { peerId: "dddd", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
     ];
 
     const { rerender } = render(<ShareTiles shares={three} nameOf={nameOf} />);
@@ -205,8 +214,8 @@ describe("ShareTiles", () => {
 
   it("every share pinned leaves no strip when not sharing oneself", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
     ];
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -225,7 +234,7 @@ describe("ShareTiles", () => {
 
   it("gives one share the full width", () => {
     const { container } = render(
-      <ShareTiles shares={[{ peerId: "bbbb" }]} nameOf={nameOf} />,
+      <ShareTiles shares={[{ peerId: "bbbb", shareId: "s-bbbb" }]} nameOf={nameOf} />,
     );
 
     const grid = container.firstElementChild as HTMLElement;
@@ -238,7 +247,7 @@ describe("ShareTiles", () => {
 
     const { container } = render(
       <ShareTiles
-        shares={[{ peerId: "bbbb" }]}
+        shares={[{ peerId: "bbbb", shareId: "s-bbbb" }]}
         nameOf={nameOf}
         selfStream={stream}
       />,
@@ -257,5 +266,93 @@ describe("ShareTiles", () => {
     expect(veil?.querySelector("button")).toBeNull();
     expect(screen.getByText("Your Stream").className).toContain("6cqw");
     expect(screen.getByText("Your Stream").className).toContain("whitespace-nowrap");
+  });
+
+  describe("several streams from one sharer (v7)", () => {
+    // bold-lynx runs two streams; s-bbbb is their fixture id, so the
+    // pair gets explicit ids here.
+    const TWO_OF_LYNX: WatchedShare[] = [
+      { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s2", video: {} as MediaStreamTrack },
+    ];
+
+    it("renders both as tiles under the same name, keyed apart", () => {
+      // A key that ignored shareId would make React reuse one DOM
+      // node for two tiles and say so here.
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const { container } = render(
+        <ShareTiles shares={TWO_OF_LYNX} nameOf={nameOf} />,
+      );
+
+      expect(container.querySelectorAll("video")).toHaveLength(2);
+      expect(screen.getAllByText("bold-lynx")).toHaveLength(2);
+      expect(
+        (container.firstElementChild as HTMLElement).style.gridTemplateColumns,
+      ).toBe("repeat(2, minmax(0, 1fr))");
+      expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+
+      error.mockRestore();
+    });
+
+    it("pins one of them; the other waits in the strip under the same name", () => {
+      render(<ShareTiles shares={TWO_OF_LYNX} nameOf={nameOf} />);
+
+      fireEvent.click(pinButtonForNth("bold-lynx", 1)); // the second stream
+
+      const list = screen.getByRole("list", { name: "Live screen shares" });
+      const row = list.firstElementChild as HTMLElement;
+      const stage = row.children[0] as HTMLElement;
+      const strip = row.children[1] as HTMLElement;
+
+      // The stage holds exactly the pinned stream, alone and full
+      // width; the first stream is the strip's one tile. Both still
+      // say bold-lynx — the name is the sharer's, the pin is the
+      // stream's.
+      const stageGrid = stage.firstElementChild as HTMLElement;
+      expect(stageGrid.style.gridTemplateColumns).toBe(
+        "repeat(1, minmax(0, 1fr))",
+      );
+      expect(stage.querySelectorAll("video")).toHaveLength(1);
+      expect(stage.textContent).toContain("bold-lynx");
+      expect(strip.querySelectorAll("video")).toHaveLength(1);
+      expect(strip.textContent).toContain("bold-lynx");
+      expect(screen.getAllByRole("button", { name: "Unpin" })).toHaveLength(1);
+
+      // Each tile's pin is its own: the stage's reads pressed, the
+      // strip's does not.
+      expect(
+        stage.querySelector("button[aria-pressed]")?.getAttribute("aria-pressed"),
+      ).toBe("true");
+      expect(
+        strip.querySelector("button[aria-pressed]")?.getAttribute("aria-pressed"),
+      ).toBe("false");
+    });
+
+    it("a stopped stream drops only its own pin; the sharer's other tile survives", () => {
+      const withOther: WatchedShare[] = [
+        ...TWO_OF_LYNX,
+        { peerId: "cccc", shareId: "s3", video: {} as MediaStreamTrack },
+      ];
+
+      const { rerender } = render(
+        <ShareTiles shares={withOther} nameOf={nameOf} />,
+      );
+
+      fireEvent.click(pinButtonForNth("bold-lynx", 0)); // pin stream s1
+      expect(screen.getByRole("button", { name: "Unpin" })).toBeTruthy();
+
+      // s1 stops: its pin must go with it, and s2 must not inherit
+      // the stage just because it shares the sharer.
+      rerender(
+        <ShareTiles shares={[withOther[1]!, withOther[2]!]} nameOf={nameOf} />,
+      );
+
+      const list = screen.getByRole("list", { name: "Live screen shares" });
+      expect(list.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+      expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
+      expect(screen.getByText("bold-lynx")).toBeTruthy();
+      expect(screen.getByText("swift-heron")).toBeTruthy();
+    });
   });
 });

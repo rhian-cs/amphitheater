@@ -6750,3 +6750,41 @@ only one stream (MS3b), and `watchClient` still groups tiles by
 `peerId` (MS2) — so with one stream the app behaves exactly as before.
 Versions: no package.json moves (release-time); `PROTOCOL_VERSION` 6
 means old clients get the clean upgrade error.
+
+## 2026-11-30 · MS2: a tile per share — viewers group by stream
+
+Second slice of multi-share (MS1 is `e3ae5b3`). Until now a viewer's
+tile WAS a sharer: `watchClient` grouped consumers by `peerId`, so a
+second stream from the same peer would have merged into the first
+tile's video track (one video element, last consumer wins). With the
+`shareId` MS1 put on every producer view, the grouping key becomes
+the pair (sharer, share) — nothing else moves.
+
+- `watchClient.ts`: `WatchedShare` gains a REQUIRED `shareId`; `emit()`
+  groups through a nested map (sharer → share → consumers) rather
+  than a composite key, so no delimiter trick is load-bearing. A
+  sharer's tiles stay adjacent in arrival order. `readStats()` is
+  built per group as before — pinned by test that one stream's
+  closure never reaches its sibling's consumers.
+- `ShareTiles.tsx`: React keys and the pin list are per `shareId`. The
+  name chip and the `connected` flag stay per PEER on purpose — two
+  tiles of one sharer show the same name, and a wobbled link marks
+  both. Pinning one of a sharer's two streams puts THAT stream on the
+  stage and the other in the strip; when a pinned stream stops, its
+  sibling does not inherit the stage just for sharing a sharer.
+- Tests: client 388 → 395. `watchClient.test` (two streams from one
+  sharer, each with its own video + audio; a video without audio is
+  its own tile; per-tile stats isolation; unwatching one stream
+  leaves the other standing and sends stop-consume for exactly its
+  two consumers). `ShareTiles.test` (two tiles under one name with no
+  duplicate-key warning; pin one of two; a stopped stream drops only
+  its own pin). Every hand-built `WatchedShare` fixture gained an id
+  — required, so the compiler found them all (21 in `ShareTile.test`,
+  2 in `RoomStatus.test`).
+
+Gates on the branch: typecheck + lint green (pre-existing warnings
+only), server 206/206, client 395/395, e2e 10/10.
+
+Not yet: the UI can still start only one stream (MS3b), so in the
+running app every sharer still has exactly one tile — this slice is
+the viewer half waiting for the sharer half.
