@@ -190,16 +190,18 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (v0.4.1 release tree, 2026-11-08;
-re-counted 2026-12-01 on `browser-launch` rebased onto main):
-server 223 (188 at the release tree; the bearer/M2 suites went with
-their subject at DR6; instance/shell/notice/bridge suites DR3–DR5;
-desktop suite DR2; chat and multi-share since),
+Gate counts at last full run (v0.5.0 release tree, 2026-12-01):
+server 223 (188 at the v0.4.1 release tree; the bearer/M2 suites
+went with their subject at DR6; instance/shell/notice/bridge suites
+DR3–DR5; desktop suite DR2; chat and multi-share since),
 client 535 (514 on main after MS5; +16 for BL3's launch, +5 for BL4's),
-typecheck + lint green (pre-existing warnings only),
-browser e2e 10/10 (measured on `4bd5c15` — the release commit
-adds version strings and records only); layer cargo suites green
-(39) and untouched.
+typecheck + lint green (six pre-existing warnings, 0 errors),
+browser e2e 14/14 (measured at the multi-share tip `780b6bf`; BL
+added no e2e — the release commit adds version strings and records
+only); layer cargo suites green (57) and untouched. One flake, on
+the first run only: an unhandled error vitest caught in
+`SettingsPage.test.tsx` (all 535 still passed), absent from ten
+re-runs — HISTORY's v0.5.0 entry has it.
 **2026-11-30: multi-share series (MS, plan at `.scratch/MULTI-SHARE.md`;
 branch `multi-share`, worktree `multi-share/`) — MS1 (`e3ae5b3`, wire +
 server, protocol v7), MS2 (`fab897f`, a tile per share), MS3a
@@ -337,6 +339,17 @@ golden 7; the earlier "39" was a stale count, 45 at `5c7a8be`).
 New gate for the app crate: `cargo xwin clippy -p
 amphitheater-layer-app --all-targets --target x86_64-pc-windows-msvc
 -- -D warnings` — compiles the registry backend on this box.**
+**v0.5.0 released 2026-12-01: chat (Task 13, `c53102e`), several
+streams per sharer (MS, `b88c44d`) and the browser launch (BL,
+`010812a`) — plus the never-tagged 0.4.1 slice (`4bd5c15`): that
+bump was committed 2026-11-08, but no v0.4.1 tag, Release or image
+exists, so 0.5.0 is its first publication and the notes carry it.
+PROTOCOL_VERSION 5 → 7 across the span (chat 6, multi-share 7) —
+client and server deploy together; layer protocol still 1. All
+packages at 0.5.0; layer Cargo its own 0.2.0. Notes at
+`.github/release-notes/v0.5.0.md`. The BL Windows rows: the
+maintainer tested the launch on Windows before the tag (2026-12-01);
+the CAPTURE-CHECKLIST boxes are theirs to tick.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

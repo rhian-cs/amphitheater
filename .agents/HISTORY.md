@@ -7431,3 +7431,48 @@ Release notes — the maintainer's at tag time; a starting list:
 - Still open before a Windows release: the registration rows and
   the Defender protocol on a clean VM (CAPTURE-CHECKLIST, "Browser
   launch (BL)").
+
+## 2026-12-01 · v0.5.0 released: chat, several streams, the browser launch
+
+Release slice carrying everything since the v0.4.0 tag — three
+merged series: chat (Task 13, CHAT0–6, `c53102e`), multi-share
+(MS1–5, `b88c44d`) and browser launch (BL1–5, `010812a`) — plus the
+never-tagged 0.4.1 slice (`4bd5c15`, the layer connect UX). The
+v0.4.1 bump was committed 2026-11-08 but never tagged: no v0.4.1
+tag, GitHub Release or Docker image exists (`git ls-remote --tags`,
+`gh release list`, Hub tags all checked), so 0.5.0 is its first
+publication and the notes carry it. All six package.jsons bumped
+together (root, server, client, shared, e2e, docs; the lockfile
+records no workspace-own versions, so no churn); layer Cargo stays
+its own 0.2.0 (BL2's number). Curated notes at
+`.github/release-notes/v0.5.0.md` (wins over --generate-notes).
+PROTOCOL_VERSION 5 → 7 across the span (chat 6, multi-share 7);
+layer protocol still 1; server health reads pkg.version → 0.5.0.
+Records and versions only — no code change.
+
+Gates measured on the release tree before tagging: server 223/223,
+client 535/535, typecheck PASS, lint PASS (six pre-existing
+warnings, 0 errors); e2e not re-run — a version-strings-and-records
+commit, last green 14/14 at the multi-share tip `780b6bf` (BL added
+no e2e); layer untouched (57 green at `010812a`).
+
+One flake, recorded rather than hidden: the FIRST `pnpm test` run
+had vitest in the client catch one unhandled error originating in
+`src/pages/SettingsPage.test.tsx` (all 535 still passed); pnpm
+reported the run SIGKILLed and stopped at the first failure, so
+the server suite's count never printed. Ten re-runs — one
+standalone, three beside the server suite, six at 3× client
+concurrency — were clean (exit 0, no unhandled error), and the
+error text was not captured. Pre-existing on `main`: this commit
+touches no code. If the release workflow's `checks` job hits it,
+the run goes red before either publish job; a re-run is the remedy
+(the layer job's create is idempotent, its upload --clobber).
+
+The BL5 "before a Windows release" condition is met by the
+maintainer's word, not a record: tested on Windows before the tag
+(2026-12-01, this session) — which of the CAPTURE-CHECKLIST
+"Browser launch (BL)" rows passed is not written here, and the
+boxes are the maintainer's to tick. Still owed after this release:
+the real-hardware no-dropout row (MS). Tag + push at the
+maintainer's explicit request (2026-12-01); rule 8 otherwise
+unchanged.
