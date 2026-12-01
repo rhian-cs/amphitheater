@@ -3,6 +3,8 @@
 // stdout becomes a dead sink there — Tee treats that as fine; the
 // log file is the trail.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+// Tests may use expect/unwrap; production code may not.
+#![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 
 //! The Amphitheater Audio Layer daemon (Task 12). Everything
 //! interesting lives in `amphitheater-layer-core` and the sibling
@@ -25,6 +27,7 @@ mod engine_ffi;
 
 mod dialogs;
 mod icons;
+mod scheme;
 mod tray;
 
 /// The OS-standard per-user data dir → the daemon's state
@@ -151,6 +154,10 @@ fn main() {
             server.allow(origin).await;
             tracing::info!("gate: pre-allowed {origin}");
         }
+
+        // Only the instance that won the port gets here (BL1), so a
+        // second launch never re-registers (BL2).
+        scheme::register_this_exe();
 
         if cli.no_tray {
             tracing::info!("tray disabled (--no-tray)");

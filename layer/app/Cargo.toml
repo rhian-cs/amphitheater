@@ -41,5 +41,6 @@ tray-icon = "0.21"
 version = "0.60"
 features = [
   "Win32_Foundation",
+  "Win32_System_Registry",
   "Win32_UI_WindowsAndMessaging",
 ]

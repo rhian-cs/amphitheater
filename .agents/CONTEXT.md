@@ -185,7 +185,7 @@ hygiene pair — everything since the v0.3.2 tag: `c187b56`
 autostart removed outright (Defender's !ml verdict on the
 unsigned + zero-reputation + Run-key bundle; the daemon
 registers no persistence now — signing + the Microsoft FP
-submission remain the real remedies) and `b6689ef` the layer
+submission remain the real remedies; since BL2, 2026-12-01, the daemon DOES register a per-user URL-protocol ASSOCIATION — `amphitheater://`, `HKCU\Software\Classes\amphitheater` / a `.desktop` — which is not persistence: it fires only through a browser prompt) and `b6689ef` the layer
 job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
@@ -284,10 +284,24 @@ from the browser`, a stranger's argument logs its length only;
 either way a plain start), and `serve()` binds BEFORE the engine
 with a typed `ServeError` (`Engine` | `Bind`, `is_port_in_use()`) —
 port in use → one warn + exit 0 (was `fatal` + exit 1). No wire
-change (protocol still 1). BL2 (OS registration + Cargo 0.2.0),
-BL3/BL4 (the client's button), BL5 (docs) follow. Layer cargo
-suites: 49 green (the earlier "39" was a stale count; 45 at
-`5c7a8be`).**
+change (protocol still 1). BL2 (2026-12-01): `layer/app/src/scheme.rs`
+— the daemon registers itself for `amphitheater://` on every start
+after the bind (read-compare first, write only on change, never
+fatal, every outcome logged): Windows `HKCU\Software\Classes\amphitheater`
+through windows-sys `Win32_System_Registry` directly (RegGetValueW /
+RegCreateKeyW / RegSetValueExW; never reg.exe or a shell; own key
+only; ASCII case-insensitive compare so a re-cased exe isn't a
+moved one); Linux `$XDG_DATA_HOME/applications/amphitheater-audio-layer.desktop`
+with `%u` + `MimeType` (current when the Exec program resolves to
+the same file — the installer's symlink counts — AND the MIME type
+is claimed). Self-heals on the next run after a move. Layer Cargo
+0.1.0 → 0.2.0; `install-linux.sh` follows (`%u`, MimeType, the
+brand icon path). BL3/BL4 (the client's button), BL5 (docs) follow.
+Layer cargo suites: 57 green (app 8, core 20, integration 22,
+golden 7; the earlier "39" was a stale count, 45 at `5c7a8be`).
+New gate for the app crate: `cargo xwin clippy -p
+amphitheater-layer-app --all-targets --target x86_64-pc-windows-msvc
+-- -D warnings` — compiles the registry backend on this box.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

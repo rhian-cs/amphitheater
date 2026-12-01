@@ -53,9 +53,9 @@ fn embed_windows_resources() {
     resource.set("FileDescription", "Amphitheater Audio Layer");
     resource.set("ProductName", "Amphitheater Audio Layer");
     resource.set("LegalCopyright", "© 2026 rhian-cs");
-    // FileVersion/ProductVersion default to CARGO_PKG_VERSION (the
-    // layer's own 0.1.0 — the protocol number is the only
-    // compatibility signal; this is display metadata).
+    // FileVersion/ProductVersion default to CARGO_PKG_VERSION — the
+    // layer's own version (Cargo.toml); the protocol number is the
+    // only compatibility signal; this is display metadata.
     resource.set_icon("icons/app.ico");
     resource.set_manifest_file("app.manifest");
 

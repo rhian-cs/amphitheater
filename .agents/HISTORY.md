@@ -7134,3 +7134,97 @@ plan's copy table as written.
   sketched — the log then reads chronologically: starting → launch
   → listening | exit. The Windows/Defender posture is untouched:
   BL1 writes nothing to the OS (BL2 is that slice).
+
+## 2026-12-01 · BL2: the daemon registers `amphitheater://` — Cargo 0.2.0, installer follows
+
+Second slice of the browser-launch series (BL1 is `c9eba78`). The
+other half of the launch door: the OS needs something to run when a
+page navigates to `amphitheater://…`, and the daemon now registers
+itself on every start, right after the port is bound — so only the
+instance that actually becomes the daemon ever writes (a second
+launch exits at BL1's bind). Maintainer rulings riding BL0 (chat
+2026-12-01): silent self-registration on every start, no tray toggle
+(assumed, unobjected); Linux self-registers exactly like Windows;
+DefaultIcon included; layer Cargo 0.1.0 → 0.2.0 here; no install
+wizard — the exe stays where the user put it.
+
+- `layer/app/src/scheme.rs` (new, the app crate's first test module;
+  `main.rs` gains core's `cfg_attr(test, allow(expect/unwrap))`):
+  `ensure_registered(exe) -> Registration` (`Current` | `Written {
+  previous }` | `Skipped(reason)`, each with its log line — debug /
+  info naming the previous command / warn) and `register_this_exe()`,
+  called from main after `--allow-origin`. Read-compare first; write
+  only on change; never fatal (a daemon that can't register still
+  works started by hand).
+- Windows: `HKCU\Software\Classes\amphitheater` — `(Default)` =
+  "URL:Amphitheater Audio Layer Protocol", `URL Protocol` = "" (the
+  value the OS insists on), `DefaultIcon` = "<exe>,1",
+  `shell\open\command` = "<exe>" "%1" — through windows-sys
+  `Win32::System::Registry` directly (the one new feature; no new
+  crate): RegGetValueW for the read (a null buffer as the documented
+  size query, one unit of slack for an appended terminator; a
+  missing value is ERROR_FILE_NOT_FOUND = "not registered"),
+  RegCreateKeyW + RegSetValueExW for the write, an RAII RegKey that
+  closes on drop. Never reg.exe/cmd.exe/PowerShell, HKCU only, our
+  own key only, never HKLM or another scheme. RegCreateKeyW over
+  RegCreateKeyExW: the Ex form is gated behind the Win32_Security
+  feature for a pointer we'd pass as null anyway. The comparison is
+  ASCII case-insensitive — `current_exe()` casing can vary between
+  launches, and a re-cased exe must not read as a moved one.
+- Linux: `$XDG_DATA_HOME/applications/amphitheater-audio-layer.desktop`
+  (`Exec="<exe>" %u`, `MimeType=x-scheme-handler/amphitheater;`) plus
+  a best-effort `update-desktop-database` (exec'd directly; NotFound
+  is a debug line). An entry counts as current when its Exec program
+  resolves to the same file (symlinks canonicalized — the installer's
+  `~/.local/bin` link IS the payload, so the installer's file is
+  never rewritten), `%u` is passed through, AND the MIME type is
+  claimed — an older installer entry without the MIME type is stale
+  however right its path looks. Self-heal is the point: move the exe,
+  run it once, the registration follows (logged with the previous
+  command). Last run wins: two copies on disk follow whichever ran
+  last.
+- Pure helpers unit-tested on every host (8 rows: the exact Windows
+  strings, unspellable paths refused, case-insensitive match vs a
+  different path / extra args, the desktop entry's shape, `Exec=`
+  quoted-program parsing, staleness without MIME type / `%u` / after
+  a move, the installer symlink, and the Linux backend's write →
+  current → rewrite-on-move cycle against a scratch applications dir —
+  the real one is never touched). One test caught a real bug before
+  any gate did: `exec_target` split on whitespace before honoring
+  quotes, so a program path with a space came out truncated.
+- Cargo 0.1.0 → 0.2.0 (`layer/Cargo.toml`; Cargo.lock's two
+  workspace entries follow; build.rs's "0.1.0" comment de-numbered).
+  `/health`, the tray header and the VERSIONINFO read it.
+- `layer/install/install-linux.sh`: the entry gains `%u` + the
+  MimeType; the dead `desktop/build/icon.png` logo path →
+  `layer/brand/icon-512.png` (the 512px icon installs again); the
+  autostart/"Start with system" header comment and final say are
+  replaced by the browser-launch line.
+- Gates, this Fedora box: `cargo fmt --check`; `cargo clippy
+  --workspace --all-targets -- -D warnings`; `cargo test` 57/57 (app
+  8, core 20, integration 22, golden 7). NEW GATE for this crate:
+  `cargo xwin clippy -p amphitheater-layer-app --all-targets
+  --target x86_64-pc-windows-msvc -- -D warnings` — the registry
+  backend compiled against the real windows-sys 0.60 bindings on
+  this machine (the Windows target is installed; deps cache after
+  the first run). It caught four Windows-only dead-code /
+  unused-import errors the Linux gate cannot see (the helpers were
+  test-only while the backend rebuilt the same strings inline — now
+  one definition, the one the tests pin).
+- Manual rows, Fedora, all isolated (scratch XDG_DATA_HOME + state
+  dir, ports 58895–96; the maintainer's real tray daemon on 58823
+  and the real `~/.local/share` untouched — xdg-open passes the
+  scratch XDG_DATA_HOME through to the launched daemon): first run →
+  `Written (was unregistered)`; the `.desktop` as designed;
+  `xdg-mime query default x-scheme-handler/amphitheater` →
+  `amphitheater-audio-layer.desktop`; second run → `Current`, file
+  mtime unchanged; `/health` → 0.2.0; a moved exe → `Written (was
+  "<old>" %u)`; and END TO END: `xdg-open amphitheater://audio-layer`
+  ran the registered command WITH the URL — the daemon logged
+  `launch: started from the browser`, met the real daemon on 58823,
+  and took BL1's quiet exit.
+- Windows rows (the registry values, Default apps, Win+R, move →
+  self-heal, the Defender protocol on a clean VM) are the
+  maintainer's — the plan lists them. Defender posture unchanged in
+  kind: an association, not persistence; signing + the FP submission
+  remain the real remedies.
