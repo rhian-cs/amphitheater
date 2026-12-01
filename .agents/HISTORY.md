@@ -6334,3 +6334,43 @@ branch `chat` (worktree `../chat`, cut from `5c7a8be`).
 - Gates on the untouched worktree before any edit: typecheck PASS,
   lint PASS (pre-existing warnings only), server 188/188, client
   388/388. No code in this slice.
+
+## 2026-11-30 · CHAT1 — the chat wire + server relay, protocol v6
+
+The first code of Task 13: a `chat` frame goes up, `chat-sent` comes
+back down to everyone in the room, author included — the echo is the
+ack, there is no optimistic send. Design at `.scratch/CHAT.md` §3.1–3.2.
+
+- `shared/protocol.ts`: `ChatMessage`, `ChatSentMessage`, both
+  parsers, and `isValidChatText` + `MAX_CHAT_LENGTH = 500` — the
+  display-name rule with a newline exemption (500 UTF-16 units = the
+  textarea's `maxLength` unit, trimmed, `\n` the only control
+  character; the client will turn tabs into spaces before sending, so
+  a paste never costs a connection). `PROTOCOL_VERSION` 5 → 6: a v6
+  client on a v5 server would be kicked on its first message, so the
+  mismatch now surfaces at join as a clean upgrade error.
+- Server: `handleFrame` admits `chat` (gate → limiter → dispatch
+  ping → chat → media → rename); `relayChat` reads the sender's
+  current name + visitor flag from the registry at relay time (a
+  snapshot — renames never rewrite history), stamps `sentAt` from the
+  connection's injectable clock, fans out to all. A seat that is
+  already gone (a leave receipt removed it while the dying page's
+  socket still had a frame in flight) is refused `invalid-state`
+  instead of crashing. Debug log with metadata only — never the text.
+- Fix while there: `isMediaClientMessage` was a deny-list ("anything
+  but join and rename") that would have let `chat` fall into the
+  media switch and vanish silently; it is now an allow-list by type.
+- CONTEXT's `shared/` row said `PROTOCOL_VERSION = 3`; corrected to 6,
+  with the chat frames recorded in the `server/` row too.
+
+Tests: 17 new — parser pins (`protocolFrames.test.ts`: round-trip,
+line breaks, the 500 boundary in units and emoji, blank / padded /
+control characters, the `chat-sent` shape) and real-socket flows
+(`ws.test.ts`: relay to author + witness with a frozen clock, exactly
+one frame back and the socket still open, a rename shows on the next
+message, account vs visitor stamps, oversize → invalid-message, chat
+before join, the shared limiter at 21 frames, a gone seat →
+invalid-state). Gates: server 205/205, client 388/388, typecheck
+PASS, lint PASS (pre-existing warnings only). One gate catch: an
+explicit generic on `nextFrameOf` passed vitest but failed tsc —
+fixed before landing.

@@ -206,6 +206,7 @@ function handleConnection(
         session,
         limiter,
         log: gate.log,
+        now: gate.now,
         data,
       });
 

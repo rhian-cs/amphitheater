@@ -31,11 +31,26 @@ export type MediaClientMessage = Extract<
   | { type: "get-router-capabilities" }
 >;
 
+/** The post-join frame types this package handles — an allow-list on
+ * purpose. The old deny-list ("anything but join and rename") let a
+ * new frame type fall into the media switch and vanish silently; chat
+ * (task 13) was the first to arrive since. A type missing here is
+ * refused at the gate in wsFrames, loudly. */
+const MEDIA_CLIENT_MESSAGE_TYPES = new Set<ClientMessage["type"]>([
+  "create-transport",
+  "connect-transport",
+  "produce",
+  "stop-produce",
+  "consume",
+  "stop-consume",
+  "get-router-capabilities",
+] satisfies readonly MediaClientMessage["type"][]);
+
 /** Narrowing guard for the roomWs dispatch. */
 export function isMediaClientMessage(
   message: ClientMessage,
 ): message is MediaClientMessage {
-  return message.type !== "join" && message.type !== "rename";
+  return MEDIA_CLIENT_MESSAGE_TYPES.has(message.type);
 }
 
 /** Entry point from roomWs; catches mediasoup rejections itself. */

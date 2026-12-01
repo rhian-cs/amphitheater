@@ -1,4 +1,6 @@
 import {
+  type ChatSentMessage,
+  MAX_CHAT_LENGTH,
   PROTOCOL_VERSION,
   type ErrorMessage,
   type PeerDisconnectedMessage,
@@ -1011,5 +1013,207 @@ describe("grace + resume + heartbeat (ROOM3)", () => {
 
     expect(await error).toEqual({ type: "error", code: "server-restarting" });
     expect(await closeCode).toBe(4001);
+  });
+});
+
+describe("chat relay (task 13)", () => {
+  it("relays to everyone in the room, author included, stamped by the server", async () => {
+    // Frozen clock: sentAt is the server's, and here it is exactly 1000.
+    const app = await startServer({ now: () => 1_000 });
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const second = await joinRoom(roomId, "bold-lynx");
+
+    // Drain the peer-joined that second's join queued on first's socket.
+    await nextMessage<PeerJoinedMessage>(first.socket);
+
+    first.socket.send(JSON.stringify({ type: "chat", text: "hello room" }));
+
+    const [selfEcho, told] = await Promise.all([
+      nextMessage<ChatSentMessage>(first.socket),
+      nextMessage<ChatSentMessage>(second.socket),
+    ]);
+
+    expect(selfEcho).toEqual({
+      type: "chat-sent",
+      peerId: first.welcome.you.id,
+      displayName: "amber-otter",
+      isVisitor: true,
+      text: "hello room",
+      sentAt: 1_000,
+    });
+    expect(told).toEqual(selfEcho);
+  });
+
+  it("is not a media request in disguise — one frame back, the socket still open", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+
+    // A standing collector: the old deny-list let a new frame type fall
+    // into the media switch and vanish; now exactly one frame comes back.
+    const frames: ServerFrame[] = [];
+    socket.on("message", (data: Buffer) => {
+      frames.push(JSON.parse(data.toString()));
+    });
+
+    socket.send(JSON.stringify({ type: "chat", text: "anyone there?" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toMatchObject({
+      type: "chat-sent",
+      text: "anyone there?",
+    });
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it("signs the sender's current name — a rename shows on the next message", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const first = await joinRoom(roomId, "amber-otter");
+    const second = await joinRoom(roomId, "bold-lynx");
+
+    await nextMessage<PeerJoinedMessage>(first.socket);
+
+    first.socket.send(
+      JSON.stringify({ type: "rename", displayName: "swift-heron" }),
+    );
+    await nextFrameOf(first.socket, "peer-renamed");
+    await nextFrameOf(second.socket, "peer-renamed");
+
+    first.socket.send(
+      JSON.stringify({ type: "chat", text: "renamed and talking" }),
+    );
+
+    const told = await nextFrameOf(second.socket, "chat-sent");
+
+    expect(told).toMatchObject({
+      peerId: first.welcome.you.id,
+      displayName: "swift-heron",
+      text: "renamed and talking",
+    });
+  });
+
+  it("carries the server's visitor stamp, not the sender's say-so", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+
+    const visitor = await joinRoom(roomId, "amber-otter");
+    const account = await joinRoom(roomId, "quiet-falcon", {
+      cookie: sessionCookie,
+    });
+
+    await nextMessage<PeerJoinedMessage>(visitor.socket);
+
+    // One message at a time, so arrival order is never a coin flip.
+    visitor.socket.send(
+      JSON.stringify({ type: "chat", text: "from a visitor" }),
+    );
+
+    const visitorEcho = await nextFrameOf(visitor.socket, "chat-sent");
+    const seenByAccount = await nextFrameOf(account.socket, "chat-sent");
+
+    expect(visitorEcho).toEqual(seenByAccount);
+    expect(seenByAccount).toMatchObject({
+      peerId: visitor.welcome.you.id,
+      displayName: "amber-otter",
+      isVisitor: true,
+      text: "from a visitor",
+    });
+
+    account.socket.send(
+      JSON.stringify({ type: "chat", text: "from the account" }),
+    );
+
+    const seenByVisitor = await nextFrameOf(visitor.socket, "chat-sent");
+
+    expect(seenByVisitor).toMatchObject({
+      peerId: account.welcome.you.id,
+      displayName: "Root",
+      isVisitor: false,
+      text: "from the account",
+    });
+  });
+
+  it("refuses an oversized message as malformed — invalid-message, then close", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+    const closeCode = nextClose(socket);
+
+    socket.send(
+      JSON.stringify({ type: "chat", text: "a".repeat(MAX_CHAT_LENGTH + 1) }),
+    );
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-message" });
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("refuses a chat before any join", async () => {
+    const app = await startServer();
+    const roomId = await createRoom(app);
+    const socket = connect(roomId);
+    const closeCode = nextClose(socket);
+
+    await opened(socket);
+    socket.send(JSON.stringify({ type: "chat", text: "too eager" }));
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-message" });
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("rides the same limiter — a flood of valid chat is rate-limited", async () => {
+    // Frozen clock: the 10 s window never slides, so the count alone decides.
+    const app = await startServer({ now: () => 1_000 });
+    const roomId = await createRoom(app);
+    const { socket } = await joinRoom(roomId);
+    const closeCode = nextClose(socket);
+
+    const frames: ServerFrame[] = [];
+    socket.on("message", (data: Buffer) => {
+      frames.push(JSON.parse(data.toString()));
+    });
+
+    for (let i = 0; i < 20; i++) {
+      socket.send(JSON.stringify({ type: "chat", text: `line ${i}` }));
+    }
+
+    socket.send(JSON.stringify({ type: "chat", text: "one-too-many" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(frames.filter((f) => f.type === "chat-sent")).toHaveLength(20);
+    expect(frames.at(-1)).toEqual({ type: "error", code: "rate-limited" });
+    expect(await closeCode).toBe(1008);
+  });
+
+  it("refuses a chat from a seat that is already gone — invalid-state", async () => {
+    const app = await startServer({ graceMs: 60_000 });
+    const roomId = await createRoom(app);
+    const { socket, welcome } = await joinRoom(roomId);
+    const closeCode = nextClose(socket);
+
+    // A leave receipt tears the seat down at once, while the dying
+    // page's socket can still have a frame in flight.
+    const receipt = await app.inject({
+      method: "POST",
+      url: `/api/rooms/${roomId}/leave`,
+      payload: { resumeToken: welcome.resumeToken },
+    });
+
+    expect(receipt.statusCode).toBe(204);
+
+    socket.send(JSON.stringify({ type: "chat", text: "too late" }));
+
+    const error = await nextMessage<ErrorMessage>(socket);
+
+    expect(error).toEqual({ type: "error", code: "invalid-state" });
+    expect(await closeCode).toBe(1008);
   });
 });

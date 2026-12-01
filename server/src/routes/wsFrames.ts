@@ -3,6 +3,7 @@ import {
   parseClientMessage,
   RATE_LIMIT_MAX_MESSAGES,
   RATE_LIMIT_WINDOW_MS,
+  type ChatMessage,
   type RenameMessage,
 } from "@amphi/shared/protocol";
 import type { WebSocket } from "ws";
@@ -14,7 +15,8 @@ import type { Session } from "./wsJoin.js";
 
 /**
  * One post-join inbound frame (split out of roomWs): parse, rate-check,
- * then dispatch — media frames to the media handlers, `rename` to the
+ * then dispatch — `ping` answered here, `chat` relayed to the room
+ * (task 13), media frames to the media handlers, `rename` to the
  * identity rules. The sliding-window limiter lives here too: it exists
  * precisely for floods of valid frames, `rename` being the first
  * message a peer can send more than once.
@@ -55,6 +57,9 @@ export type FrameDeps = {
   roomId: string;
   session: Session;
   limiter: { takes: () => boolean };
+  /** The connection's clock (task 13): stamps `chat-sent.sentAt` so
+   * one clock orders the room; tests freeze it. */
+  now: () => number;
   log: FastifyBaseLogger;
   data: Buffer;
 };
@@ -65,12 +70,13 @@ export function handleFrame(deps: FrameDeps): void {
 
   // Garbage self-terminates on the first frame (the limiter exists
   // for floods of *valid* messages), and a post-join "join" is
-  // protocol misuse: same treatment. `ping` (task 11) is the only
-  // other non-media frame a joined peer may send.
+  // protocol misuse: same treatment. `ping` (task 11) and `chat`
+  // (task 13) are the other non-media frames a joined peer may send.
   if (
     !message ||
     (message.type !== "rename" &&
       message.type !== "ping" &&
+      message.type !== "chat" &&
       !isMediaClientMessage(message))
   ) {
     rejectConnection(deps.socket, "invalid-message");
@@ -95,6 +101,12 @@ export function handleFrame(deps: FrameDeps): void {
   // spends a tenth of the window's budget.
   if (message.type === "ping") {
     sendFrame(deps.socket, { type: "pong" });
+
+    return;
+  }
+
+  if (message.type === "chat") {
+    relayChat(deps, message);
 
     return;
   }
@@ -148,5 +160,51 @@ function applyRename(deps: FrameDeps, message: RenameMessage): void {
   deps.log.info(
     { roomId: deps.roomId, peerId: deps.session.peerId, displayName: message.displayName },
     "peer renamed",
+  );
+}
+
+/**
+ * Task 13: relay one chat message to the whole room, author included
+ * — the echo is the author's ack (no optimistic send). The server is
+ * the source of truth for who spoke: name and visitor flag are the
+ * registry's at relay time (a snapshot — a later rename never
+ * rewrites history) and the timestamp is the connection's clock, so
+ * one clock orders the room. In-grace peers have a null socket and
+ * miss the message: chat is ephemeral by spec, no replay. The log
+ * carries metadata only — never the text.
+ */
+function relayChat(deps: FrameDeps, message: ChatMessage): void {
+  const peer = deps.rooms.getPeer(deps.roomId, deps.session.peerId);
+
+  // Reachable in one race: a leave receipt (ROOM4b) removes the seat
+  // while the dying page's socket is still open. A seat that is gone
+  // has no name to sign with, so the frame is refused — never a silent
+  // no-op, never a crash.
+  if (!peer) {
+    deps.log.info(
+      { roomId: deps.roomId, peerId: deps.session.peerId },
+      "ws closed: chat from a gone peer",
+    );
+    rejectConnection(deps.socket, "invalid-state");
+
+    return;
+  }
+
+  broadcastFrame(deps.rooms, deps.roomId, {
+    type: "chat-sent",
+    peerId: peer.id,
+    displayName: peer.displayName,
+    isVisitor: peer.isVisitor,
+    text: message.text,
+    sentAt: deps.now(),
+  });
+
+  deps.log.debug(
+    {
+      roomId: deps.roomId,
+      peerId: peer.id,
+      bytes: Buffer.byteLength(message.text, "utf8"),
+    },
+    "chat relayed",
   );
 }
