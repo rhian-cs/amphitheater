@@ -34,12 +34,13 @@ export function RoomLive({ room }: { room: RoomView }) {
   // Per-app audio choice (5c): live list + persisted pick + the
   // Share-time selection — owned by the hook, not this page. The
   // bridge is a connected Audio Layer (Task 12), the only audio
-  // provider a browser has.
+  // provider a browser has. Since v7 the choice is made against the
+  // live streams: an app one of them taps is taken for the next.
   const layer = useLayerAudio();
   // One bridge for both halves of app audio: the picker lists from
   // it and Start taps through it — a picker whose feeder gets a
   // different bridge (or none) shares video-only.
-  const audio = useAppAudioChoice(layer.bridge);
+  const audio = useAppAudioChoice(layer.bridge, sharing.shares);
 
   // The peer id while it holds a seat — THROUGH a blip (ROOM4): a
   // reconnecting session keeps its frozen seat, the server-side
@@ -84,6 +85,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         audio={{
           apps: audio.apps,
           picked: audio.picked,
+          inUse: audio.inUse,
           onToggleApp: audio.toggleApp,
           onRefresh: audio.refresh,
         }}

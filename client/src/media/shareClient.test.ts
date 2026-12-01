@@ -204,9 +204,7 @@ function fakeAudioBridge(): AppAudioBridge {
     getAudioApps: async () => [],
     refreshAudioApps: async () => [],
     onAudioApps: () => () => {},
-    startShareAudio: () => {},
-    stopShareAudio: () => {},
-    setAudioDataHandler: () => {},
+    openAudioTap: () => ({ setHandler: () => {}, close: () => {} }),
   };
 }
 

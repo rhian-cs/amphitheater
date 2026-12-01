@@ -241,7 +241,8 @@
         "audio": {
           "legend": "App audio",
           "refresh": "Refresh",
-          "empty": "No apps are playing audio right now."
+          "empty": "No apps are playing audio right now.",
+          "inUse": "In another stream"
         },
         "layer": {
           "connect": "Connect to the Desktop Audio Layer",

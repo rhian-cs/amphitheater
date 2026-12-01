@@ -11,7 +11,12 @@
  * problem degrades to "no layer here" — never a broken share.
  */
 
-import type { AppAudioBridge, DesktopAudioFrame } from "@amphi/shared/appaudio";
+import type {
+  AppAudioBridge,
+  AudioTap,
+  DesktopAudioFrame,
+  DesktopAudioSelection,
+} from "@amphi/shared/appaudio";
 import {
   LAYER_BUSY_MESSAGE,
   LAYER_DEFAULT_PORT,
@@ -103,7 +108,12 @@ export function createLayerConnection(
 
   const stateSubs = new Set<(state: LayerConnectionState) => void>();
   const feed = createAppFeed();
-  const gate = createFrameGate();
+  // The daemon's selection is the union of every open tap (v7); the
+  // socket may be null between sessions — a send then is a no-op,
+  // and the next welcome's first open re-selects.
+  const taps = createTapRouter((selection) =>
+    socket?.send({ type: "select", mode: selection.mode, ids: selection.ids }),
+  );
 
   const setState = (next: LayerConnectionState): void => {
     if (state === next) return;
@@ -140,9 +150,10 @@ export function createLayerConnection(
         return;
 
       case "frame":
-        // Frames-only-while-sharing, the shell bridge's policy: the
-        // daemon enforces it too, the client doesn't trust that.
-        gate.deliver(event.frame);
+        // Frames-only-while-tapping, per tap (the shell bridge's old
+        // policy, now per stream): the daemon enforces it too, the
+        // client doesn't trust that.
+        taps.deliver(event.frame);
         return;
 
       case "daemon-error": {
@@ -177,10 +188,12 @@ export function createLayerConnection(
     }
   };
 
-  /** Everything a session held, released on drop or close. */
+  /** Everything a session held, released on drop or close. The
+   *  taps die with the socket — their feeders' close() later is a
+   *  no-op, and the daemon's CaptureGuard untaps regardless. */
   const teardownSession = (): void => {
     bridge = null;
-    gate.clear();
+    taps.clear();
     feed.settle();
   };
 
@@ -247,22 +260,7 @@ export function createLayerConnection(
 
     onAudioApps: (cb) => feed.subscribe(cb),
 
-    startShareAudio: (selection) => {
-      gate.setSharing(selection.mode !== "none");
-      socket?.send({
-        type: "select",
-        mode: selection.mode,
-        ids: selection.ids,
-      });
-    },
-
-    stopShareAudio: () => {
-      // Contract: stop tapping AND drop the frame handler.
-      gate.clear();
-      socket?.send({ type: "select", mode: "none" });
-    },
-
-    setAudioDataHandler: (cb) => gate.setHandler(cb),
+    openAudioTap: (selection) => taps.open(selection),
   });
 
   return {
@@ -284,25 +282,86 @@ export function createLayerConnection(
   };
 }
 
-/** The frame gate: PCM reaches the handler only while a share is
- *  tapping. Three knobs, one rule — the whole sharing policy. */
-function createFrameGate() {
-  let handler: ((frame: DesktopAudioFrame) => void) | null = null;
-  let isSharing = false;
+/** The tap router (v7): one claim + one sink per open tap, and the
+ *  daemon selecting their union. Three rules, the whole policy: a
+ *  frame reaches a tap only if the tap claims its source AND has a
+ *  handler; every open/close re-selects the union (an UNCHANGED
+ *  union is not re-sent — the engines reconcile incrementally, and
+ *  stream A's taps must never be touched because B came or went);
+ *  the last tap closing selects none. Unclaimed frames — a stale
+ *  union racing a close — are dropped. */
+function createTapRouter(send: (selection: DesktopAudioSelection) => void) {
+  type Tap = {
+    selection: DesktopAudioSelection;
+    handler: ((frame: DesktopAudioFrame) => void) | null;
+    open: boolean;
+  };
+
+  const open = new Set<Tap>();
+  let lastSent: string | null = null;
+
+  const claims = (tap: Tap, sourceId: string): boolean =>
+    tap.selection.mode === "all" ||
+    (tap.selection.mode === "ids" &&
+      (tap.selection.ids ?? []).includes(sourceId));
+
+  const sync = (): void => {
+    const next = unionOf(open);
+    const key = JSON.stringify(next);
+
+    if (key === lastSent) return;
+
+    lastSent = key;
+    send(next);
+  };
 
   return {
-    setHandler(cb: ((frame: DesktopAudioFrame) => void) | null): void {
-      handler = cb;
-    },
-    setSharing(sharing: boolean): void {
-      isSharing = sharing;
-    },
-    clear(): void {
-      handler = null;
-      isSharing = false;
+    open(selection: DesktopAudioSelection): AudioTap {
+      const tap: Tap = { selection, handler: null, open: true };
+
+      open.add(tap);
+      sync();
+
+      return {
+        setHandler(cb) {
+          if (tap.open) tap.handler = cb;
+        },
+        close() {
+          if (!open.delete(tap)) return;
+
+          tap.open = false;
+          tap.handler = null;
+          sync();
+        },
+      };
     },
     deliver(frame: DesktopAudioFrame): void {
-      if (handler && isSharing) handler(frame);
+      for (const tap of open) {
+        if (tap.handler && claims(tap, frame.sourceId)) tap.handler(frame);
+      }
+    },
+    /** The session is gone: nothing to send, nothing to deliver. */
+    clear(): void {
+      for (const tap of open) tap.open = false;
+
+      open.clear();
+      lastSent = null;
     },
   };
+}
+
+/** The union every open tap wants: "all" if any tap does, else the
+ *  deduplicated ids in open order, else none. */
+function unionOf(
+  taps: Iterable<{ selection: DesktopAudioSelection }>,
+): DesktopAudioSelection {
+  const ids = new Set<string>();
+
+  for (const tap of taps) {
+    if (tap.selection.mode === "all") return { mode: "all" };
+
+    for (const id of tap.selection.ids ?? []) ids.add(id);
+  }
+
+  return ids.size > 0 ? { mode: "ids", ids: [...ids] } : { mode: "none" };
 }

@@ -37,10 +37,29 @@ export interface DesktopAudioFrame {
 }
 
 /**
+ * One open tap (v7): a stream's claim on some apps' audio, its own
+ * frame sink, and its own end. Several taps may be open at once —
+ * one per live stream — and the bridge keeps the daemon selecting
+ * their UNION; each frame routes by sourceId to every tap that
+ * claims it and to nobody else. Closing the last tap untaps
+ * everything (the privacy invariant); session end untaps regardless.
+ */
+export interface AudioTap {
+  /** This tap's frame sink; null detaches — frames stop for THIS
+   *  tap only. */
+  setHandler(cb: ((frame: DesktopAudioFrame) => void) | null): void;
+  /** Ends the tap: detaches and releases its claim. Idempotent;
+   *  other taps are untouched. */
+  close(): void;
+}
+
+/**
  * The per-app audio surface (5c), provider-agnostic (Task 12): the
  * Amphitheater Audio Layer (browser tray daemon) implements it over
  * loopback WebSocket. Audio-side client code takes this type — never
- * a concrete provider.
+ * a concrete provider. Since v7 the tapping surface is per TAP: a
+ * sharer may run several streams, each tapping its own apps, over
+ * the one connection (the daemon's single-client slot).
  */
 export interface AppAudioBridge {
   /** Current per-app audio sources (empty when none found). */
@@ -50,12 +69,7 @@ export interface AppAudioBridge {
   refreshAudioApps(): Promise<DesktopAudioApp[]>;
   /** Live app list while the picker is open; returns an unsubscriber. */
   onAudioApps(cb: (apps: DesktopAudioApp[]) => void): () => void;
-  /** Begin tapping per the selection (validates nothing — 5c). */
-  startShareAudio(selection: DesktopAudioSelection): void;
-  /** Stop tapping and drop the frame handler. */
-  stopShareAudio(): void;
-  /** The one frame sink; null detaches. Audio frames stop without it. */
-  setAudioDataHandler(
-    cb: ((frame: DesktopAudioFrame) => void) | null,
-  ): void;
+  /** Begin tapping per the selection (validates nothing — 5c): one
+   *  tap with its own sink and its own close. */
+  openAudioTap(selection: DesktopAudioSelection): AudioTap;
 }

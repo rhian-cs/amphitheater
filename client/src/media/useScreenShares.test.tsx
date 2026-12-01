@@ -58,9 +58,7 @@ function fakeAudioBridge(): AppAudioBridge {
     getAudioApps: async () => [],
     refreshAudioApps: async () => [],
     onAudioApps: () => () => {},
-    startShareAudio: () => {},
-    stopShareAudio: () => {},
-    setAudioDataHandler: () => {},
+    openAudioTap: () => ({ setHandler: () => {}, close: () => {} }),
   };
 }
 
@@ -362,6 +360,28 @@ describe("useScreenShares", () => {
         "share-2",
       ]);
       expect(result.current.shares[1]!.stream).toBe(second.stream);
+    });
+
+    it("carries each start's app-audio selection on its live share (v7)", async () => {
+      const { starter, release } = queueStarter();
+      const { result } = renderSharesHook(starter);
+      const audio: DesktopAudioSelection = { mode: "ids", ids: ["80"] };
+
+      // The first stream taps firefox; the second taps nothing.
+      act(() => result.current.start(SHARE_PROFILES["1080p30"], { audio }));
+      await act(async () => {
+        release(fakeShare("share-1"));
+      });
+      act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+      await act(async () => {
+        release(fakeShare("share-2"));
+      });
+
+      // That record is what the next picker greys out by.
+      expect(result.current.shares.map((share) => share.audio)).toEqual([
+        audio,
+        undefined,
+      ]);
     });
 
     it("stopping one stream leaves the other", async () => {

@@ -17,7 +17,14 @@ import type { ShareProfile } from "./shareProfile";
  * capture to preview. The pipeline behind it (tracks, producers, send
  * transport) stays the hook's business — the UI only hands the id
  * back to stop it. */
-export type LiveShare = { shareId: string; stream: MediaStream };
+export type LiveShare = {
+  shareId: string;
+  stream: MediaStream;
+  /** The app audio this stream taps, when it taps any (v7) — so the
+   *  next stream's picker can grey out what's taken. A selection is
+   *  a snapshot of source ids at start. */
+  audio?: DesktopAudioSelection;
+};
 
 /** The failure codes a share can land — a dismissed picker is never
  * one of them (the hook returns to quiet idle instead). */
@@ -210,7 +217,11 @@ export function useScreenShares(
           active.onEnded(() => retire(active.shareId));
           setShares((current) => [
             ...current,
-            { shareId: active.shareId, stream: active.stream },
+            {
+              shareId: active.shareId,
+              stream: active.stream,
+              audio: deps?.audio,
+            },
           ]);
         })
         .catch((err: unknown) => {

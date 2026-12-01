@@ -4,8 +4,10 @@ import type {
   DesktopAudioApp,
   DesktopAudioSelection,
 } from "@amphi/shared/appaudio";
+import type { LiveShare } from "../../media/useScreenShares";
 import { useStoredValue } from "../../useStoredValue";
 import {
+  audioAppKey,
   resolveAudioSelection,
   shareAudioStorage,
 } from "../../media/shareAudio";
@@ -15,7 +17,11 @@ import {
  * audio-capable bridge (Task 12: a connected Audio Layer — null
  * means "no picker here"), the persisted checked-app keys, and the
  * Share-time tap selection derived from both. RoomLive owns nothing
- * but the wiring.
+ * but the wiring. Since v7 the choice is made against the sharer's
+ * LIVE streams: an app one of them already taps is taken — greyed
+ * out in the picker, excluded from the next selection — so two
+ * streams never tap the same app (doubled audio for viewers, and the
+ * feeder's hot path transfers its buffer, so no fan-out either).
  */
 
 export type AppAudioChoice = {
@@ -27,10 +33,14 @@ export type AppAudioChoice = {
   refresh: () => void;
   /** What Share passes down; undefined in browsers. */
   selection: DesktopAudioSelection | undefined;
+  /** App keys tapped by a live stream (v7) — off the table for the
+   *  next one; empty with no bridge or nothing taken. */
+  inUse: readonly string[];
 };
 
 export function useAppAudioChoice(
   bridge: AppAudioBridge | null,
+  liveShares: readonly LiveShare[] = [],
 ): AppAudioChoice {
   const [liveApps, setLiveApps] = useState<DesktopAudioApp[] | null>(null);
   const [choice, setChoice] = useStoredValue(shareAudioStorage);
@@ -75,8 +85,30 @@ export function useAppAudioChoice(
 
   // Without a bridge, browsers share plain (tab/system audio via
   // the browser picker, as ever) — no selection rides along.
+  //
+  // What's taken: the live streams' selections mapped through the
+  // CURRENT app list by source id (a vanished app claims nothing; a
+  // churned id falls out the same way — the tap on it is dead too).
+  // `mode: "all"` takes everything.
+  const inUse = new Set<string>();
+
+  if (apps) {
+    const all = liveShares.some((share) => share.audio?.mode === "all");
+    const claimed = new Set(
+      liveShares.flatMap((share) => share.audio?.ids ?? []),
+    );
+
+    for (const app of apps) {
+      if (all || app.sourceIds.some((id) => claimed.has(id))) {
+        inUse.add(audioAppKey(app));
+      }
+    }
+  }
+
   const selection =
-    apps !== null ? resolveAudioSelection(choice.picked, apps) : undefined;
+    apps !== null
+      ? resolveAudioSelection(choice.picked, apps, inUse)
+      : undefined;
 
   return {
     apps,
@@ -84,6 +116,7 @@ export function useAppAudioChoice(
     toggleApp,
     refresh,
     selection,
+    inUse: [...inUse],
   };
 }
 

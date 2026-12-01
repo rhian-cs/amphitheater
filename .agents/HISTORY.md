@@ -6920,3 +6920,84 @@ Gates on the branch: typecheck + lint green (the pre-existing
 Not yet: MS4 — app audio per stream (the bridge's single `select` /
   `setAudioDataHandler` is still one per client; apps tapped by a live
   stream are not yet disabled in the next picker), MS5 — docs.
+
+## 2026-11-30 · MS4: app audio per stream — union select, client demux
+
+Fifth slice of multi-share (MS1 `e3ae5b3`, MS2 `fab897f`, MS3a
+`fe27d33`, MS3b `2d225d4`). The maintainer's ruling (plan §E): no
+daemon change, no wire change. The daemon already holds a selection
+as a SET and tags every PCM frame with its `source_id`; both engines
+reconcile incrementally. What blocked several streams was the CLIENT
+contract — one handler, one selection, a `stopShareAudio()` that
+untapped everything — so that is all that moved.
+
+- `shared/src/appaudio.ts`: `openAudioTap(selection): AudioTap {
+  setHandler(cb | null), close() }` replaces `startShareAudio` /
+  `stopShareAudio` / `setAudioDataHandler`. `LAYER_PROTOCOL_VERSION`
+  stays 1, Cargo stays 0.1.0.
+- `layer/layerBridge.ts`: `createFrameGate` → `createTapRouter`.
+  Three rules, the whole policy: a frame reaches a tap only if the
+  tap claims its source AND has a handler; every open/close
+  re-selects the UNION ("all" if any tap is, else the deduplicated
+  ids in open order); the last close selects none. Unclaimed frames
+  — a stale union racing a close — are dropped. A drop tears every
+  tap down and a feeder's later `close()` sends nothing. Beyond the
+  plan, flagged: an UNCHANGED union is not re-sent. Stream B claiming
+  a subset of A's ids, opening or closing, leaves the wire quiet —
+  the engines' incremental reconcile is the no-dropout argument, and
+  not re-sending keeps it airtight.
+- `media/appAudio.ts`: the feeder opens ONE tap after its graph is up
+  and sinks into it in the same tick; `dispose()` closes only that
+  tap. Flagged, a latent bug the old contract carried into a
+  multi-stream world: `dispose()` called `stopShareAudio()` even when
+  the graph had failed BEFORE anything was tapped — a failed feeder
+  for stream B would have untapped stream A's audio on its way out.
+  By construction that can't happen now; a test pins it.
+- `LiveShare.audio`: the hook records each start's selection on the
+  live share (republish re-publishes the same capture, so a stream's
+  tap outlives a restart — nothing to redo).
+- The overlap rule: `useAppAudioChoice(bridge, shares)` maps the live
+  streams' selections through the CURRENT app list (a vanished or
+  churned app claims nothing; `mode: "all"` takes everything) into
+  `inUse` keys. The picker's taken rows are disabled, read unchecked
+  even if picked, and carry `room.live.share.audio.inUse` ("In another
+  stream" — kept short: at ~360 px the hint and the name share one
+  row, and the name truncates); `resolveAudioSelection` skips them, so
+  the next stream's selection excludes what's taken — everything
+  checked and taken is `none`, honestly. The persisted picks keep
+  the taken app for later streams (today's behavior).
+- Two test-side findings worth knowing: `fireEvent.click` dispatches
+  through a disabled input (testing-library), so the taken row's
+  `onChange` guards as well — the guarantee no longer depends on the
+  event source. And `useStoredValue`'s setter takes a value, not an
+  updater, so two `toggleApp` calls in one render clobber (the
+  closure reads a stale `picked`); unreachable from real clicks (one
+  render per click), left as is and out of scope.
+- Tests: client 415 → 433. `layerBridge.test` (two taps → one union
+  with the shared id deduplicated; closing one → the remainder; the
+  last → none; an unchanged union is not re-sent; an all-mode tap;
+  frames routed by sourceId, unclaimed dropped; a handler after
+  close is moot; a drop ends every tap). `appAudio.test` (one tap
+  per feeder; a failed graph opens no tap; a failed feeder never
+  touches a sibling's tap; two feeders close apart). `shareAudio.test`
+  (taken apps skipped even when checked). `useScreenShares.test` (the
+  selection rides on the live share). New `useAppAudioChoice.test`
+  (7: nothing live → nothing taken; taken + excluded; all checked and
+  taken → none; all mode; a vanished app; pooled claims; no bridge).
+  `ShareDialog.test` (the taken row: disabled, unchecked, hinted,
+  untappable; the free row fine). The three bridge fakes
+  (`shareClient.test`, `useScreenShares.test`, the feeder's) ported.
+- E2e: one run failed outright right after the unit gates; the
+  artifact was cleared by the passing re-run, and the next two runs
+  were 12/12 (19.8 s, 20.1 s). Not diagnosed — nothing in this slice
+  touches the browser path without a connected Audio Layer (the e2e
+  never connects one), so a harness boot race is the likelier story,
+  but that is a guess. Worth a glance if it recurs.
+
+Gates on the branch: typecheck + lint green (no new warnings), server
+206/206, client 433/433, e2e 12/12 (×2 after the transient).
+
+Not yet: the real-hardware row (plan: MS4 on real hardware — confirm
+no audible dropout on stream A when B starts and stops its taps; the
+engines say incremental, the ear confirms), the ~360 px check of the
+hint text in the picker (it wraps inside the row), and MS5 — docs.

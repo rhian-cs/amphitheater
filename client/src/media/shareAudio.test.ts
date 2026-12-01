@@ -42,6 +42,19 @@ describe("resolveAudioSelection", () => {
   it("nothing checked is no app audio at all", () => {
     expect(resolveAudioSelection([], APPS)).toEqual({ mode: "none" });
   });
+
+  it("skips apps taken by a live stream even when checked (v7: no overlap)", () => {
+    // firefox is tapped by stream A; stream B's dialog has firefox
+    // and electron checked — only electron rides.
+    expect(
+      resolveAudioSelection(["pid:100", "pid:42"], APPS, new Set(["pid:100"])),
+    ).toEqual({ mode: "ids", ids: ["95"] });
+
+    // Everything checked is taken: no app audio, honestly.
+    expect(
+      resolveAudioSelection(["pid:100"], APPS, new Set(["pid:100"])),
+    ).toEqual({ mode: "none" });
+  });
 });
 
 describe("shareAudioStorage", () => {
