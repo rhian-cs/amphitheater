@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState, type ComponentProps } from "react";
 import {
   act,
   cleanup,
@@ -8,8 +9,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchedShare } from "../../media/watchClient";
-import { ShareTile } from "./ShareTile";
-import { gainFromVolume } from "./useTileAudio";
+import { ShareTile as RawShareTile } from "./ShareTile";
+import {
+  DEFAULT_TILE_PREFS,
+  gainFromVolume,
+  muteTile,
+  setTileVolume,
+  toggleTileMuted,
+  toggleTileStats,
+  type TilePrefs,
+} from "./tilePrefs";
 import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
@@ -57,6 +66,36 @@ function fakeStatsReport(overrides: object = {}): RTCStatsReport {
     get: (id: string) => entries.get(id),
     values: () => entries.values(),
   } as unknown as RTCStatsReport;
+}
+
+/** Drives ShareTile with real tilePrefs transitions for standalone tile tests. */
+function ShareTile({
+  initialPrefs,
+  ...props
+}: Omit<
+  ComponentProps<typeof RawShareTile>,
+  | "prefs"
+  | "onToggleMuted"
+  | "onVolumeChange"
+  | "onAutoplayBlocked"
+  | "onToggleStats"
+> & { initialPrefs?: TilePrefs }) {
+  const [prefs, setPrefs] = useState<TilePrefs>(
+    initialPrefs ?? DEFAULT_TILE_PREFS,
+  );
+
+  return (
+    <RawShareTile
+      {...props}
+      prefs={prefs}
+      onToggleMuted={() => setPrefs(toggleTileMuted)}
+      onVolumeChange={(volume) =>
+        setPrefs((current) => setTileVolume(current, volume))
+      }
+      onAutoplayBlocked={() => setPrefs(muteTile)}
+      onToggleStats={() => setPrefs(toggleTileStats)}
+    />
+  );
 }
 
 /** <video> gets no ARIA role in jsdom — reach for the element itself. */
@@ -591,5 +630,70 @@ describe("ShareTile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
 
     expect(box.requestFullscreen).toHaveBeenCalled();
+  });
+
+  it("honors pre-muted lifted prefs on mount and restores the remembered volume on unmute", () => {
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+
+    const { container } = render(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        initialPrefs={{ isMuted: true, volume: 0.4, isStatsOpen: false }}
+      />,
+    );
+
+    expect(videoOf(container).muted).toBe(true);
+    expect(videoOf(container).volume).toBe(0);
+    expect((screen.getByRole("slider") as HTMLInputElement).value).toBe("0");
+    expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+
+    expect(videoOf(container).muted).toBe(false);
+    expect(videoOf(container).volume).toBeCloseTo(gainFromVolume(0.4));
+    expect((screen.getByRole("slider") as HTMLInputElement).value).toBe("0.4");
+  });
+
+  it("suppresses the stats panel and polling in strip variant while keeping isStatsOpen intact", async () => {
+    const readStats = vi.fn().mockResolvedValue({ video: fakeStatsReport() });
+    const share: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+      readStats,
+    };
+
+    const { rerender } = render(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        variant="strip"
+        initialPrefs={{ isMuted: false, volume: 1, isStatsOpen: true }}
+      />,
+    );
+
+    await act(async () => {});
+
+    expect(readStats).not.toHaveBeenCalled();
+    expect(screen.queryByText("1920 × 1080")).toBeNull();
+
+    // Returning to the stage resumes polling and restores the panel.
+    rerender(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        variant="stage"
+        initialPrefs={{ isMuted: false, volume: 1, isStatsOpen: true }}
+      />,
+    );
+
+    await act(async () => {});
+
+    expect(readStats).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("1920 × 1080")).toBeTruthy();
   });
 });

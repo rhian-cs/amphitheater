@@ -11,6 +11,7 @@ import { RoomHeader } from "./RoomHeader";
 import { ChatDock } from "./ChatDock";
 import { ChatSheet } from "./ChatSheet";
 import type { RoomChat } from "./useRoomChat";
+import type { RoomTilePrefs } from "./useRoomTilePrefs";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
 
@@ -50,6 +51,7 @@ export function RoomStatus({
   shareProfileId,
   onShareProfileChange,
   watched,
+  tilePrefs,
   onStartShare,
   onStopShare,
   onCancelShare,
@@ -71,6 +73,8 @@ export function RoomStatus({
   onShareProfileChange: (id: ShareProfileId) => void;
   /** Other peers' live shares — the tiles this peer watches. */
   watched: readonly WatchedShare[];
+  /** Per-stream mute, volume, and stats-open state (owned by RoomLive). */
+  tilePrefs: RoomTilePrefs;
   onStartShare: () => void;
   /** Ends ONE of this peer's own streams — a tile's Stop button. */
   onStopShare: (shareId: string) => void;
@@ -82,69 +86,70 @@ export function RoomStatus({
 }) {
   const { t } = useTranslation();
 
+  // Joined and frozen-reconnecting share ONE wrapper tree so
+  // `JoinedRoom` (its pins, video elements, and popovers) never
+  // unmounts across a reconnect blip (ROOM4) — only the banner
+  // slot toggles and the inner container dims/goes inert.
+  if (connection.phase === "joined" || connection.phase === "reconnecting") {
+    const joined =
+      connection.phase === "joined" ? connection : connection.joined;
+
+    if (joined) {
+      const isReconnecting = connection.phase === "reconnecting";
+
+      return (
+        <div className="flex min-h-0 flex-1 flex-col text-left">
+          {isReconnecting && (
+            <ReconnectBanner secondsLeft={reconnect?.secondsLeft ?? 0} />
+          )}
+          <div
+            aria-busy={isReconnecting || undefined}
+            className={
+              isReconnecting
+                ? "pointer-events-none flex min-h-0 flex-1 flex-col opacity-60"
+                : "flex min-h-0 flex-1 flex-col"
+            }
+          >
+            <JoinedRoom
+              roomId={roomId}
+              you={joined.yourName}
+              isSelfVisitor={joined.isSelfVisitor}
+              peers={joined.peers}
+              chat={chat}
+              sharing={sharing}
+              shareProfileId={shareProfileId}
+              onShareProfileChange={onShareProfileChange}
+              watched={watched}
+              tilePrefs={tilePrefs}
+              onStartShare={onStartShare}
+              onStopShare={onStopShare}
+              onCancelShare={onCancelShare}
+              audio={audio}
+              layer={layer}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    // Dropped before the first welcome: nothing to freeze —
+    // the connecting pulse under the banner says what's true.
+    return (
+      <div className="flex min-h-0 flex-1 flex-col text-left">
+        <ReconnectBanner secondsLeft={reconnect?.secondsLeft ?? 0} />
+        <p className="mt-6 animate-pulse text-neutral-400">
+          {t("room.live.connecting")}
+        </p>
+      </div>
+    );
+  }
+
   switch (connection.phase) {
     case "connecting":
       return (
         <p className="mt-6 animate-pulse text-neutral-400">
           {t("room.live.connecting")}
         </p>
-      );
-    case "joined":
-      return (
-        <JoinedRoom
-          roomId={roomId}
-          you={connection.yourName}
-          isSelfVisitor={connection.isSelfVisitor}
-          peers={connection.peers}
-          chat={chat}
-          sharing={sharing}
-          shareProfileId={shareProfileId}
-          onShareProfileChange={onShareProfileChange}
-          watched={watched}
-          onStartShare={onStartShare}
-          onStopShare={onStopShare}
-          onCancelShare={onCancelShare}
-          audio={audio}
-          layer={layer}
-        />
-      );
-    case "reconnecting":
-      return (
-        <div className="flex min-h-0 flex-1 flex-col text-left">
-          <ReconnectBanner secondsLeft={reconnect?.secondsLeft ?? 0} />
-          {connection.joined ? (
-            // The frozen room beneath the banner (ROOM4): dimmed and
-            // inert — the roster, tiles and controls stay honest
-            // instead of blanking, and unfreeze on the next welcome.
-            <div
-              aria-busy="true"
-              className="pointer-events-none flex min-h-0 flex-1 flex-col opacity-60"
-            >
-              <JoinedRoom
-                roomId={roomId}
-                you={connection.joined.yourName}
-                isSelfVisitor={connection.joined.isSelfVisitor}
-                peers={connection.joined.peers}
-                chat={chat}
-                sharing={sharing}
-                shareProfileId={shareProfileId}
-                onShareProfileChange={onShareProfileChange}
-                watched={watched}
-                onStartShare={onStartShare}
-                onStopShare={onStopShare}
-                onCancelShare={onCancelShare}
-                audio={audio}
-                layer={layer}
-              />
-            </div>
-          ) : (
-            // Dropped before the first welcome: nothing to freeze —
-            // the connecting pulse under the banner says what's true.
-            <p className="mt-6 animate-pulse text-neutral-400">
-              {t("room.live.connecting")}
-            </p>
-          )}
-        </div>
       );
     case "ended":
       return (
@@ -197,6 +202,7 @@ function JoinedRoom({
   shareProfileId,
   onShareProfileChange,
   watched,
+  tilePrefs,
   onStartShare,
   onStopShare,
   onCancelShare,
@@ -213,6 +219,7 @@ function JoinedRoom({
   shareProfileId: ShareProfileId;
   onShareProfileChange: (id: ShareProfileId) => void;
   watched: readonly WatchedShare[];
+  tilePrefs: RoomTilePrefs;
   onStartShare: () => void;
   onStopShare: (shareId: string) => void;
   onCancelShare: () => void;
@@ -280,6 +287,7 @@ function JoinedRoom({
             <ShareTiles
               shares={watched}
               nameOf={nameOf}
+              tilePrefs={tilePrefs}
               selfStreams={sharing.shares}
               onStopShare={onStopShare}
             />

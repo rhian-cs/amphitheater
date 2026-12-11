@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   buildShareStatsView,
   type ShareStatsAccumulator,
@@ -10,19 +10,19 @@ import type { WatchedShare } from "../../media/watchClient";
 const STATS_POLL_MS = 1_000;
 
 /**
- * The tile's stats panel: an open flag the toggle button owns, plus a
- * stats view refreshed on every poll while open. The bitrate
- * accumulator lives inside the poll effect — a new readStats identity
- * (the watcher rebuilt its shares) starts diffing from scratch
- * instead of mixing counters across consumers.
+ * Polls a tile's stats view while the panel is open and visible.
+ * Open state is owned above the tile (`useRoomTilePrefs`) so pinning
+ * and unpinning preserve it; strip tiles pass `isOpen = false` to
+ * suppress both polling and rendering until the tile returns to the
+ * stage. The bitrate accumulator lives inside the poll effect — a new
+ * readStats identity (the watcher rebuilt its shares) starts diffing
+ * from scratch instead of mixing counters across consumers.
  */
-export function useTileStats(readStats: WatchedShare["readStats"]) {
-  const [isOpen, setIsOpen] = useState(false);
+export function useTileStats(
+  readStats: WatchedShare["readStats"],
+  isOpen: boolean,
+): ShareStatsView | null {
   const [view, setView] = useState<ShareStatsView | null>(null);
-
-  const toggle = useCallback(() => {
-    setIsOpen((was) => !was);
-  }, []);
 
   useEffect(() => {
     if (!isOpen || !readStats) return;
@@ -55,5 +55,5 @@ export function useTileStats(readStats: WatchedShare["readStats"]) {
     };
   }, [isOpen, readStats]);
 
-  return { isOpen, view, toggle };
+  return view;
 }

@@ -7476,3 +7476,46 @@ boxes are the maintainer's to tick. Still owed after this release:
 the real-hardware no-dropout row (MS). Tag + push at the
 maintainer's explicit request (2026-12-01); rule 8 otherwise
 unchanged.
+
+## 2026-12-11 · Remember per-stream tile audio and stats across layout moves and reconnects
+
+Bug reported by maintainer: with two concurrent streams, muting one
+and pinning the other unmuted the first stream again. Root cause:
+`useTileAudio` held `volume` and `lastVolumeRef` locally in
+`ShareTile` (and `useTileStats` held `isOpen` locally), while
+`ShareTiles` switches between distinct grid and stage+strip subtrees
+on pin/unpin (unmounting and remounting tiles). Separately,
+`RoomStatus` wrapped `JoinedRoom` differently in `joined` vs
+`reconnecting`, remounting the entire room UI on every reconnect blip.
+
+Fix (client-only, in-memory per room tab — no reload persistence, per
+maintainer ruling):
+- `tilePrefs.ts`: pure `TilePrefs` (`isMuted`, `volume`, `isStatsOpen`),
+  `gainFromVolume`, and state transitions (`effectiveTileVolume`,
+  `toggleTileMuted`, `setTileVolume`, `muteTile`, `toggleTileStats`).
+  Separating `isMuted` from audible `volume` ensures unmuting from the
+  compact strip always restores the last audible volume.
+- `useRoomTilePrefs.ts`: room-level hook mounted in `RoomLive`, keyed
+  by `shareId` (resets on `roomId` change, not eagerly pruned when
+  `watched` empties so server-restart republishes under the same
+  `shareId` keep their prefs), threaded `RoomLive → RoomStatus →
+  JoinedRoom → ShareTiles → ShareTile`.
+- `useTileAudio.ts`: controlled `<video>` binding — applies `volume`
+  and `muted` in `useLayoutEffect` (before `useShareVideo`'s
+  `useEffect` attaches `srcObject`, avoiding any unmuted blip on
+  remount) and guards `NotAllowedError` playback fallback against
+  unmount.
+- `useTileStats.ts` / `ShareTile.tsx`: controlled `isStatsOpen`; strip
+  tiles suppress stats polling and panel rendering while preserving
+  the remembered open flag for return to stage/grid.
+- `RoomStatus.tsx`: unified wrapper for `joined` and frozen
+  `reconnecting` so `JoinedRoom` (videos, pins, popovers) never
+  unmounts across reconnect blips.
+- Tests: `tilePrefs.test.ts`, `useRoomTilePrefs.test.tsx`, expanded
+  `useTileAudio.test.ts`, `ShareTile.test.tsx`, `ShareTiles.test.tsx`
+  (exact mute+pin reproducer, strip unmute volume restore, pinned-stop
+  fallback, autoplay refusal + pin, multi-stream same sharer, stats
+  across pin/unpin), and `RoomStatus.test.tsx` (DOM identity + pins +
+  audio across `joined → reconnecting → joined` and server-restart
+  `watched` gap).
+

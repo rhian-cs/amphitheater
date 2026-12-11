@@ -13,6 +13,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import type { WatchedShare } from "../../media/watchClient";
+import type { TilePrefs } from "./tilePrefs";
 import { useShareVideo } from "./useShareVideo";
 import { useTileAudio } from "./useTileAudio";
 import { useTileFullscreen } from "./useTileFullscreen";
@@ -48,6 +49,11 @@ export function ShareTile({
   variant = "stage",
   pinned = false,
   onTogglePin,
+  prefs,
+  onToggleMuted,
+  onVolumeChange,
+  onAutoplayBlocked,
+  onToggleStats,
 }: {
   share: WatchedShare;
   name: string;
@@ -63,21 +69,27 @@ export function ShareTile({
   pinned?: boolean;
   /** Provide to show the pin control; the parent owns pin state. */
   onTogglePin?: () => void;
+  /** Remembered per-stream viewer preferences (mute, volume, stats). */
+  prefs: TilePrefs;
+  onToggleMuted: () => void;
+  onVolumeChange: (volume: number) => void;
+  onAutoplayBlocked: () => void;
+  onToggleStats: () => void;
 }) {
   const { t } = useTranslation();
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const isStrip = variant === "strip";
+  // Strip tiles hide the stats button, so suppress polling and panel
+  // while minimized — `prefs.isStatsOpen` stays remembered for when
+  // the tile returns to the stage/grid.
+  const isShowingStats = !isStrip && prefs.isStatsOpen;
 
   useShareVideo(videoRef, share);
-  const { isMuted, volume, toggleMuted, setVolume } = useTileAudio(videoRef);
+  const { isMuted, volume } = useTileAudio(videoRef, prefs, onAutoplayBlocked);
   const { isFullscreen, toggle: toggleFullscreen } = useTileFullscreen(boxRef);
   const { canPip, isPip, toggle: togglePip } = useTilePip(videoRef);
-  const {
-    isOpen: statsOpen,
-    view: statsView,
-    toggle: toggleStats,
-  } = useTileStats(share.readStats);
+  const statsView = useTileStats(share.readStats, isShowingStats);
 
   return (
     <div
@@ -119,7 +131,7 @@ export function ShareTile({
       {/* Stats panel (top-right): an explicit toggle, so it stays put
           whether or not the tile is hovered — unlike the controls, it
           is a readout you watch, not a button you press. */}
-      {statsOpen && statsView && (
+      {isShowingStats && statsView && (
         <TileStatsPanel view={statsView} targetFps={share.targetFps} />
       )}
 
@@ -142,7 +154,7 @@ export function ShareTile({
           title={
             isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
           }
-          onClick={toggleMuted}
+          onClick={onToggleMuted}
           className={tileButtonClassName()}
         >
           {isMuted ? (
@@ -160,7 +172,7 @@ export function ShareTile({
             max={1}
             step={0.01}
             value={volume}
-            onChange={(event) => setVolume(Number(event.target.value))}
+            onChange={(event) => onVolumeChange(Number(event.target.value))}
             className="w-24 accent-primary"
           />
         )}
@@ -234,9 +246,9 @@ export function ShareTile({
           <button
             type="button"
             aria-label={t("room.live.watch.stats.toggle")}
-            aria-pressed={statsOpen}
+            aria-pressed={prefs.isStatsOpen}
             title={t("room.live.watch.stats.toggle")}
-            onClick={toggleStats}
+            onClick={onToggleStats}
             className={tileButtonClassName()}
           >
             <Activity className="size-4" aria-hidden />

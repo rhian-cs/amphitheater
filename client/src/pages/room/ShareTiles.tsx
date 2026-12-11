@@ -6,6 +6,7 @@ import type { LiveShare } from "../../media/useScreenShares";
 import { SelfTile } from "./SelfTile";
 import { ShareTile } from "./ShareTile";
 import { tileGrid } from "./tileLayout";
+import type { RoomTilePrefs } from "./useRoomTilePrefs";
 
 /**
  * Every live share in the room, one tile per share — including
@@ -27,6 +28,7 @@ import { tileGrid } from "./tileLayout";
 export function ShareTiles({
   shares,
   nameOf,
+  tilePrefs,
   selfStreams = [],
   onStopShare,
 }: {
@@ -37,6 +39,8 @@ export function ShareTiles({
     /** False while the sharer rides out the grace window (ROOM5). */
     connected?: boolean;
   };
+  /** Per-stream mute, volume, and stats-open state (owned by RoomLive). */
+  tilePrefs: RoomTilePrefs;
   /** This peer's own live shares, in start order — one SelfTile each. */
   selfStreams?: readonly LiveShare[];
   /** Ends one of this peer's own streams by id — the tiles' Stop
@@ -65,6 +69,28 @@ export function ShareTiles({
         ? current.filter((id) => id !== shareId)
         : [...current, shareId],
     );
+
+  // One watched tile wired to its lifted preferences — shared across
+  // grid, stage, and strip so remounting between slots keeps mute,
+  // volume, and stats state intact.
+  const shareTile = (
+    share: WatchedShare,
+    slot: { pinned?: boolean; variant?: "stage" | "strip" } = {},
+  ): ReactElement => (
+    <ShareTile
+      key={share.shareId}
+      share={share}
+      {...nameOf(share.peerId)}
+      pinned={slot.pinned}
+      variant={slot.variant}
+      onTogglePin={() => togglePin(share.shareId)}
+      prefs={tilePrefs.forShare(share.shareId)}
+      onToggleMuted={() => tilePrefs.toggleMuted(share.shareId)}
+      onVolumeChange={(volume) => tilePrefs.setVolume(share.shareId, volume)}
+      onAutoplayBlocked={() => tilePrefs.mute(share.shareId)}
+      onToggleStats={() => tilePrefs.toggleStats(share.shareId)}
+    />
+  );
 
   // One mirror per own stream, Stop button and all — the ordinal is
   // its position among them, so the tiles read apart when several.
@@ -96,15 +122,7 @@ export function ShareTiles({
                 gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
               }}
             >
-              {pinnedShares.map((share) => (
-                <ShareTile
-                  key={share.shareId}
-                  share={share}
-                  {...nameOf(share.peerId)}
-                  pinned
-                  onTogglePin={() => togglePin(share.shareId)}
-                />
-              ))}
+              {pinnedShares.map((share) => shareTile(share, { pinned: true }))}
             </div>
           </div>
           {stripHasTiles && (
@@ -114,12 +132,7 @@ export function ShareTiles({
                   key={share.shareId}
                   className="aspect-video w-64 shrink-0 @min-[900px]:w-full"
                 >
-                  <ShareTile
-                    share={share}
-                    {...nameOf(share.peerId)}
-                    variant="strip"
-                    onTogglePin={() => togglePin(share.shareId)}
-                  />
+                  {shareTile(share, { variant: "strip" })}
                 </div>
               ))}
               {selfStreams.map((self, index) => (
@@ -146,14 +159,7 @@ export function ShareTiles({
       className="grid h-full auto-rows-fr gap-2 text-left"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
     >
-      {shares.map((share) => (
-        <ShareTile
-          key={share.shareId}
-          share={share}
-          {...nameOf(share.peerId)}
-          onTogglePin={() => togglePin(share.shareId)}
-        />
-      ))}
+      {shares.map((share) => shareTile(share))}
       {selfStreams.map((self, index) => selfTile(self, index))}
     </div>
   );

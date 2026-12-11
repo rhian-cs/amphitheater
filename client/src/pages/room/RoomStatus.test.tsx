@@ -7,12 +7,14 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShareSessionView } from "../../media/useScreenShares";
 import type { WatchedShare } from "../../media/watchClient";
 import { RoomStatus } from "./RoomStatus";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import type { RoomChat } from "./useRoomChat";
+import { gainFromVolume } from "./tilePrefs";
+import { useRoomTilePrefs } from "./useRoomTilePrefs";
 import "../../i18n"; // initializes i18next for useTranslation
 import type { RoomConnection } from "../../roomState";
 import { emptyChatLog } from "../../roomState";
@@ -29,6 +31,14 @@ const media = installFakeMatchMedia({ "(min-width: 640px)": true });
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
 afterEach(cleanup);
+
+// jsdom has no playback — stub play() so watched-tile tests stay quiet.
+beforeEach(() => {
+  Object.defineProperty(HTMLMediaElement.prototype, "play", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+});
 
 const ROOM_ID = "0123456789abcdef";
 
@@ -69,6 +79,48 @@ function live(count = 1): ShareSessionView {
   };
 }
 
+/** Hosts RoomStatus with real RoomLive-level tilePrefs for rerender tests. */
+function StatefulRoomStatus({
+  connection,
+  sharing = IDLE,
+  watched = [],
+  audio,
+  extra = {},
+}: {
+  connection: RoomConnection;
+  sharing?: ShareSessionView;
+  watched?: readonly WatchedShare[];
+  audio?: ShareAudioPickerProps;
+  extra?: {
+    reconnect?: { secondsLeft: number } | null;
+    onRetry?: () => void;
+    onStartShare?: () => void;
+    chat?: Partial<RoomChat>;
+    onStopShare?: (shareId: string) => void;
+  };
+}) {
+  const tilePrefs = useRoomTilePrefs(ROOM_ID);
+
+  return (
+    <RoomStatus
+      roomId={ROOM_ID}
+      connection={connection}
+      reconnect={extra.reconnect ?? null}
+      onRetry={extra.onRetry ?? vi.fn()}
+      chat={closedChat(extra.chat)}
+      sharing={sharing}
+      shareProfileId="1080p30"
+      onShareProfileChange={vi.fn()}
+      watched={watched}
+      tilePrefs={tilePrefs}
+      onStartShare={extra.onStartShare ?? vi.fn()}
+      onStopShare={extra.onStopShare ?? vi.fn()}
+      onCancelShare={vi.fn()}
+      audio={audio}
+    />
+  );
+}
+
 function renderStatus(
   connection: RoomConnection,
   sharing: ShareSessionView = IDLE,
@@ -83,20 +135,12 @@ function renderStatus(
   } = {},
 ): HTMLElement {
   const { container } = render(
-    <RoomStatus
-      roomId={ROOM_ID}
+    <StatefulRoomStatus
       connection={connection}
-      reconnect={extra.reconnect ?? null}
-      onRetry={extra.onRetry ?? vi.fn()}
-      chat={closedChat(extra.chat)}
       sharing={sharing}
-      shareProfileId="1080p30"
-      onShareProfileChange={vi.fn()}
       watched={watched}
-      onStartShare={extra.onStartShare ?? vi.fn()}
-      onStopShare={extra.onStopShare ?? vi.fn()}
-      onCancelShare={vi.fn()}
       audio={audio}
+      extra={extra}
     />,
   );
 
@@ -581,5 +625,109 @@ describe("RoomStatus chat shells (task 13)", () => {
     );
 
     expect(screen.getByRole("button", { name: "Chat" })).toBeTruthy();
+  });
+
+  it("keeps JoinedRoom mounted across a reconnect blip — videos, pins, audio, and stats survive", () => {
+    const shares: WatchedShare[] = [
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+    ];
+
+    const { rerender } = render(
+      <StatefulRoomStatus connection={JOINED} watched={shares} />,
+    );
+
+    const tileOf = (name: string) => screen.getByText(name).closest("div")!;
+
+    // Mute bold-lynx, lower swift-heron to 0.4, and pin swift-heron.
+    fireEvent.click(
+      within(tileOf("bold-lynx")).getByRole("button", { name: "Mute" }),
+    );
+    fireEvent.change(
+      within(tileOf("swift-heron")).getByRole("slider", { name: "Volume" }),
+      { target: { value: "0.4" } },
+    );
+    fireEvent.click(
+      within(tileOf("swift-heron")).getByRole("button", { name: "Pin" }),
+    );
+
+    const lynxVideoBefore = tileOf("bold-lynx").querySelector("video")!;
+    const heronVideoBefore = tileOf("swift-heron").querySelector("video")!;
+
+    // Network blip: joined → reconnecting (frozen) → joined.
+    rerender(
+      <StatefulRoomStatus
+        connection={{ phase: "reconnecting", joined: { ...JOINED } }}
+        watched={shares}
+        extra={{ reconnect: { secondsLeft: 55 } }}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("55");
+    expect(tileOf("bold-lynx").querySelector("video")).toBe(lynxVideoBefore);
+    expect(tileOf("swift-heron").querySelector("video")).toBe(heronVideoBefore);
+    expect(lynxVideoBefore.muted).toBe(true);
+    expect(heronVideoBefore.volume).toBeCloseTo(gainFromVolume(0.4));
+
+    rerender(<StatefulRoomStatus connection={JOINED} watched={shares} />);
+
+    expect(screen.queryByRole("status")).toBeNull();
+    // Exact same DOM nodes: JoinedRoom never unmounted.
+    expect(tileOf("bold-lynx").querySelector("video")).toBe(lynxVideoBefore);
+    expect(tileOf("swift-heron").querySelector("video")).toBe(heronVideoBefore);
+    // Pin, mute, and volume all survived intact.
+    expect(
+      within(tileOf("swift-heron")).getByRole("button", { name: "Unpin" }),
+    ).toBeTruthy();
+    expect(lynxVideoBefore.muted).toBe(true);
+    expect(lynxVideoBefore.volume).toBe(0);
+    expect(heronVideoBefore.volume).toBeCloseTo(gainFromVolume(0.4));
+  });
+
+  it("restores per-stream audio and stats after a server-restart watched gap (same shareId)", () => {
+    const share: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s-survives-restart",
+      video: {} as MediaStreamTrack,
+      readStats: () => Promise.resolve({}),
+    };
+
+    const { rerender } = render(
+      <StatefulRoomStatus connection={JOINED} watched={[share]} />,
+    );
+
+    fireEvent.change(screen.getByRole("slider", { name: "Volume" }), {
+      target: { value: "0.3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stream stats" }));
+
+    // Server restart: watcher resets briefly (ShareTiles unmounts to
+    // the waiting screen), then the sharer republishes under the same
+    // shareId (with a new peerId).
+    rerender(<StatefulRoomStatus connection={JOINED} watched={[]} />);
+    expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
+
+    rerender(
+      <StatefulRoomStatus
+        connection={JOINED}
+        watched={[{ ...share, peerId: "eeee" }]}
+      />,
+    );
+
+    const video = screen.getByRole("list").querySelector("video")!;
+
+    expect(video.muted).toBe(true);
+    expect(video.volume).toBe(0);
+    expect(
+      screen
+        .getByRole("button", { name: "Stream stats" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    // Unmuting restores the pre-restart 0.3 volume.
+    fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+    expect(video.muted).toBe(false);
+    expect(video.volume).toBeCloseTo(gainFromVolume(0.3));
   });
 });

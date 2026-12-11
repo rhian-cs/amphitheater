@@ -10,6 +10,7 @@ import { RoomStatus } from "./RoomStatus";
 import { useAppAudioChoice } from "./useAppAudioChoice";
 import { useRoomRenameSync } from "./useRoomRenameSync";
 import { useRoomChat } from "./useRoomChat";
+import { useRoomTilePrefs } from "./useRoomTilePrefs";
 import { useShareSurvival } from "./useShareSurvival";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
@@ -18,10 +19,14 @@ export function RoomLive({ room }: { room: RoomView }) {
   const sharing = useScreenShares(session.media);
   const { start, cancel, republish } = sharing;
 
-  // The chat's UI state (task 13) lives here, not in JoinedRoom: open
-  // panel and unseen count must survive the remount every reconnect
-  // blip brings, and last exactly as long as the tab does.
+  // The chat's UI state (task 13) lives here, not in JoinedRoom, so
+  // open panel and unseen count last as long as the tab does.
   const chat = useRoomChat(session);
+
+  // Per-stream viewer preferences (mute, volume, stats panel) live
+  // here keyed by shareId so they survive tile remounts on pin/unpin
+  // and server restarts that republish under the same shareId.
+  const tilePrefs = useRoomTilePrefs(room.id);
 
   // The navbar pencil owns renaming; while this page is live, a
   // rename must also reach the server or the roster goes stale.
@@ -72,6 +77,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         chat={chat}
         sharing={sharing}
         watched={watched}
+        tilePrefs={tilePrefs}
         onStartShare={() =>
           start(SHARE_PROFILES[profileId], {
             audio: audio.selection,

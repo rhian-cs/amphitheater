@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WatchedShare } from "../../media/watchClient";
-import { ShareTiles } from "./ShareTiles";
+import { ShareTiles as RawShareTiles } from "./ShareTiles";
+import { gainFromVolume } from "./tilePrefs";
+import { useRoomTilePrefs } from "./useRoomTilePrefs";
 import "../../i18n"; // initializes i18next for useTranslation
 
 // vitest runs without globals, so RTL's auto-cleanup never registers.
@@ -31,13 +41,51 @@ function nameOf(peerId: string): { name: string; isVisitor: boolean } {
   return { name: NAMES[peerId] ?? "unknown", isVisitor: peerId !== "cccc" };
 }
 
+/** Drives ShareTiles with real room-level tilePrefs for standalone layout tests. */
+function ShareTiles(
+  props: Omit<ComponentProps<typeof RawShareTiles>, "tilePrefs">,
+) {
+  const tilePrefs = useRoomTilePrefs();
+
+  return <RawShareTiles {...props} tilePrefs={tilePrefs} />;
+}
+
+/** The tile's outer container, located by its sharer's name chip. */
+function tileFor(name: string): HTMLElement {
+  return screen.getByText(name).closest("div")!;
+}
+
+/** A minimal RTCStatsReport for testing stats survival across pin/unpin. */
+function fakeStatsReport(width = 1920, height = 1080): RTCStatsReport {
+  const entries = new Map(
+    [
+      {
+        id: "V",
+        type: "inbound-rtp",
+        codecId: "CV",
+        frameWidth: width,
+        frameHeight: height,
+        framesPerSecond: 30,
+        jitter: 0.002,
+        packetsLost: 0,
+        packetsReceived: 1000,
+        bytesReceived: 500_000,
+        timestamp: 5_000,
+      },
+      { id: "CV", type: "codec", mimeType: "video/VP8" },
+    ].map((entry) => [(entry as { id: string }).id, entry]),
+  );
+
+  return {
+    get: (id: string) => entries.get(id),
+    values: () => entries.values(),
+  } as unknown as RTCStatsReport;
+}
+
 // The pin toggle is the tile's only aria-pressed button on these
 // fake shares (no stats reader), so scoping by sharer name finds it.
 function pinButtonFor(name: string): HTMLElement {
-  return screen
-    .getByText(name)
-    .closest("div")!
-    .querySelector("button[aria-pressed]") as HTMLElement;
+  return tileFor(name).querySelector("button[aria-pressed]") as HTMLElement;
 }
 
 // Two tiles can carry one name (a sharer's several streams, v7) —
@@ -429,6 +477,276 @@ describe("ShareTiles", () => {
       expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
       expect(screen.getByText("bold-lynx")).toBeTruthy();
       expect(screen.getByText("swift-heron")).toBeTruthy();
+    });
+  });
+
+  describe("remembered per-stream audio and stats across layout moves", () => {
+    it("muting one stream then pinning another keeps the muted stream silent", () => {
+      const shares: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      ];
+
+      render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+      // Mute bold-lynx, then pin swift-heron (grid → stage + strip).
+      fireEvent.click(
+        within(tileFor("bold-lynx")).getByRole("button", { name: "Mute" }),
+      );
+      fireEvent.click(pinButtonFor("swift-heron"));
+
+      const mutedTile = tileFor("bold-lynx");
+      const pinnedTile = tileFor("swift-heron");
+
+      expect(mutedTile.querySelector("video")!.muted).toBe(true);
+      expect(mutedTile.querySelector("video")!.volume).toBe(0);
+      expect(
+        within(mutedTile).getByRole("button", { name: "Unmute" }),
+      ).toBeTruthy();
+
+      expect(pinnedTile.querySelector("video")!.muted).toBe(false);
+      expect(pinnedTile.querySelector("video")!.volume).toBe(1);
+    });
+
+    it("preserves custom volumes across pin, strip, unmute-from-strip, and unpin", () => {
+      const shares: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      ];
+
+      render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+      // Set distinct volumes, mute bold-lynx, then pin swift-heron.
+      fireEvent.change(
+        within(tileFor("bold-lynx")).getByRole("slider", { name: "Volume" }),
+        { target: { value: "0.5" } },
+      );
+      fireEvent.click(
+        within(tileFor("bold-lynx")).getByRole("button", { name: "Mute" }),
+      );
+      fireEvent.change(
+        within(tileFor("swift-heron")).getByRole("slider", { name: "Volume" }),
+        { target: { value: "0.4" } },
+      );
+
+      fireEvent.click(pinButtonFor("swift-heron"));
+
+      // swift-heron keeps 0.4 on the stage.
+      expect(tileFor("swift-heron").querySelector("video")!.volume).toBeCloseTo(
+        gainFromVolume(0.4),
+      );
+      expect(
+        (
+          within(tileFor("swift-heron")).getByRole("slider", {
+            name: "Volume",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe("0.4");
+
+      // Unmuting bold-lynx from the strip (no slider) restores its
+      // remembered 0.5 volume instead of blasting back at 1.0.
+      fireEvent.click(
+        within(tileFor("bold-lynx")).getByRole("button", { name: "Unmute" }),
+      );
+
+      expect(tileFor("bold-lynx").querySelector("video")!.muted).toBe(false);
+      expect(tileFor("bold-lynx").querySelector("video")!.volume).toBeCloseTo(
+        gainFromVolume(0.5),
+      );
+
+      // Unpinning returns both to the grid with their exact slider positions.
+      fireEvent.click(pinButtonFor("swift-heron"));
+
+      expect(
+        (
+          within(tileFor("bold-lynx")).getByRole("slider", {
+            name: "Volume",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe("0.5");
+      expect(
+        (
+          within(tileFor("swift-heron")).getByRole("slider", {
+            name: "Volume",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe("0.4");
+    });
+
+    it("keeps a muted stream silent when the pinned stream stops and layout falls back to grid", () => {
+      const two: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      ];
+
+      const { rerender } = render(<ShareTiles shares={two} nameOf={nameOf} />);
+
+      fireEvent.click(
+        within(tileFor("bold-lynx")).getByRole("button", { name: "Mute" }),
+      );
+      fireEvent.click(pinButtonFor("swift-heron"));
+
+      // swift-heron stops sharing → stage+strip collapses back to grid.
+      rerender(<ShareTiles shares={[two[0]!]} nameOf={nameOf} />);
+
+      const survivor = tileFor("bold-lynx");
+
+      expect(survivor.querySelector("video")!.muted).toBe(true);
+      expect(survivor.querySelector("video")!.volume).toBe(0);
+      expect(
+        within(survivor).getByRole("button", { name: "Unmute" }),
+      ).toBeTruthy();
+    });
+
+    it("keeps a stream muted when promoted from strip to stage", () => {
+      const three: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+        { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
+      ];
+
+      render(<ShareTiles shares={three} nameOf={nameOf} />);
+
+      fireEvent.click(pinButtonFor("bold-lynx"));
+      fireEvent.click(
+        within(tileFor("swift-heron")).getByRole("button", { name: "Mute" }),
+      );
+      fireEvent.click(pinButtonFor("swift-heron"));
+
+      const promoted = tileFor("swift-heron");
+
+      expect(promoted.querySelector("video")!.muted).toBe(true);
+      expect(promoted.querySelector("video")!.volume).toBe(0);
+      expect(
+        within(promoted).getByRole("button", { name: "Unmute" }),
+      ).toBeTruthy();
+    });
+
+    it("keeps autoplay-refused tiles muted when one of them is pinned", async () => {
+      const shares: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      ];
+
+      // Refuse every unmuted play() attempt; allow muted ones.
+      Object.defineProperty(HTMLMediaElement.prototype, "play", {
+        configurable: true,
+        value: vi.fn(function (this: HTMLMediaElement) {
+          return this.muted
+            ? Promise.resolve()
+            : Promise.reject(
+                new DOMException("autoplay blocked", "NotAllowedError"),
+              );
+        }),
+      });
+
+      render(<ShareTiles shares={shares} nameOf={nameOf} />);
+      await act(async () => {});
+
+      expect(tileFor("bold-lynx").querySelector("video")!.muted).toBe(true);
+      expect(tileFor("swift-heron").querySelector("video")!.muted).toBe(true);
+
+      // Pinning should not unmute either tile.
+      fireEvent.click(pinButtonFor("swift-heron"));
+      await act(async () => {});
+
+      expect(tileFor("bold-lynx").querySelector("video")!.muted).toBe(true);
+      expect(tileFor("swift-heron").querySelector("video")!.muted).toBe(true);
+    });
+
+    it("tracks audio per stream when one sharer runs two concurrent streams (v7)", () => {
+      const twoOfLynx: WatchedShare[] = [
+        { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s2", video: {} as MediaStreamTrack },
+      ];
+
+      render(<ShareTiles shares={twoOfLynx} nameOf={nameOf} />);
+
+      const tiles = screen
+        .getAllByText("bold-lynx")
+        .map((chip) => chip.closest("div")!);
+
+      // Mute stream 1; set stream 2 to 0.6; pin stream 2.
+      fireEvent.click(
+        within(tiles[0]!).getByRole("button", { name: "Mute" }),
+      );
+      fireEvent.change(
+        within(tiles[1]!).getByRole("slider", { name: "Volume" }),
+        { target: { value: "0.6" } },
+      );
+      fireEvent.click(pinButtonForNth("bold-lynx", 1));
+
+      const list = screen.getByRole("list", { name: "Live screen shares" });
+      const row = list.firstElementChild as HTMLElement;
+      const stage = row.children[0] as HTMLElement;
+      const strip = row.children[1] as HTMLElement;
+
+      expect(stage.querySelector("video")!.muted).toBe(false);
+      expect(stage.querySelector("video")!.volume).toBeCloseTo(
+        gainFromVolume(0.6),
+      );
+      expect(strip.querySelector("video")!.muted).toBe(true);
+      expect(strip.querySelector("video")!.volume).toBe(0);
+    });
+
+    it("preserves open stats across pin/unpin (hidden while in the strip)", async () => {
+      const readA = vi
+        .fn()
+        .mockResolvedValue({ video: fakeStatsReport(1280, 720) });
+      const readB = vi
+        .fn()
+        .mockResolvedValue({ video: fakeStatsReport(1920, 1080) });
+      const shares: WatchedShare[] = [
+        {
+          peerId: "bbbb",
+          shareId: "s-bbbb",
+          video: {} as MediaStreamTrack,
+          readStats: readA,
+        },
+        {
+          peerId: "cccc",
+          shareId: "s-cccc",
+          video: {} as MediaStreamTrack,
+          readStats: readB,
+        },
+      ];
+
+      render(<ShareTiles shares={shares} nameOf={nameOf} />);
+
+      fireEvent.click(
+        within(tileFor("bold-lynx")).getByRole("button", {
+          name: "Stream stats",
+        }),
+      );
+      fireEvent.click(
+        within(tileFor("swift-heron")).getByRole("button", {
+          name: "Stream stats",
+        }),
+      );
+      await act(async () => {});
+
+      expect(screen.getByText("1280 × 720")).toBeTruthy();
+      expect(screen.getByText("1920 × 1080")).toBeTruthy();
+
+      // Pin swift-heron: its stats stay open on stage; bold-lynx's
+      // stats hide while minimized in the strip.
+      fireEvent.click(
+        within(tileFor("swift-heron")).getByRole("button", { name: "Pin" }),
+      );
+      await act(async () => {});
+
+      expect(screen.getByText("1920 × 1080")).toBeTruthy();
+      expect(screen.queryByText("1280 × 720")).toBeNull();
+
+      // Unpin swift-heron: bold-lynx returns to the grid and its stats
+      // come back open.
+      fireEvent.click(
+        within(tileFor("swift-heron")).getByRole("button", { name: "Unpin" }),
+      );
+      await act(async () => {});
+
+      expect(screen.getByText("1280 × 720")).toBeTruthy();
+      expect(screen.getByText("1920 × 1080")).toBeTruthy();
     });
   });
 });
