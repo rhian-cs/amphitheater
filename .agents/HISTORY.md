@@ -7519,3 +7519,21 @@ maintainer ruling):
   audio across `joined → reconnecting → joined` and server-restart
   `watched` gap).
 
+## 2026-12-11 · v0.5.1 released: per-stream tile audio and stats prefs survive layout moves and reconnects
+
+Single-slice patch release carrying `b805851` (lifted per-stream tile
+audio and stats preferences into `RoomLive`'s `useRoomTilePrefs` and
+unified `RoomStatus` across `joined`/`reconnecting`). All six
+package.jsons bumped 0.5.0 → 0.5.1 together (root, server, client,
+shared, e2e, docs; lockfile untouched); layer Cargo stays its own
+0.2.0. Curated notes at `.github/release-notes/v0.5.1.md` (wins over
+`--generate-notes`). `PROTOCOL_VERSION` still 7, layer protocol still
+1; server health reads `pkg.version` → `0.5.1`. Records and versions
+only — no code change.
+
+Gates measured on the release tree before tagging: server 223/223,
+client 560/560, typecheck PASS, lint PASS (six pre-existing warnings,
+0 errors), client + server build green; e2e not re-run (last green
+14/14 at `780b6bf`); layer untouched (57 green at `010812a`). Tag
+`v0.5.1` + push at the maintainer's explicit request (2026-12-11);
+rule 8 otherwise unchanged.

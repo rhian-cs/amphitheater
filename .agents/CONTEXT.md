@@ -190,18 +190,13 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (v0.5.0 release tree, 2026-12-01):
-server 223 (188 at the v0.4.1 release tree; the bearer/M2 suites
-went with their subject at DR6; instance/shell/notice/bridge suites
-DR3–DR5; desktop suite DR2; chat and multi-share since),
-client 535 (514 on main after MS5; +16 for BL3's launch, +5 for BL4's),
+Gate counts at last full run (v0.5.1 release tree, 2026-12-11):
+server 223, client 560 (535 at v0.5.0; +25 for `b805851` per-stream
+tile audio/stats prefs and `RoomStatus` reconnect stability),
 typecheck + lint green (six pre-existing warnings, 0 errors),
-browser e2e 14/14 (measured at the multi-share tip `780b6bf`; BL
-added no e2e — the release commit adds version strings and records
-only); layer cargo suites green (57) and untouched. One flake, on
-the first run only: an unhandled error vitest caught in
-`SettingsPage.test.tsx` (all 535 still passed), absent from ten
-re-runs — HISTORY's v0.5.0 entry has it.
+client + server build green; browser e2e 14/14 (last measured at
+the multi-share tip `780b6bf`; not re-run on this records-and-versions
+commit); layer cargo suites green (57) and untouched.
 **2026-11-30: multi-share series (MS, plan at `.scratch/MULTI-SHARE.md`;
 branch `multi-share`, worktree `multi-share/`) — MS1 (`e3ae5b3`, wire +
 server, protocol v7), MS2 (`fab897f`, a tile per share), MS3a
@@ -350,6 +345,15 @@ packages at 0.5.0; layer Cargo its own 0.2.0. Notes at
 `.github/release-notes/v0.5.0.md`. The BL Windows rows: the
 maintainer tested the launch on Windows before the tag (2026-12-01);
 the CAPTURE-CHECKLIST boxes are theirs to tick.**
+**v0.5.1 released 2026-12-11: single-slice bugfix (`b805851`) —
+per-stream viewer tile preferences (mute, remembered audible volume,
+stats-panel open) lifted to `RoomLive`'s `useRoomTilePrefs` (keyed by
+`shareId`, in memory per room tab) and `RoomStatus` unified across
+`joined`/`reconnecting`, so mute/volume/stats/pins survive pin/unpin,
+stage↔strip moves, reconnect blips, and server-restart republishes
+under the same `shareId`. Client-only: no wire or protocol change
+(still v7; layer protocol still 1). All six package.jsons at 0.5.1;
+layer Cargo its own 0.2.0. Notes at `.github/release-notes/v0.5.1.md`.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
