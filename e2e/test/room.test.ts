@@ -893,16 +893,32 @@ test("a webcam share arrives as a live tile on another page", async ({
 });
 
 /**
- * No camera to reach: this Chromium has mediaDevices (localhost is a
- * secure context) but no device, so getUserMedia refuses with
- * NotFoundError — the tab says so honestly, Start sharing stays
- * disabled, and the screen tab is one click back. (A browser with no
- * mediaDevices at all reads the unsupported line instead — pinned in
- * the unit tests.) Nothing is stranded.
+ * No camera to reach: getUserMedia refuses with NotFoundError, the one
+ * a machine without a camera produces — INJECTED, because whether this
+ * machine has a camera is not the test's business (it once relied on
+ * headless Chromium finding no device; on 2026-12-26 a webcam was
+ * plugged in for the checklist rows and Chromium could not open it —
+ * NotReadableError, the failed line, correctly). The tab says so
+ * honestly, Start sharing stays disabled, and the screen tab is one
+ * click back. (A browser with no mediaDevices at all reads the
+ * unsupported line instead — pinned in the unit tests.) Nothing is
+ * stranded.
  */
 test("no camera here: the webcam tab says so, and Start sharing waits", async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          Promise.reject(
+            new DOMException("Requested device not found", "NotFoundError"),
+          ),
+      },
+      configurable: true,
+    });
+  });
+
   await page.goto("/");
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
