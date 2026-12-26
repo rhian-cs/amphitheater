@@ -41,13 +41,14 @@ with **(you)** next to your own entry.
 
 ## Sharing your screen
 
-Hit **Share your screen** and a small dialog appears with the two
-choices that used to be easy to forget — make them and hit **Start
-sharing**. Your browser then asks what to capture — a whole screen,
-a window, or a browser tab.
+Hit **Start sharing** and a small dialog appears with two tabs:
+**Share your screen**, where it opens, and **Share webcam**. On the
+screen tab are the two choices that used to be easy to forget — make
+them and hit **Start sharing**. Your browser then asks what to
+capture — a whole screen, a window, or a browser tab.
 Picking a **tab or screen with audio** is the whole trick to watch
 parties: viewers hear exactly what the shared surface is playing. A
-microphone is never part of the capture.
+microphone is never part of the capture — of either kind.
 
 The first choice is a **quality** preset — it sets what the capture
 aims for and the upload it promises:
@@ -71,8 +72,8 @@ included, where dropping a preset is the first thing to try — and
 **Cancel** (or a click outside the dialog) closes it cleanly. To stop
 one stream, use the **Stop sharing** button on its tile — or the stop
 bar your browser shows; both do the same thing. The header's button
-never stops anything: with a stream live it reads **Share more
-screens**.
+never stops anything: it reads **Start sharing** whether or not a
+stream is live, and every start opens the dialog afresh.
 
 Each of your streams appears as a dimmed tile labeled **Your Stream**
 — with several, **Your Stream · 2** and so on. It's your local
@@ -80,12 +81,39 @@ preview (a mirror, not something you watch), dimmed so it doesn't
 compete with the real audience view.
 
 Several streams at once: share a screen and a window together, say —
-up to five per person. Every stream is its own tile for everyone,
-with its own quality and app-audio picks, and stops from its own
-tile. At the limit the header button reads **Stream limit reached**
-until a Stop frees a slot. If a start fails while another stream is
-live, the red line shows under the header and the button reads **Try
-again** — the live stream is untouched.
+up to five per person, webcam included. Every stream is its own tile
+for everyone, with its own quality and app-audio picks, and stops
+from its own tile. At the limit the header button reads **Stream limit
+reached** until a Stop frees a slot. If a start fails while another
+stream is live, the red line shows under the header and the button
+reads **Try again** — the live stream is untouched.
+
+## Sharing your webcam
+
+The dialog's second tab, **Share webcam**, is for your face. Pick it
+and the browser asks for the camera once — allow it for this site. A
+live preview appears in the dialog, mirrored the way a bathroom
+mirror is, and **Start sharing** unlocks once it's rolling.
+
+Your camera is on exactly while that tab is showing. Stepping back
+to **Share your screen**, hitting **Cancel** or Escape all switch
+it off at once — the browser's camera light goes out with it — and
+confirming hands the same stream to the room; nothing is asked twice.
+
+It's video only, at 720p / 30 fps, from whichever camera your browser
+picks by default (choose that in the browser's own settings, not
+here). No microphone is ever asked for — the same rule as the screen:
+the sound of what's shared, never a mic. For a watch party with a
+face, share the screen with its sound and the webcam alongside: two
+tiles, and your viewers get both.
+
+Your camera shows on your side as a dimmed, mirrored tile labeled
+**Your Camera** — with several, **Your Camera · 2** and so on.
+Viewers see it the right way round, as a plain stream, with the same
+**Stop sharing** on its tile as any other. If the browser declines
+the camera or can't find one, the tab says so and offers **Try
+again**; the room is untouched, and **Share your screen** is one
+click back.
 
 ## Watching
 

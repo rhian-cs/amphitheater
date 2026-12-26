@@ -28,9 +28,9 @@ docker run -d --rm --name amphitheater --network host \
 ```
 
 Open `http://127.0.0.1:3000` — the first login screen becomes the
-setup screen (more on that below). Screen capture requires a secure
-context, so sharing works from `localhost` now; anything off-machine
-needs the HTTPS setup below.
+setup screen (more on that below). Screen and camera capture require
+a secure context, so sharing works from `localhost` now; anything
+off-machine needs the HTTPS setup below.
 
 Done tasting? `docker rm -f amphitheater` and nothing is left.
 

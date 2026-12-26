@@ -7723,3 +7723,56 @@ the old content unchanged) and **Share webcam**. Client-only still.
   warnings, 0 errors), server 223/223, client 620/620, e2e 16/16.
   CONTEXT: the header/dialog clause and the gate counts. Nothing
   committed — awaiting review.
+
+## 2026-12-26 · WC4: the refusal paths in e2e, and the docs catch up
+
+Webcam series, slice 4 (plan `.scratch/WEBCAM.md`; WC3 `785ae84`). No
+product code changes — the last building slice proves the refusals
+across the served build and brings every sentence that named the old
+button up to date. WC5 (the wire's `source` field) stays deferred to
+the maintainer.
+
+- E2E **18/18** (16 + 2), both in `e2e/test/room.test.ts`: "a
+  declined camera is the tab's state, not the room's" — the injected
+  `getUserMedia` counts its calls and refuses with `NotAllowedError`;
+  the screen tab asked nothing, the webcam tab asked once, the denied
+  line is in the panel, Start sharing disabled, Try again asks again
+  and lands on the same line, and after Cancel there is no alert
+  anywhere and the header is a plain enabled start. "cancel, Escape,
+  and a step back to the screen all release the camera" — the track
+  is read straight off the stream the injected call handed over: live
+  under the preview, `ended` after each of the three exits, the
+  screen's choices back on the step back. The test's own first draft
+  forgot that a tab switch is not a close — its third header click
+  met the still-open dialog (strict mode, two "Start sharing"), and
+  the event trace showed the app right the whole way. The stale WC3
+  comment ("headless Chromium has no mediaDevices") is corrected in
+  place.
+- Docs: `docs/usage.md` — the "Sharing your screen" intro names the
+  two tabs; a new "## Sharing your webcam" section (video only,
+  720p/30, the browser's default camera, the camera on exactly while
+  the tab shows, Try again on a refusal, face + game sound = a screen
+  with app audio plus a camera); the header sentence now says
+  Start sharing reads the same with a stream live; "up to five per
+  person, webcam included". `README.md` — the tagline gains the
+  webcam and a "Webcam, video only" bullet. `docs/index.md` — the
+  tagline and the first feature card. `docs/what-is-amphitheater.md`
+  — step 3 and the "Screen audio only" bullet ("a webcam share is
+  video, nothing else" — the mic rule stays absolute).
+  `docs/architecture/screensharing.md` — "video alone, no audio track
+  of its own". `docs/getting-started/docker.md` — screen AND camera
+  capture need a secure context. Every mic sentence in the repo still
+  says never, and now says it about the camera too.
+- Checklist (`.scratch/CAPTURE-CHECKLIST.md`, the hand-run one): every
+  row that quoted "Share your screen" as the header or "Share more
+  screens" now quotes Start sharing; the capture-failed quote follows
+  the new copy; a "Webcam" section with the hardware rows that cannot
+  run headless — the first-run prompt, Block → site settings, the OS
+  indicator's stop → the dead-end line (WC1's ended-track test), an
+  unplug mid-share, the light on tab-back, the Safari gesture row,
+  Android and iOS front cameras, 360 px, and the mirror seen from a
+  second browser.
+- Gates on the slice tree: typecheck PASS (docs package included),
+  lint PASS (six pre-existing warnings, 0 errors), server 223/223,
+  client 620/620, e2e 18/18, docs build green. CONTEXT's gate counts
+  updated. Nothing committed — awaiting review.

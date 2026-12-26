@@ -197,11 +197,14 @@ typecheck + lint green (six pre-existing warnings, 0 errors),
 client + server build green; browser e2e 14/14 (last measured at
 the multi-share tip `780b6bf`; not re-run on this records-and-versions
 commit); layer cargo suites green (57) and untouched.
-**2026-12-26, webcam series WC3 tree (branch `webcam`):** server 223,
+**2026-12-26, webcam series WC4 tree (branch `webcam`):** server 223,
 client 620 (560 + 15 WC1 + 5 WC2 + 15 WC3 dialog tests + 25 of test
 copy churn), typecheck + lint green (six pre-existing warnings, 0
-errors), **browser e2e 16/16** (14 + the webcam path and the no-camera
-path, both in `e2e/test/room.test.ts`).
+errors), **browser e2e 18/18** (14 + the webcam path, the no-camera
+path, the declined-camera path and the three camera releases — all
+four in `e2e/test/room.test.ts`), docs build green; `docs/usage.md`
+carries a "Sharing your webcam" section and the mic rule now names the
+camera too.
 **2026-11-30: multi-share series (MS, plan at `.scratch/MULTI-SHARE.md`;
 branch `multi-share`, worktree `multi-share/`) — MS1 (`e3ae5b3`, wire +
 server, protocol v7), MS2 (`fab897f`, a tile per share), MS3a

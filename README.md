@@ -5,9 +5,9 @@
 # Amphitheater
 
 A very small, self-hosted screen sharing app. Share your screen — and
-its sound — to a room; everyone with the link watches in their
-browser. Screen audio only: microphone capture does not exist in this
-app, anywhere.
+its sound — or your webcam, to a room; everyone with the link watches
+in their browser. Screen audio only: microphone capture does not exist
+in this app, anywhere — a webcam is video, nothing more.
 
 - **SFU fan-out** — each sharer uploads once, the server relays a copy
   per viewer
@@ -15,6 +15,8 @@ app, anywhere.
 - **Room chat** — an ephemeral text channel beside the stage: Enter
   to send, a badge for what you missed, nothing stored anywhere
 - **Share profiles** — six quality presets from 720p30 to 1440p60
+- **Webcam, video only** — a mirrored preview, 720p30, never a
+  microphone; the camera is on only while you're looking at its tab
 - **Sound-on tiles** with per-tile volume, fullscreen, and
   picture-in-picture; pin any number of shares to the spotlight
 - **Accounts with closed registration** — the first login creates the
