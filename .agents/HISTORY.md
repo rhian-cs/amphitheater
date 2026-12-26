@@ -7537,3 +7537,68 @@ client 560/560, typecheck PASS, lint PASS (six pre-existing warnings,
 14/14 at `780b6bf`); layer untouched (57 green at `010812a`). Tag
 `v0.5.1` + push at the maintainer's explicit request (2026-12-11);
 rule 8 otherwise unchanged.
+
+## 2026-12-26 · WC1: camera capture (video only) + the preview holder — logic, no UI
+
+Webcam sharing, slice 1 of the WC series (plan `.scratch/WEBCAM.md`;
+branch `webcam`, worktree `webcam/`, off `main` at `0e31b52`). The
+maintainer ruled the plan's decisions on 2026-12-26: **D1 the webcam is
+VIDEO ONLY** (rule 9 stands; its wording gains the clause), D2 header
+reads "Start sharing" idle and live, D3 one fixed 720p30 profile, D4 own
+tile "Your Camera", **D5 the preview IS mirrored** (over the "no
+mirroring" recommendation) with D5b taken by default — the own camera
+tile mirrors too, so nothing flips at start; viewers see the
+unmirrored frames (a local CSS transform) — D6 the browser's default
+camera, D7 viewer copy source-neutral (no wire change); D8 (which tab
+Try again opens after a failed camera start) unruled → its
+recommendation, the screen tab. Recorded here because CONTEXT has no
+decisions section — this log is where dated rulings live.
+
+- `client/src/media/cameraCapture.ts`: `CAMERA_PROFILE` =
+  `SHARE_PROFILES["720p30"]`; `captureCamera` — the client's ONE
+  `getUserMedia`, `{ video: CAMERA_PROFILE.capture, audio: false }`,
+  made BEFORE the first await (a click's gesture is still live; never
+  from an effect — StrictMode double-runs those); a stream with no
+  live video track has its tracks stopped and fails; every refusal is a
+  `CameraCaptureError` with a copy-ready code — `denied`
+  (NotAllowedError / the old PermissionDeniedError: dismissed or
+  blocked; never `capture-cancelled`, the camera tab ASKED for it),
+  `no-camera` (NotFoundError / DevicesNotFoundError), `failed`
+  (everything else — the lookup is `Object.hasOwn`, so a rejection
+  named "toString" is a failure), `unsupported` (no `getUserMedia` —
+  insecure context, headless Chromium).
+- `client/src/media/useCameraPreview.ts`: holds the camera for a
+  pre-share preview. `request()` (no-op while one is in flight — one
+  prompt at a time; the Try again after a refusal), `release()` (stops
+  the held tracks, abandons a pending request), `take()` (hands the
+  LIVE stream to the share pipeline and forgets it WITHOUT stopping —
+  otherwise the dialog's unmount cleanup would end the tracks before
+  `start()` published them: ROOM6's `InvalidStateError: track ended`
+  lesson). A capture settling for a released/superseded generation is
+  stopped on arrival, never adopted (useScreenShares' rule — here it is
+  the camera light that would stay on). An `ended` track while ready →
+  `failed`, never an automatic re-request. Unmount puts everything down
+  unless taken. Nothing imports it yet but tests (the MS3a precedent);
+  the tabs/panel UI is WC3.
+- Verified on the way: helmet 8.3.0 ships no Permissions-Policy
+  middleware and `server/src/app.ts` sets none, so the camera is not
+  blocked on the served build — the series stays client-only; nothing
+  requires an audio producer server-side, so a video-only share is
+  already legal.
+- Tests: `cameraCapture.test.ts` (21 — the first pins `audio: false`,
+  rule 9's test), `useCameraPreview.test.tsx` (19 — ownership: release,
+  late arrivals, take, unmount, ended, every refusal).
+- Paper: CONTEXT "What this is" + the mic hard limit + the client media
+  list; AGENTS rule 9's clause.
+- Gates on the slice tree: typecheck PASS, lint PASS (the six
+  pre-existing warnings, 0 errors), server 223/223, client 600/600
+  (560 + 40); e2e not re-run (no reachable change). Noted, not fixed
+  (one topic per change): one `pnpm test` run hit 3 unhandled
+  rejections — `ReferenceError: window is not defined` from
+  `LayerStatusCard.tsx`'s `runProbe` `setState` landing after
+  `SettingsPage.test.tsx`'s jsdom teardown. Untouched by this slice; not
+  reproduced in 4 root runs on main, 4 on webcam, 10 isolated client
+  runs, 20 isolated SettingsPage runs — a load-dependent race. The fix
+  is a one-liner there (ignore a probe that settles after unmount) if
+  the maintainer wants it as its own slice.
+- Nothing committed — awaiting review.
