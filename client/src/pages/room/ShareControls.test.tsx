@@ -42,7 +42,7 @@ describe("ShareControls (D4: the single share button)", () => {
   it("offers the share action while idle", () => {
     renderControls();
 
-    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
     expect(onStart).toHaveBeenCalledTimes(1);
   });
@@ -64,21 +64,22 @@ describe("ShareControls (D4: the single share button)", () => {
     expect(onStart).not.toHaveBeenCalled();
   });
 
-  it("offers Share more screens with a stream live — and no Stop here (v7)", () => {
+  it("reads Start sharing with a stream live too — one button, no Stop here (D2)", () => {
     renderControls(live(1));
 
-    const button = screen.getByRole("button", { name: "Share more screens" });
+    const button = screen.getByRole("button", { name: "Start sharing" });
 
     // The next start is its own pre-share dialog: the pickers open
-    // afresh, so a second stream picks its own quality and app audio.
+    // afresh, so a second stream picks its own quality and app audio
+    // — or a webcam. The button never says "more" (ruled 2026-12-26).
     fireEvent.click(button);
 
     expect(onStart).toHaveBeenCalledTimes(1);
     // Stopping is per tile (SelfTile) — the header never ends a stream.
     expect(screen.queryByRole("button", { name: "Stop sharing" })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Share your screen" }),
-    ).toBeNull();
+      screen.getAllByRole("button", { name: "Start sharing" }),
+    ).toHaveLength(1);
   });
 
   it("offers the retry after a failure", () => {
@@ -89,15 +90,13 @@ describe("ShareControls (D4: the single share button)", () => {
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  it("offers the retry beside a live stream — the failure outranks Share more screens", () => {
+  it("offers the retry beside a live stream — the failure outranks the start", () => {
     renderControls({ ...live(1), failure: "share-limit-reached" });
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByRole("button", { name: "Share more screens" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start sharing" })).toBeNull();
   });
 
   it("disables with the limit copy at the cap, number-free", () => {

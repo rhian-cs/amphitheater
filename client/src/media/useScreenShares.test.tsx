@@ -605,11 +605,10 @@ describe("a held stream — the dialog's camera (WC2)", () => {
 
     // The seam hands back the held stream ITSELF — the pipeline
     // adopts it, never a fresh capture (no picker, no prompt).
-    const { capture } = starter.mock.calls[0]?.[2] as {
-      capture: () => Promise<MediaStream>;
-    };
+    const deps = starter.mock.calls[0]?.[2] as
+      { capture: () => Promise<MediaStream> } | undefined;
 
-    await expect(capture()).resolves.toBe(held);
+    await expect(deps?.capture()).resolves.toBe(held);
     expect(result.current.shares).toEqual([
       { shareId: "share-1", stream: share.stream, source: "camera" },
     ]);
@@ -683,13 +682,14 @@ describe("toShareControl (the header button's rule, v7)", () => {
     source: "screen" as const,
   }));
 
-  it("reads the rule in order: attempt, cap, failure, live, idle", () => {
+  it("reads the rule in order: attempt, cap, failure, idle — live or not (D2)", () => {
     expect(
       toShareControl({ attempting: false, failure: null, shares: [] }),
     ).toEqual({ kind: "idle" });
+    // A live stream changes nothing: the button is Start sharing still.
     expect(
       toShareControl({ attempting: false, failure: null, shares: live }),
-    ).toEqual({ kind: "more" });
+    ).toEqual({ kind: "idle" });
     expect(
       toShareControl({
         attempting: false,
@@ -717,13 +717,13 @@ describe("toShareControl (the header button's rule, v7)", () => {
         shares: five,
       }),
     ).toEqual({ kind: "limit" });
-    // One short of the cap is still a start.
+    // One short of the cap is still a start — idle, like every non-cap state.
     expect(
       toShareControl({
         attempting: false,
         failure: null,
         shares: five.slice(0, 4),
       }),
-    ).toEqual({ kind: "more" });
+    ).toEqual({ kind: "idle" });
   });
 });

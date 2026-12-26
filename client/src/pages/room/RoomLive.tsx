@@ -1,4 +1,5 @@
 import type { RoomView } from "@amphi/shared/rooms";
+import { CAMERA_PROFILE } from "../../media/cameraCapture";
 import { SHARE_PROFILES, shareProfileStorage } from "../../media/shareProfile";
 import { useStoredValue } from "../../useStoredValue";
 import { useScreenShares } from "../../media/useScreenShares";
@@ -12,6 +13,7 @@ import { useRoomRenameSync } from "./useRoomRenameSync";
 import { useRoomChat } from "./useRoomChat";
 import { useRoomTilePrefs } from "./useRoomTilePrefs";
 import { useShareSurvival } from "./useShareSurvival";
+import type { ShareIntent } from "./ShareDialog";
 
 /** RoomLive: the room exists (REST checked) — now live in it via ws. */
 export function RoomLive({ room }: { room: RoomView }) {
@@ -67,6 +69,23 @@ export function RoomLive({ room }: { room: RoomView }) {
     republish,
   });
 
+  // The composition root translates the dialog's intent (WC3). A
+  // camera arrives as a HELD stream — the one the dialog previewed,
+  // taken unstopped — under the one fixed camera profile (D3); a
+  // screen runs the picker inside the confirm click with the stored
+  // profile and the app-audio choice. Two flat statements, one start.
+  const startShare = (intent: ShareIntent): void => {
+    if (intent.source === "camera") {
+      start(CAMERA_PROFILE, { source: "camera", stream: intent.stream });
+      return;
+    }
+
+    start(SHARE_PROFILES[profileId], {
+      audio: audio.selection,
+      bridge: layer.bridge ?? undefined,
+    });
+  };
+
   return (
     <main className="flex min-h-0 w-full flex-1 flex-col">
       <RoomStatus
@@ -78,12 +97,7 @@ export function RoomLive({ room }: { room: RoomView }) {
         sharing={sharing}
         watched={watched}
         tilePrefs={tilePrefs}
-        onStartShare={() =>
-          start(SHARE_PROFILES[profileId], {
-            audio: audio.selection,
-            bridge: layer.bridge ?? undefined,
-          })
-        }
+        onStartShare={startShare}
         onStopShare={sharing.stop}
         onCancelShare={cancel}
         shareProfileId={profileId}

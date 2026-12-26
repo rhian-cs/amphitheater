@@ -7645,3 +7645,81 @@ before WC3.
   warnings, 0 errors), server 223/223, client 605/605 (600 + 5); e2e
   not re-run (no reachable change). CONTEXT: the `useScreenShares` and
   SelfTile clauses. Nothing committed — awaiting review.
+
+## 2026-12-26 · WC3: the visible feature — tabs, the webcam panel, "Start sharing"
+
+Webcam series, slice 3 (plan `.scratch/WEBCAM.md`; WC1 `0b64d2c`, WC2
+`5139872`). The feature a person can click: the header reads **Start
+sharing** with or without a stream live (D2 — `toShareControl` loses
+its `more` kind, `actionMore` is deleted), and the pre-share dialog
+grows two ARIA tabs, **Share your screen** (the default on every open,
+the old content unchanged) and **Share webcam**. Client-only still.
+
+- `ShareDialog.tsx`: `role="tablist"` + two `role="tab"` buttons
+  (roving `tabIndex`, `aria-selected`/`aria-controls`, one
+  `role="tabpanel"`) with MANUAL activation — ←/→ move focus, the
+  click (what Enter/Space fire on a native button) activates — so an
+  arrow key never turns a camera on. The tab handler is one line of
+  policy: `next === "camera" ? camera.request() : camera.release();
+  setTab(next)`. `useCameraPreview()` lives in the dialog (mounted only
+  while open). The confirm **takes** the stream and hands back
+  `ShareIntent = { source: "screen" } | { source: "camera"; stream }`;
+  the unmount that follows leaves the taken tracks alone (ROOM6).
+  Cancel, Escape and the backdrop now release the camera on the spot,
+  not only when the parent unmounts — the cleanup stays as backstop.
+- `WebcamPanel.tsx` (new, presentational): the requesting line, the
+  MIRRORED preview (D5; `-scale-x-100` on the `<video>` alone), and a
+  `role="status"` line + Try again on every dead end through a typed
+  `DEAD_END_KEYS` map (the `ERROR_COPY_KEYS` pattern — a template key
+  cannot reach `noCamera`, the tests caught it). Start sharing is
+  disabled unless the preview is live; no quality picker and no app
+  audio on this tab (D3).
+- Threading: `ShareDialog.onConfirm(intent)` → `RoomHeader.onStart` →
+  `RoomStatus.onStartShare` → `RoomLive.startShare`: a camera is
+  `start(CAMERA_PROFILE, { source: "camera", stream })`, a screen is
+  the picker inside the confirm click with the stored profile and the
+  app-audio choice. `ERROR_COPY_KEYS` untouched.
+- Copy (D7, viewer side source-neutral — nothing on the wire says the
+  kind): `watch.tileLabel` "{{name}}'s stream", `watch.listLabel`
+  "Live streams", `waiting.body` "When someone starts sharing…",
+  `errors.capture-failed` "Capture didn't start — try again." New:
+  `dialog.{tabsLabel,tabScreen,tabCamera}`, `camera.{requesting,
+  denied,noCamera,failed,unsupported,retry}`. D8 stands as built:
+  the header's Try again reopens on the screen tab (no new state).
+- Tests: +15 in `ShareDialog.test.tsx`, one per §A invariant — no
+  request on open; the tab's click asks once with `audio: false` and
+  swaps the panel; arrows move focus without asking; the preview is
+  mirrored, named, and unlocks Start; each refusal is the TAB's state
+  with a working Try again; no API → unsupported; Cancel/Escape/
+  backdrop/tab-back each stop the tracks; confirm hands over WITHOUT
+  stopping and survives the unmount; the screen tab confirms as a
+  screen; every open starts on the screen tab. Copy churn across
+  ShareControls/RoomStatus/ShareTiles/ShareTile tests.
+- E2E **16/16** (14 + 2): "a webcam share arrives as a live tile on
+  another page" — `getUserMedia` injected like `getDisplayMedia`, the
+  constraints read back off the call (`audio === false`), no call on
+  open, the dialog and both tabs MEASURED to fit the 360 px viewport,
+  preview → Start sharing → "Your Camera" → a viewer's "Live streams"
+  tile actually receiving → Stop removes it; "no camera here" — the
+  tab says so and Start sharing waits. Every existing header lookup
+  follows the copy, and the dialog's confirm is scoped to the dialog
+  (two buttons share the name).
+- Two corrections on the record. (1) WC2's gate note said "six
+  pre-existing warnings" — there were SEVEN: `useScreenShares.test.tsx`
+  carried a new `no-unsafe-optional-chaining` warning (a destructuring
+  off `calls[0]?.[2]`); fixed here, back to six. (2) The plan assumed
+  headless Chromium ships no `mediaDevices`; it does (localhost is a
+  secure context) and `getUserMedia` refuses with `NotFoundError`, so
+  the no-camera e2e pins the `no-camera` line; `unsupported` is the
+  unit tests' to pin. Also a lesson: an e2e helper that RETURNS a
+  locator is not an action — `await confirmShare(page)` clicked
+  nothing, five runs of "the click does nothing" said so, and only
+  the trace (no click recorded between the two expectations) showed
+  it. The helper now clicks. (3) WC2's prose here and in its commit
+  says "nine `source: \"screen\"` literals across five test files" —
+  the diff carries thirteen across six (the extra four were the
+  multi-line `LiveShare` literals typecheck found after the grep).
+- Gates on the slice tree: typecheck PASS, lint PASS (six pre-existing
+  warnings, 0 errors), server 223/223, client 620/620, e2e 16/16.
+  CONTEXT: the header/dialog clause and the gate counts. Nothing
+  committed — awaiting review.

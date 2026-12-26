@@ -14,6 +14,7 @@ import type { RoomChat } from "./useRoomChat";
 import type { RoomTilePrefs } from "./useRoomTilePrefs";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import { ShareTiles } from "./ShareTiles";
+import type { ShareIntent } from "./ShareDialog";
 
 import type { LayerConnectProps } from "./LayerConnect";
 
@@ -75,7 +76,7 @@ export function RoomStatus({
   watched: readonly WatchedShare[];
   /** Per-stream mute, volume, and stats-open state (owned by RoomLive). */
   tilePrefs: RoomTilePrefs;
-  onStartShare: () => void;
+  onStartShare: (intent: ShareIntent) => void;
   /** Ends ONE of this peer's own streams — a tile's Stop button. */
   onStopShare: (shareId: string) => void;
   onCancelShare: () => void;
@@ -220,7 +221,7 @@ function JoinedRoom({
   onShareProfileChange: (id: ShareProfileId) => void;
   watched: readonly WatchedShare[];
   tilePrefs: RoomTilePrefs;
-  onStartShare: () => void;
+  onStartShare: (intent: ShareIntent) => void;
   onStopShare: (shareId: string) => void;
   onCancelShare: () => void;
   audio?: ShareAudioPickerProps;

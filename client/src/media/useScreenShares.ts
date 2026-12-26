@@ -44,12 +44,13 @@ export type ShareFailureCode = Exclude<ShareErrorCode, "capture-cancelled">;
  * copy — the server refuses a sixth regardless, so the client says
  * so before the picker), the last failure (Try again, even beside a
  * live stream — a second start that failed is the user's to retry),
- * then live (Share more screens) or idle (Share your screen). */
+ * then idle — Start sharing, with or without a live stream (D2,
+ * 2026-12-26: the button no longer says "more"; the next stream
+ * is its own pre-share dialog, where a screen or a webcam is chosen). */
 export type ShareControl =
   | { kind: "starting" }
   | { kind: "limit" }
   | { kind: "failed"; code: ShareFailureCode }
-  | { kind: "more" }
   | { kind: "idle" };
 
 /** The slice of the session the UI reads: the controls' rule, the
@@ -64,7 +65,7 @@ export function toShareControl(session: ShareSessionView): ShareControl {
   if (session.shares.length >= MAX_SHARES_PER_PEER) return { kind: "limit" };
   if (session.failure) return { kind: "failed", code: session.failure };
 
-  return session.shares.length > 0 ? { kind: "more" } : { kind: "idle" };
+  return { kind: "idle" };
 }
 
 /** A start attempt must settle within this, or the watchdog fails it.

@@ -107,7 +107,7 @@ describe("ShareTiles", () => {
     const { container } = render(
       <ShareTiles shares={shares} nameOf={nameOf} />,
     );
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
 
     expect(list.tagName).toBe("DIV");
     // <video> gets no ARIA role in jsdom — count the elements.
@@ -137,7 +137,7 @@ describe("ShareTiles", () => {
 
     fireEvent.click(pinButtonFor("bold-lynx"));
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
     // list → wrapper row (stage + strip) so the strip can flip
     // side/bottom on the container query.
     const row = list.firstElementChild as HTMLElement;
@@ -170,7 +170,7 @@ describe("ShareTiles", () => {
     // bold-lynx stops sharing; the stale pin must not linger.
     rerender(<ShareTiles shares={[two[1]]} nameOf={nameOf} />);
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
 
     expect(list.style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
     expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
@@ -188,7 +188,7 @@ describe("ShareTiles", () => {
     fireEvent.click(pinButtonFor("bold-lynx"));
     fireEvent.click(pinButtonFor("swift-heron"));
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
     const row = list.firstElementChild as HTMLElement;
     const stage = row.children[0] as HTMLElement;
     const strip = row.children[1] as HTMLElement;
@@ -223,7 +223,7 @@ describe("ShareTiles", () => {
     fireEvent.click(pinButtonFor("swift-heron"));
     fireEvent.click(pinButtonFor("bold-lynx")); // unpin
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
     const row = list.firstElementChild as HTMLElement;
     const stage = row.children[0] as HTMLElement;
     const strip = row.children[1] as HTMLElement;
@@ -251,7 +251,7 @@ describe("ShareTiles", () => {
       <ShareTiles shares={[three[1], three[2]]} nameOf={nameOf} />,
     );
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
     const row = list.firstElementChild as HTMLElement;
     const stage = row.children[0] as HTMLElement;
     const strip = row.children[1] as HTMLElement;
@@ -271,7 +271,7 @@ describe("ShareTiles", () => {
     fireEvent.click(pinButtonFor("bold-lynx"));
     fireEvent.click(pinButtonFor("swift-heron"));
 
-    const list = screen.getByRole("list", { name: "Live screen shares" });
+    const list = screen.getByRole("list", { name: "Live streams" });
     const row = list.firstElementChild as HTMLElement;
 
     // Nothing is left to minimize — the stage grid is the whole row.
@@ -481,7 +481,7 @@ describe("ShareTiles", () => {
 
       fireEvent.click(pinButtonForNth("bold-lynx", 1)); // the second stream
 
-      const list = screen.getByRole("list", { name: "Live screen shares" });
+      const list = screen.getByRole("list", { name: "Live streams" });
       const row = list.firstElementChild as HTMLElement;
       const stage = row.children[0] as HTMLElement;
       const strip = row.children[1] as HTMLElement;
@@ -529,7 +529,7 @@ describe("ShareTiles", () => {
         <ShareTiles shares={[withOther[1]!, withOther[2]!]} nameOf={nameOf} />,
       );
 
-      const list = screen.getByRole("list", { name: "Live screen shares" });
+      const list = screen.getByRole("list", { name: "Live streams" });
       expect(list.style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
       expect(screen.queryByRole("button", { name: "Unpin" })).toBeNull();
       expect(screen.getByText("bold-lynx")).toBeTruthy();
@@ -733,7 +733,7 @@ describe("ShareTiles", () => {
       );
       fireEvent.click(pinButtonForNth("bold-lynx", 1));
 
-      const list = screen.getByRole("list", { name: "Live screen shares" });
+      const list = screen.getByRole("list", { name: "Live streams" });
       const row = list.firstElementChild as HTMLElement;
       const stage = row.children[0] as HTMLElement;
       const strip = row.children[1] as HTMLElement;

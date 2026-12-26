@@ -39,12 +39,13 @@ const PRIMARY_BUTTON =
 
 /**
  * Presentational: THE share affordance (D4) — the header's one
- * button, whose state is the whole story: Share your screen → Cancel
- * (while starting) → Share more screens (a stream live; the next
- * start is its own pre-share dialog, so each stream picks its own
- * quality and app audio), plus Try again on failure. Stopping is NOT
- * here: each of the sharer's own tiles carries its Stop button
- * (SelfTile), so one stream can end without the others.
+ * button, whose state is the whole story: Start sharing (idle, and
+ * with streams live too — D2, ruled 2026-12-26: every start is its
+ * own pre-share dialog, where a screen or a webcam is chosen, so the
+ * button never needs to say "more") → Cancel (while starting) → Try
+ * again on failure. Stopping is NOT here: each of the sharer's own
+ * tiles carries its Stop button (SelfTile), so one stream can end
+ * without the others.
  *
  * The starting button is a working Cancel on purpose: portal flavors
  * can strand a capture, and the escape hatch must always be one
@@ -94,16 +95,11 @@ export function ShareControls({
           {t("room.live.share.retry")}
         </button>
       );
-    case "more":
     case "idle":
       return (
         <button type="button" onClick={onStart} className={PRIMARY_BUTTON}>
           <MonitorUp className="size-4" aria-hidden />
-          {t(
-            control.kind === "more"
-              ? "room.live.share.actionMore"
-              : "room.live.share.action",
-          )}
+          {t("room.live.share.action")}
         </button>
       );
   }

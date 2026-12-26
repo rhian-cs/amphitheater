@@ -7,7 +7,7 @@ import type { ShareSessionView } from "../../media/useScreenShares";
 import { Roster } from "./Roster";
 import { POPOVER_BUTTON_CLASS } from "./Popover";
 import { ShareControls } from "./ShareControls";
-import { ShareDialog } from "./ShareDialog";
+import { ShareDialog, type ShareIntent } from "./ShareDialog";
 import type { LayerConnectProps } from "./LayerConnect";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
 import type { RoomChat } from "./useRoomChat";
@@ -94,12 +94,16 @@ function ChatButton({ chat }: { chat: RoomChat }) {
 /**
  * The room's only chrome (D4): identity on the left (Room ID + copy),
  * the roster, the chat toggle and THE share button on the right. The
- * share button opens the pre-share dialog (quality + app audio) instead
- * of starting cold — the choices ride along at confirm, so they
- * can't be forgotten. Every start opens it afresh (v7): with a
- * stream live the button reads Share more screens, and the next
- * stream picks its own quality and app audio. Stopping is per tile
- * (SelfTile), so nothing here ends a stream.
+ * share button reads Start sharing with or without a stream live (D2,
+ * ruled 2026-12-26) and opens the pre-share dialog — where a screen
+ * or a webcam is chosen (WC3), with the screen's quality and app
+ * audio — instead of starting cold; the choices ride along at
+ * confirm, so they can't be forgotten. Every start opens it afresh
+ * (v7), so the next stream picks its own. Stopping is per tile
+ * (SelfTile), so nothing here ends a stream. The dialog's confirm
+ * arrives as a ShareIntent — a screen to pick, or a camera stream the
+ * dialog already holds — and passes straight up to RoomLive, which
+ * owns the start.
  */
 export function RoomHeader({
   roomId,
@@ -124,7 +128,7 @@ export function RoomHeader({
   sharing: ShareSessionView;
   profileId: ShareProfileId;
   onProfileChange: (id: ShareProfileId) => void;
-  onStart: () => void;
+  onStart: (intent: ShareIntent) => void;
   onCancel: () => void;
   /** The connected bridge's per-app audio choice; apps null means no bridge yet. */
   audio?: ShareAudioPickerProps;
@@ -158,9 +162,9 @@ export function RoomHeader({
           onProfileChange={onProfileChange}
           audio={audio}
           layer={layer}
-          onConfirm={() => {
+          onConfirm={(intent) => {
             setShareDialogOpen(false);
-            onStart();
+            onStart(intent);
           }}
           onCancel={() => setShareDialogOpen(false)}
         />
