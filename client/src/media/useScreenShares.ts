@@ -13,6 +13,12 @@ import {
 } from "./shareClient";
 import type { ShareProfile } from "./shareProfile";
 
+/** What a stream is a capture OF (WC2): the screen picker's output,
+ *  or the camera the pre-share dialog already holds (`deps.stream`).
+ *  Rides to the own tile so a screen and a camera at once read apart.
+ *  Nothing on the wire says it — viewers can't tell (WC5, if ever). */
+export type ShareSource = "screen" | "camera";
+
 /** One live stream as the UI sees it: its id on the wire and the
  * capture to preview. The pipeline behind it (tracks, producers, send
  * transport) stays the hook's business — the UI only hands the id
@@ -20,6 +26,8 @@ import type { ShareProfile } from "./shareProfile";
 export type LiveShare = {
   shareId: string;
   stream: MediaStream;
+  /** Screen (the default) or camera — the own tile's label follows (WC2). */
+  source: ShareSource;
   /** The app audio this stream taps, when it taps any (v7) — so the
    *  next stream's picker can grey out what's taken. A selection is
    *  a snapshot of source ids at start. */
@@ -36,12 +44,13 @@ export type ShareFailureCode = Exclude<ShareErrorCode, "capture-cancelled">;
  * copy — the server refuses a sixth regardless, so the client says
  * so before the picker), the last failure (Try again, even beside a
  * live stream — a second start that failed is the user's to retry),
- * then live (Share more screens) or idle (Share your screen). */
+ * then idle — Start sharing, with or without a live stream (D2,
+ * 2026-12-26: the button no longer says "more"; the next stream
+ * is its own pre-share dialog, where a screen or a webcam is chosen). */
 export type ShareControl =
   | { kind: "starting" }
   | { kind: "limit" }
   | { kind: "failed"; code: ShareFailureCode }
-  | { kind: "more" }
   | { kind: "idle" };
 
 /** The slice of the session the UI reads: the controls' rule, the
@@ -56,7 +65,7 @@ export function toShareControl(session: ShareSessionView): ShareControl {
   if (session.shares.length >= MAX_SHARES_PER_PEER) return { kind: "limit" };
   if (session.failure) return { kind: "failed", code: session.failure };
 
-  return session.shares.length > 0 ? { kind: "more" } : { kind: "idle" };
+  return { kind: "idle" };
 }
 
 /** A start attempt must settle within this, or the watchdog fails it.
@@ -71,10 +80,19 @@ const ATTEMPT_TIMEOUT_MS = 30_000;
 
 /** What a start carries besides the profile: the per-app audio
  * choice plus the bridge it came from (the Linux shell or a
- * connected Audio Layer) — pure passthrough to the starter. */
+ * connected Audio Layer) — pure passthrough to the starter. Since WC2
+ * it may carry a HELD stream instead: the camera the dialog previewed. */
 export type ScreenShareStartDeps = {
   audio?: DesktopAudioSelection;
   bridge?: AppAudioBridge;
+  /** Defaults to "screen". "camera" goes with `stream`. */
+  source?: ShareSource;
+  /** A stream the caller already holds — the dialog's camera preview.
+   *  Published as-is through the starter's `capture` seam: nothing is
+   *  captured here, no picker opens, and from the settle on the pipeline
+   *  owns the tracks exactly like a screen capture's (stop, a failed
+   *  publish, a terminal room end all put them down). */
+  stream?: MediaStream;
 };
 
 export type ScreenSharesSession = {
@@ -199,7 +217,14 @@ export function useScreenShares(
       };
       attemptRef.current = attempt;
 
-      starter(transport, profile, deps)
+      // A held stream (the dialog's camera, WC2) enters as an
+      // already-settled capture: the starter's `capture` seam is the
+      // one door a stream comes in by, and no picker opens for it.
+      const held = deps?.stream;
+      const capture =
+        held && deps ? { capture: () => Promise.resolve(held) } : undefined;
+
+      starter(transport, profile, capture ? { ...deps, ...capture } : deps)
         .then((active) => {
           const wasStale = attempt.stale;
 
@@ -220,6 +245,7 @@ export function useScreenShares(
             {
               shareId: active.shareId,
               stream: active.stream,
+              source: deps?.source ?? "screen",
               audio: deps?.audio,
             },
           ]);

@@ -32,10 +32,12 @@ function reconnecting(you: PeerId): RoomConnection {
 
 const STREAM = {} as MediaStream;
 const NONE: readonly LiveShare[] = [];
-const ONE: readonly LiveShare[] = [{ shareId: "share-1", stream: STREAM }];
+const ONE: readonly LiveShare[] = [
+  { shareId: "share-1", stream: STREAM, source: "screen" },
+];
 const TWO: readonly LiveShare[] = [
   ...ONE,
-  { shareId: "share-2", stream: STREAM },
+  { shareId: "share-2", stream: STREAM, source: "screen" },
 ];
 
 type Props = {

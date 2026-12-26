@@ -35,9 +35,10 @@ takes the mechanism apart properly.
 2. **Everyone opens it** — browser, link, done. No account, no
    install; visitors carry a friendly two-word name and can rename
    themselves on the spot.
-3. **Whoever has the thing worth watching hits Share** — picks a
-   screen or window, picks a quality, and crucially shares *the sound
-   it's playing*. A microphone is never part of it.
+3. **Whoever has the thing worth watching hits Start sharing** — a
+   screen or window with a quality picked, or their webcam — and,
+   for a screen, crucially *the sound it's playing*. A microphone is
+   never part of it.
 4. **Everyone watches** — tiles come with the sound on (muted only
    where the browser insists before you've interacted with the page),
    per-share volume, pin the good ones to the spotlight.
@@ -50,8 +51,8 @@ takes the mechanism apart properly.
 - **Small** — one image, one file of state, no Redis, no TURN, no
   broker, no metrics pipeline to babysit.
 - **Screen audio only** — the sound of what's shared, never a
-  microphone. This isn't a config option; mic capture doesn't exist in
-  the app.
+  microphone (a webcam share is video, nothing else). This isn't a
+  config option; mic capture doesn't exist in the app.
 - **Rooms are links** — being an audience is one paste away. Rooms are
   still ephemeral by design (empty ones get cleaned up), but the links
   are sturdy: a restart or redeploy doesn't kill one.

@@ -21,7 +21,12 @@ import {
  * mediasoup-client send transport + producers out, frames via the
  * room socket's media request plumbing. The only audio this module
  * ever carries is screen/tab audio from the capture — getUserMedia
- * for a microphone does not appear here and never will.
+ * for a microphone does not appear here and never will. Since WC2 a
+ * camera stream may arrive through `deps.capture` — the pre-share
+ * dialog's preview, already held (`useCameraPreview.take()`); it is
+ * video-only by construction (`cameraCapture` asks `audio: false`),
+ * so the rule holds for it too, and nothing else changes: the same
+ * publish, the same stop owning the tracks.
  */
 
 /**

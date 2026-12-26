@@ -226,8 +226,7 @@
         "reconnectTimeout": "Couldn't get back into the room in time — the room lives on. Try again."
       },
       "share": {
-        "action": "Share your screen",
-        "actionMore": "Share more screens",
+        "action": "Start sharing",
         "stop": "Stop sharing",
         "stopOrdinal": "Stop sharing stream {{n}}",
         "cancel": "Cancel",
@@ -236,9 +235,23 @@
         "limit": "Stream limit reached",
         "yourStream": "Your Stream",
         "yourStreamOrdinal": "Your Stream · {{n}}",
+        "yourCamera": "Your Camera",
+        "yourCameraOrdinal": "Your Camera · {{n}}",
+        "cameraPreviewLabel": "Preview of your camera",
         "dialog": {
-          "title": "Share your screen",
-          "confirm": "Start sharing"
+          "title": "Start sharing",
+          "confirm": "Start sharing",
+          "tabsLabel": "What to share",
+          "tabScreen": "Share your screen",
+          "tabCamera": "Share webcam"
+        },
+        "camera": {
+          "requesting": "Allow camera access if your browser asks — a preview appears here.",
+          "denied": "Camera access was declined. To share your camera, allow it for this site in your browser's site settings, then try again.",
+          "noCamera": "No camera was found on this device.",
+          "failed": "The camera didn't start — it may be in use by another app, or it was disconnected. Try again.",
+          "unsupported": "This browser can't reach a camera here.",
+          "retry": "Try again"
         },
         "audio": {
           "legend": "App audio",
@@ -265,7 +278,7 @@
           "failed": "Couldn't connect to the Audio Layer."
         },
         "errors": {
-          "capture-failed": "Screen capture didn't start — pick a screen or window and try again.",
+          "capture-failed": "Capture didn't start — try again.",
           "unknown-transport": "Sharing hit a problem — try again.",
           "unknown-producer": "Sharing hit a problem — try again.",
           "already-shared": "Already sharing — stop the current share first.",
@@ -285,8 +298,8 @@
         }
       },
       "watch": {
-        "listLabel": "Live screen shares",
-        "tileLabel": "{{name}} is sharing a screen",
+        "listLabel": "Live streams",
+        "tileLabel": "{{name}}'s stream",
         "mute": "Mute",
         "unmute": "Unmute",
         "volume": "Volume",
@@ -323,7 +336,7 @@
     },
     "waiting": {
       "title": "Nobody is sharing yet",
-      "body": "When a screen share starts, it shows up here — and anybody in the room can start one."
+      "body": "When someone starts sharing, it shows up here — and anybody in the room can start one."
     }
   }
 }

@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CAMERA_PROFILE } from "../../media/cameraCapture";
 import { ShareDialog } from "./ShareDialog";
 import type { LayerConnectProps } from "./LayerConnect";
 import type { ShareAudioPickerProps } from "./ShareAudioPicker";
@@ -444,5 +452,281 @@ describe("ShareDialog", () => {
         name: "Connect to the Desktop Audio Layer",
       }),
     ).toBeNull();
+  });
+});
+
+// ── The tabs (WC3): a screen or a webcam, chosen at the moment of
+// sharing. The camera is injected exactly as the e2e injects
+// getDisplayMedia: headless jsdom has no mediaDevices either.
+class FakeTrack extends EventTarget {
+  readonly kind = "video";
+  readonly readyState = "live";
+  stopped = false;
+
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+function fakeCamera(): { stream: MediaStream; track: FakeTrack } {
+  const track = new FakeTrack();
+
+  return {
+    track,
+    stream: {
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    } as unknown as MediaStream,
+  };
+}
+
+let getUserMedia: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  getUserMedia = vi.fn();
+  Object.defineProperty(navigator, "mediaDevices", {
+    value: { getUserMedia },
+    configurable: true,
+    writable: true,
+  });
+});
+
+const screenTab = () => screen.getByRole("tab", { name: "Share your screen" });
+const cameraTab = () => screen.getByRole("tab", { name: "Share webcam" });
+const startButton = () =>
+  screen.getByRole("button", { name: "Start sharing" }) as HTMLButtonElement;
+const startDisabled = () => startButton().disabled;
+
+/** Lets a pending getUserMedia settle and React flush. */
+const flush = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+function renderBare(onConfirm = vi.fn(), onCancel = vi.fn()) {
+  return render(
+    <ShareDialog
+      profileId="1080p30"
+      onProfileChange={vi.fn()}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />,
+  );
+}
+
+/** Opens the dialog and activates the webcam tab (the click IS the activation). */
+function openWebcamTab(onConfirm = vi.fn(), onCancel = vi.fn()) {
+  const view = renderBare(onConfirm, onCancel);
+
+  fireEvent.click(cameraTab());
+
+  return { ...view, onConfirm, onCancel };
+}
+
+describe("ShareDialog — the tabs (WC3)", () => {
+  it("opens on the screen tab and never asks for the camera", () => {
+    renderDialog();
+
+    expect(screenTab().getAttribute("aria-selected")).toBe("true");
+    expect(cameraTab().getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("activating the webcam tab asks once — video only — and swaps the panel", () => {
+    getUserMedia.mockImplementation(() => new Promise(() => {}));
+
+    renderDialog();
+    fireEvent.click(cameraTab());
+
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(getUserMedia).toHaveBeenCalledWith({
+      video: CAMERA_PROFILE.capture,
+      audio: false,
+    });
+
+    expect(cameraTab().getAttribute("aria-selected")).toBe("true");
+    expect(screenTab().getAttribute("aria-selected")).toBe("false");
+
+    // No quality picker and no app audio on a webcam (D3).
+    expect(screen.queryByRole("combobox", { name: "Quality" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe(
+      "Allow camera access if your browser asks — a preview appears here.",
+    );
+
+    // Start sharing waits for the preview.
+    expect(startDisabled()).toBe(true);
+  });
+
+  it("←/→ move focus without a request; the activation is the click (what Enter and Space fire on a button)", () => {
+    renderDialog();
+    screenTab().focus();
+
+    fireEvent.keyDown(screenTab(), { key: "ArrowRight" });
+
+    // Focus moved; nothing was activated.
+    expect(document.activeElement).toBe(cameraTab());
+    expect(cameraTab().getAttribute("aria-selected")).toBe("false");
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(cameraTab(), { key: "ArrowLeft" });
+
+    expect(document.activeElement).toBe(screenTab());
+    expect(getUserMedia).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screenTab(), { key: "ArrowRight" });
+    fireEvent.click(cameraTab());
+
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the live preview once the stream is in — mirrored, named for the camera — and Start sharing unlocks", async () => {
+    const { stream } = fakeCamera();
+
+    getUserMedia.mockResolvedValue(stream);
+
+    renderDialog();
+    fireEvent.click(cameraTab());
+    await flush();
+
+    const video = screen.getByLabelText("Preview of your camera");
+
+    expect((video as HTMLVideoElement).srcObject).toBe(stream);
+    // D5: the mirror is the <video>'s alone.
+    expect(video.className).toContain("-scale-x-100");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(startDisabled()).toBe(false);
+  });
+
+  it.each([
+    ["NotAllowedError", "denied", "Camera access was declined."],
+    ["NotFoundError", "no-camera", "No camera was found on this device."],
+    ["NotReadableError", "failed", "The camera didn't start"],
+  ])(
+    "a %s refusal is the TAB's state: its line, Start sharing disabled, a working Try again",
+    async (name, _code, line) => {
+      getUserMedia.mockRejectedValue(new DOMException(name, name));
+
+      renderDialog();
+      fireEvent.click(cameraTab());
+      await flush();
+
+      const status = screen.getByRole("status");
+
+      expect(status.textContent).toContain(line);
+      expect(startDisabled()).toBe(true);
+
+      getUserMedia.mockResolvedValue(fakeCamera().stream);
+
+      fireEvent.click(
+        within(status).getByRole("button", { name: "Try again" }),
+      );
+      await flush();
+
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(screen.getByLabelText("Preview of your camera")).toBeTruthy();
+      expect(startDisabled()).toBe(false);
+    },
+  );
+
+  it("no camera API here: the unsupported line, and Start sharing stays disabled", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: undefined,
+      configurable: true,
+    });
+
+    renderDialog();
+    fireEvent.click(cameraTab());
+    await flush();
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "This browser can't reach a camera here.",
+    );
+    expect(startDisabled()).toBe(true);
+  });
+
+  it.each(["Cancel", "Escape", "backdrop", "tab back"])(
+    "%s releases the camera — the light goes off",
+    async (exit) => {
+      const { stream, track } = fakeCamera();
+
+      getUserMedia.mockResolvedValue(stream);
+
+      const { onCancel } = openWebcamTab();
+
+      await flush();
+      expect(track.stopped).toBe(false);
+
+      switch (exit) {
+        case "Cancel":
+          fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+          break;
+        case "Escape":
+          fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+          break;
+        case "backdrop":
+          fireEvent.click(screen.getByRole("dialog"));
+          break;
+        case "tab back":
+          fireEvent.click(screenTab());
+          break;
+      }
+
+      expect(track.stopped).toBe(true);
+
+      if (exit === "tab back") {
+        // Back on the screen: the picker is back and Start is enabled.
+        expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
+        expect(startDisabled()).toBe(false);
+      } else {
+        expect(onCancel).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
+
+  it("confirming hands the camera over WITHOUT stopping it — and the close that follows leaves it alone (ROOM6)", async () => {
+    const { stream, track } = fakeCamera();
+
+    getUserMedia.mockResolvedValue(stream);
+
+    const { onConfirm, unmount } = openWebcamTab();
+
+    await flush();
+    fireEvent.click(startButton());
+
+    expect(onConfirm).toHaveBeenCalledWith({ source: "camera", stream });
+    expect(track.stopped).toBe(false);
+
+    // The parent closes the dialog: the unmount cleanup must not end
+    // the tracks the pipeline now owns.
+    unmount();
+
+    expect(track.stopped).toBe(false);
+  });
+
+  it("the screen tab confirms as a screen — the camera was never asked", () => {
+    const onConfirm = vi.fn();
+
+    renderBare(onConfirm);
+    fireEvent.click(startButton());
+
+    expect(onConfirm).toHaveBeenCalledWith({ source: "screen" });
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("every open starts on the screen tab (D8) — a reopen never re-asks the camera", async () => {
+    getUserMedia.mockResolvedValue(fakeCamera().stream);
+
+    const first = openWebcamTab();
+
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    first.unmount();
+
+    renderDialog();
+
+    expect(screenTab().getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
   });
 });

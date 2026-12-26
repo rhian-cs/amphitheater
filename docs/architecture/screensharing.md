@@ -104,7 +104,8 @@ falls back to muted playback instead of freezing, and the unmute tap
 volume, fullscreen, and picture-in-picture where the browser ships the
 API. Pinning shares to the spotlight is viewer-local too — everyone
 arranges their own stage. Audio arrives as **screen audio**: what the
-sharer's screen is playing, never a microphone feed.
+sharer's screen is playing, never a microphone feed — a webcam share
+is video alone, with no audio track of its own.
 
 ## In the Audio Layer
 

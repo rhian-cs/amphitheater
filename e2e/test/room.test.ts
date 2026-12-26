@@ -37,6 +37,16 @@ async function expectFitsNarrow(page: Page, buttonName: string) {
   expect(box!.x + box!.width).toBeLessThanOrEqual(360);
 }
 
+/** The dialog's confirm — scoped to the dialog, because the header's
+ *  button shares its name once the dialog is open (the webcam series,
+ *  D2: the header reads Start sharing idle and live alike). */
+async function confirmShare(page: Page): Promise<void> {
+  await page
+    .getByRole("dialog", { name: "Start sharing" })
+    .getByRole("button", { name: "Start sharing" })
+    .click();
+}
+
 /**
  * The sharing loop across the served build: an account mints the room
  * (3d), an anonymous guest deep-links in (SPA fallback + open join),
@@ -236,12 +246,12 @@ test("a cancelled screen capture is swallowed and the room lives on", async ({
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
-  await page.getByRole("button", { name: "Share your screen" }).click();
   await page.getByRole("button", { name: "Start sharing" }).click();
+  await confirmShare(page);
 
   // Back to idle, quietly: the share action returns, no error shown.
   await expect(
-    page.getByRole("button", { name: "Share your screen" }),
+    page.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -263,12 +273,10 @@ test("a capture that cannot start shows honest copy, not a dead room", async ({
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
-  await page.getByRole("button", { name: "Share your screen" }).click();
   await page.getByRole("button", { name: "Start sharing" }).click();
+  await confirmShare(page);
 
-  await expect(page.getByRole("alert")).toContainText(
-    "Screen capture didn't start",
-  );
+  await expect(page.getByRole("alert")).toContainText("Capture didn't start");
 
   // The room survived: roster still shows, and a retry is offered.
   await expect(page.getByRole("button", { name: "In the room" })).toContainText(
@@ -329,9 +337,9 @@ test("a shared screen arrives as a live tile on another page", async ({
   // capture ignores the constraints). A non-default pick proves the
   // select is live end to end. It lives in the pre-share dialog now:
   // Share opens it, the pick rides, Start sharing confirms.
-  await page.getByRole("button", { name: "Share your screen" }).click();
-  await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
   await page.getByRole("button", { name: "Start sharing" }).click();
+  await page.getByRole("combobox", { name: "Quality" }).selectOption("720p60");
+  await confirmShare(page);
   // The button flipping to Stop sharing IS the sharing state now.
   await expect(
     page.getByRole("button", { name: "Stop sharing" }),
@@ -344,7 +352,7 @@ test("a shared screen arrives as a live tile on another page", async ({
   await viewerPage.goto(roomUrl);
 
   const tile = viewerPage
-    .getByRole("list", { name: "Live screen shares" })
+    .getByRole("list", { name: "Live streams" })
     .locator("video");
 
   await expect(tile).toBeVisible({ timeout: 20_000 });
@@ -609,10 +617,10 @@ function injectCanvasCapture(): void {
   });
 }
 
-/** One pre-share dialog round trip: open from `opener`, confirm. */
-async function startOneShare(page: Page, opener: string) {
-  await page.getByRole("button", { name: opener }).click();
+/** One pre-share dialog round trip: open from the header, confirm. */
+async function startOneShare(page: Page) {
   await page.getByRole("button", { name: "Start sharing" }).click();
+  await confirmShare(page);
 }
 
 /** A viewer's tiles: the videos in the live-shares list, with their
@@ -620,7 +628,7 @@ async function startOneShare(page: Page, opener: string) {
  * HAVE_METADATA (1). */
 const tileReadyStates = (page: Page) =>
   page
-    .getByRole("list", { name: "Live screen shares" })
+    .getByRole("list", { name: "Live streams" })
     .locator("video")
     .evaluateAll((videos) =>
       videos.map((video) => (video as HTMLVideoElement).readyState),
@@ -645,34 +653,34 @@ test("two shares from one page arrive as two tiles; stopping one leaves one", as
 
   const roomUrl = page.url();
 
-  // Stream one: the header flips to Share more screens, and the
+  // Stream one: the header still reads Start sharing (D2), and the
   // Stop is on the tile — plain names while there's one.
-  await startOneShare(page, "Share your screen");
+  await startOneShare(page);
   await expect(
-    page.getByRole("button", { name: "Share more screens" }),
+    page.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Stop sharing" }),
   ).toBeVisible();
   await expect(page.getByText("Your Stream")).toBeVisible();
-  await expectFitsNarrow(page, "Share more screens");
+  await expectFitsNarrow(page, "Start sharing");
 
   // Stream two: the dialog opens afresh, and both tiles take an
   // ordinal so they read apart.
-  await startOneShare(page, "Share more screens");
+  await startOneShare(page);
   await expect(page.getByText("Your Stream · 1")).toBeVisible();
   await expect(page.getByText("Your Stream · 2")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Stop sharing stream 2" }),
   ).toBeVisible();
-  await expectFitsNarrow(page, "Share more screens");
+  await expectFitsNarrow(page, "Start sharing");
 
   // A viewer sees two tiles, both receiving.
   const viewer = await browser.newContext();
   const viewerPage = await viewer.newPage();
   await viewerPage.goto(roomUrl);
   const tiles = viewerPage
-    .getByRole("list", { name: "Live screen shares" })
+    .getByRole("list", { name: "Live streams" })
     .locator("video");
 
   await expect(tiles).toHaveCount(2, { timeout: 20_000 });
@@ -693,7 +701,7 @@ test("two shares from one page arrive as two tiles; stopping one leaves one", as
   await expect(page.getByText("Your Stream")).toBeVisible();
   await expect(page.getByText("Your Stream · 1")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Share more screens" }),
+    page.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
 
   // The last one goes the same way: back to the first state.
@@ -701,7 +709,7 @@ test("two shares from one page arrive as two tiles; stopping one leaves one", as
 
   await expect(tiles).toHaveCount(0, { timeout: 10_000 });
   await expect(
-    page.getByRole("button", { name: "Share your screen" }),
+    page.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
 
   await viewer.close();
@@ -722,13 +730,13 @@ test("at the cap the button is disabled with the limit copy; a Stop frees it", a
   await page.getByRole("button", { name: "Create a room" }).click();
   await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
 
-  await startOneShare(page, "Share your screen");
+  await startOneShare(page);
 
   for (let i = 0; i < 4; i++) {
     await expect(
-      page.getByRole("button", { name: "Share more screens" }),
+      page.getByRole("button", { name: "Start sharing" }),
     ).toBeVisible();
-    await startOneShare(page, "Share more screens");
+    await startOneShare(page);
   }
 
   const limit = page.getByRole("button", { name: "Stream limit reached" });
@@ -745,8 +753,355 @@ test("at the cap the button is disabled with the limit copy; a Stop frees it", a
   // One Stop frees the slot: the button is a start again.
   await page.getByRole("button", { name: "Stop sharing stream 3" }).click();
   await expect(
-    page.getByRole("button", { name: "Share more screens" }),
+    page.getByRole("button", { name: "Start sharing" }),
   ).toBeVisible();
   await expect(page.getByText("Your Stream · 4")).toBeVisible();
   await expect(page.getByText("Your Stream · 5")).toHaveCount(0);
+});
+
+/**
+ * The webcam path across the served build (WC3): the dialog opens
+ * WITHOUT asking for the camera, the webcam tab's click is the one
+ * request — video only, asserted off the call's own constraints — the
+ * preview shows, Start sharing hands the SAME stream to the pipeline
+ * as "Your Camera", and another page receives it as a live tile under
+ * the source-neutral copy (D7). This Chromium has mediaDevices but no
+ * device (getUserMedia refuses NotFoundError), so the real one is
+ * replaced the way getDisplayMedia is: a canvas that keeps painting.
+ * The sharer runs at the ~360 px viewport (rule 10): the two tabs and
+ * the dialog are measured to fit.
+ */
+test("a webcam share arrives as a live tile on another page", async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    // captureStream only captures on paint, and the canvas must stay
+    // referenced or it gets collected — both matter.
+    (window as unknown as Record<string, unknown>).__keep = canvas;
+
+    const ctx = canvas.getContext("2d");
+
+    if (ctx) {
+      ctx.fillStyle = "#3366aa";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      setInterval(() => {
+        ctx.fillStyle = Math.random() < 0.5 ? "#3366aa" : "#aa6633";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }, 100);
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: (constraints: unknown) => {
+          // Recorded so the test can read what the app actually asked.
+          (window as unknown as Record<string, unknown>).__gum = constraints;
+
+          return Promise.resolve(canvas.captureStream(10));
+        },
+      },
+      configurable: true,
+    });
+  });
+
+  const askedSoFar = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __gum?: { audio?: unknown; video?: unknown } })
+          .__gum,
+    );
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+  const roomUrl = page.url();
+
+  // Opening the dialog never asks for the camera — and the screen is
+  // the tab it opens on.
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  const dialog = page.getByRole("dialog", { name: "Start sharing" });
+
+  await expect(
+    dialog.getByRole("tab", { name: "Share your screen" }),
+  ).toHaveAttribute("aria-selected", "true");
+  expect(await askedSoFar()).toBeUndefined();
+
+  // Rule 10, measured: no sideways scroll, the dialog inside the
+  // viewport, the webcam tab in view.
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  const box = await dialog.boundingBox();
+
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+  await expect(dialog.getByRole("tab", { name: "Share webcam" })).toBeVisible();
+
+  // The tab's click IS the request — and it asks for video only.
+  await dialog.getByRole("tab", { name: "Share webcam" }).click();
+  await expect(dialog.getByLabel("Preview of your camera")).toBeVisible();
+
+  const asked = await askedSoFar();
+
+  expect(asked).toBeDefined();
+  expect(asked!.audio).toBe(false);
+  expect(typeof asked!.video).toBe("object");
+
+  // Confirm hands the SAME stream over: an own "Your Camera" tile,
+  // its Stop on it, and the header still a start.
+  await confirmShare(page);
+  await expect(page.getByText("Your Camera")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Stop sharing" }),
+  ).toBeVisible();
+
+  // A viewer sees a live stream and it is actually receiving.
+  const viewer = await browser.newContext();
+  const viewerPage = await viewer.newPage();
+
+  await viewerPage.goto(roomUrl);
+
+  const tile = viewerPage
+    .getByRole("list", { name: "Live streams" })
+    .locator("video");
+
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(
+      async () =>
+        tile.evaluate((video) => (video as HTMLVideoElement).readyState),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(1);
+
+  // Stopping from the own tile removes it on both sides.
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(tile).toHaveCount(0, { timeout: 10_000 });
+
+  await viewer.close();
+});
+
+/**
+ * No camera to reach: this Chromium has mediaDevices (localhost is a
+ * secure context) but no device, so getUserMedia refuses with
+ * NotFoundError — the tab says so honestly, Start sharing stays
+ * disabled, and the screen tab is one click back. (A browser with no
+ * mediaDevices at all reads the unsupported line instead — pinned in
+ * the unit tests.) Nothing is stranded.
+ */
+test("no camera here: the webcam tab says so, and Start sharing waits", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  const dialog = page.getByRole("dialog", { name: "Start sharing" });
+
+  await dialog.getByRole("tab", { name: "Share webcam" }).click();
+
+  await expect(dialog.getByRole("status")).toContainText(
+    "No camera was found on this device.",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Start sharing" }),
+  ).toBeDisabled();
+
+  // Back to the screen: the picker is back and Start is enabled again.
+  await dialog.getByRole("tab", { name: "Share your screen" }).click();
+  await expect(dialog.getByRole("combobox", { name: "Quality" })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Start sharing" }),
+  ).toBeEnabled();
+});
+
+/**
+ * A refused camera is the TAB's state (WC4): the denied line in the
+ * panel, Start sharing waiting, no red header line, and Try again
+ * asks again — the room never hears about it. The injected
+ * getUserMedia counts its calls and refuses with NotAllowedError, the
+ * one a Block in the browser's own prompt produces.
+ */
+test("a declined camera is the tab's state, not the room's", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () => {
+          w.__gumCalls = ((w.__gumCalls as number | undefined) ?? 0) + 1;
+
+          return Promise.reject(
+            new DOMException("Permission denied", "NotAllowedError"),
+          );
+        },
+      },
+      configurable: true,
+    });
+  });
+
+  const calls = () =>
+    page.evaluate(
+      () => (window as unknown as { __gumCalls?: number }).__gumCalls ?? 0,
+    );
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  await page.getByRole("button", { name: "Start sharing" }).click();
+  const dialog = page.getByRole("dialog", { name: "Start sharing" });
+
+  // The screen tab asked nothing; the webcam tab asked once, and the
+  // refusal is where it happened — in the tab.
+  expect(await calls()).toBe(0);
+  await dialog.getByRole("tab", { name: "Share webcam" }).click();
+
+  await expect(dialog.getByRole("status")).toContainText(
+    "Camera access was declined.",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Start sharing" }),
+  ).toBeDisabled();
+  expect(await calls()).toBe(1);
+
+  // Try again asks the browser again — and a second refusal lands in
+  // the same place, not on the header.
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(dialog.getByRole("status")).toContainText(
+    "Camera access was declined.",
+  );
+  expect(await calls()).toBe(2);
+
+  // The room is untouched: Cancel closes, no alert anywhere, the
+  // header a plain enabled start.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Start sharing" }),
+  ).toBeEnabled();
+});
+
+/**
+ * The camera is on exactly while the webcam tab shows (WC4): after a
+ * live preview, Cancel stops the tracks — the light goes off — and so
+ * does stepping back to the screen tab, and so does Escape. The track
+ * is read straight off the stream the injected call handed over.
+ */
+test("cancel, Escape, and a step back to the screen all release the camera", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    const w = window as unknown as Record<string, unknown>;
+    w.__keep = canvas;
+
+    const ctx = canvas.getContext("2d");
+
+    if (ctx) {
+      setInterval(() => {
+        ctx.fillStyle = Math.random() < 0.5 ? "#3366aa" : "#aa6633";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }, 100);
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () => {
+          const stream = canvas.captureStream(10);
+          w.__gumStream = stream;
+
+          return Promise.resolve(stream);
+        },
+      },
+      configurable: true,
+    });
+  });
+
+  const trackState = () =>
+    page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __gumStream?: MediaStream;
+          }
+        ).__gumStream?.getTracks()[0]?.readyState,
+    );
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.waitForURL(/\/r\/[0-9a-f]{16}$/);
+
+  const open = async () => {
+    await page.getByRole("button", { name: "Start sharing" }).click();
+    await page
+      .getByRole("dialog", { name: "Start sharing" })
+      .getByRole("tab", { name: "Share webcam" })
+      .click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Start sharing" })
+        .getByLabel("Preview of your camera"),
+    ).toBeVisible();
+    await expect.poll(trackState).toBe("live");
+  };
+
+  // Cancel: the dialog goes and the track ends with it.
+  await open();
+  await page
+    .getByRole("dialog", { name: "Start sharing" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(trackState).toBe("ended");
+
+  // A step back to the screen tab: the preview goes and so does the
+  // camera — the screen's own choices return, Start enabled as a screen.
+  await open();
+  await page
+    .getByRole("dialog", { name: "Start sharing" })
+    .getByRole("tab", { name: "Share your screen" })
+    .click();
+  await expect.poll(trackState).toBe("ended");
+  await expect(
+    page
+      .getByRole("dialog", { name: "Start sharing" })
+      .getByLabel("Preview of your camera"),
+  ).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("dialog", { name: "Start sharing" })
+      .getByRole("combobox", { name: "Quality" }),
+  ).toBeVisible();
+
+  // The dialog itself is still open on that tab — a step back is a
+  // switch, not a close — so close it before the last round.
+  await page
+    .getByRole("dialog", { name: "Start sharing" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Escape: the same release, no dialog left behind.
+  await open();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(trackState).toBe("ended");
 });

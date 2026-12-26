@@ -75,6 +75,7 @@ function live(count = 1): ShareSessionView {
     shares: Array.from({ length: count }, (_, index) => ({
       shareId: `self-${index + 1}`,
       stream: fakeStream(),
+      source: "screen" as const,
     })),
   };
 }
@@ -291,13 +292,11 @@ describe("RoomStatus", () => {
   it("shows the share button and waiting copy while joined", () => {
     renderStatus(JOINED);
 
-    expect(
-      screen.getByRole("button", { name: "Share your screen" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start sharing" })).toBeTruthy();
     expect(screen.getByText("Nobody is sharing yet")).toBeTruthy();
 
     // Quality is picked in the pre-share dialog — one click away.
-    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
     expect(screen.getByRole("combobox", { name: "Quality" })).toBeTruthy();
   });
@@ -307,9 +306,9 @@ describe("RoomStatus", () => {
       { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
     ]);
 
-    expect(
-      screen.getByRole("list", { name: "Live screen shares" }).tagName,
-    ).toBe("DIV");
+    expect(screen.getByRole("list", { name: "Live streams" }).tagName).toBe(
+      "DIV",
+    );
     expect(container.querySelectorAll("video")).toHaveLength(1);
     // The sharer's name is on the roster (opened) AND the tile — both.
     openRoster();
@@ -318,7 +317,7 @@ describe("RoomStatus", () => {
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
   });
 
-  it("offers Share more screens with a preview while this peer shares — Stop is on the tile (v7)", () => {
+  it("offers Start sharing with a preview while this peer shares — Stop is on the tile (v7, D2)", () => {
     const onStopShare = vi.fn();
 
     renderStatus(
@@ -335,9 +334,7 @@ describe("RoomStatus", () => {
     );
 
     // The header never ends a stream: its button is the next start.
-    expect(
-      screen.getByRole("button", { name: "Share more screens" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start sharing" })).toBeTruthy();
     expect(screen.getByLabelText("Preview of your screen share")).toBeTruthy();
     expect(screen.queryByText("Nobody is sharing yet")).toBeNull();
 
@@ -345,9 +342,7 @@ describe("RoomStatus", () => {
     // (no special-case widget), veiled and labelled as yours — with
     // its own Stop, which reports THIS stream's id.
     expect(screen.getByText("Your Stream")).toBeTruthy();
-    expect(
-      screen.getByRole("list", { name: "Live screen shares" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Live streams" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
 
@@ -359,11 +354,9 @@ describe("RoomStatus", () => {
     expect(screen.queryByRole("button", { name: "Quality" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Share more screens" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
-    expect(
-      screen.getByRole("dialog", { name: "Share your screen" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Start sharing" })).toBeTruthy();
   });
 
   it("two own tiles stop apart — each Stop reports its own id (v7)", () => {
@@ -399,9 +392,9 @@ describe("RoomStatus", () => {
 
     renderStatus(JOINED, IDLE, [], undefined, { onStartShare });
 
-    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
-    const dialog = screen.getByRole("dialog", { name: "Share your screen" });
+    const dialog = screen.getByRole("dialog", { name: "Start sharing" });
 
     expect(
       within(dialog).getByRole("combobox", { name: "Quality" }),
@@ -411,7 +404,9 @@ describe("RoomStatus", () => {
       within(dialog).getByRole("button", { name: "Start sharing" }),
     );
 
+    // The default tab is the screen: the intent carries no stream.
     expect(onStartShare).toHaveBeenCalledTimes(1);
+    expect(onStartShare).toHaveBeenCalledWith({ source: "screen" });
   });
 
   it("announces each ended reason with its own copy", () => {
@@ -439,7 +434,7 @@ describe("RoomStatus", () => {
     renderStatus(JOINED, { ...IDLE, failure: "capture-failed" });
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "Screen capture didn't start",
+      "Capture didn't start",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
@@ -474,7 +469,7 @@ describe("RoomStatus", () => {
       onRefresh: vi.fn(),
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
     expect(screen.getByText("App audio")).toBeTruthy();
     expect(screen.getByLabelText("firefox")).toBeTruthy();
@@ -483,7 +478,7 @@ describe("RoomStatus", () => {
   it("hides the app-audio section for browsers", () => {
     renderStatus(JOINED);
 
-    fireEvent.click(screen.getByRole("button", { name: "Share your screen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start sharing" }));
 
     expect(screen.queryByText("App audio")).toBeNull();
   });

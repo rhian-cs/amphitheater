@@ -164,12 +164,17 @@ test("a room, its people, and the stream ride out a server restart", async ({
 
     const roomUrl = sharer.url();
 
-    await sharer.getByRole("button", { name: "Share your screen" }).click();
+    // The header opens the dialog; its confirm shares the header's
+    // name, so it is scoped to the dialog (two buttons otherwise).
     await sharer.getByRole("button", { name: "Start sharing" }).click();
-    // A stream live: the header offers the next start, and the Stop
-    // is on the sharer's own tile (v7 — the header never ends a stream).
+    await sharer
+      .getByRole("dialog", { name: "Start sharing" })
+      .getByRole("button", { name: "Start sharing" })
+      .click();
+    // A stream live: the header still offers the start (D2), and the
+    // Stop is on the sharer's own tile (v7 — the header never ends a stream).
     await expect(
-      sharer.getByRole("button", { name: "Share more screens" }),
+      sharer.getByRole("button", { name: "Start sharing" }),
     ).toBeVisible();
     await expect(
       sharer.getByRole("button", { name: "Stop sharing" }),
@@ -184,7 +189,7 @@ test("a room, its people, and the stream ride out a server restart", async ({
     await viewer.goto(roomUrl);
 
     const tile = viewer
-      .getByRole("list", { name: "Live screen shares" })
+      .getByRole("list", { name: "Live streams" })
       .locator("video");
 
     await expect(tile).toBeVisible({ timeout: 20_000 });
@@ -226,9 +231,9 @@ test("a room, its people, and the stream ride out a server restart", async ({
     // The sharer never stopped sharing — the capture rode out the
     // restart locally, and the re-publish (ROOM6) is what brings the
     // producers back server-side: the own tile (with its Stop) and
-    // the header's Share more screens are both back.
+    // the header's Start sharing is back on both.
     await expect(
-      sharer.getByRole("button", { name: "Share more screens" }),
+      sharer.getByRole("button", { name: "Start sharing" }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(
       sharer.getByRole("button", { name: "Stop sharing" }),

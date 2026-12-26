@@ -34,6 +34,7 @@ function live(...audio: Array<DesktopAudioSelection | undefined>): LiveShare[] {
   return audio.map((selection, index) => ({
     shareId: `s${index}`,
     stream: STREAM,
+    source: "screen",
     audio: selection,
   }));
 }

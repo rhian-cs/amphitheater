@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Amphitheater
   text: Self-hosted screen sharing for your friends
-  tagline: Share your screen — and its sound — to a room. Everyone with the link watches in their browser.
+  tagline: Share your screen — and its sound — or your webcam, to a room. Everyone with the link watches in their browser.
   image:
     src: /logo.png
     alt: Amphitheater logo
@@ -18,8 +18,9 @@ features:
     title: The screen, with its sound
     details: >
       What viewers hear is what the screen is playing. Amphitheater
-      captures screen audio — a microphone is never recorded, never
-      sent, anywhere in the app.
+      captures screen audio, and a webcam when you want one — video
+      only: a microphone is never recorded, never sent, anywhere in
+      the app.
   - icon: 🔗
     title: Watching is just a link
     details: >

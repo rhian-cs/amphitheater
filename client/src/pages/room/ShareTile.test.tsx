@@ -118,7 +118,7 @@ describe("ShareTile", () => {
     // getBy* throws when absent, so presence is asserted by resolving.
     expect(screen.getByText("bold-lynx").tagName).toBe("SPAN");
     expect(videoOf(container).getAttribute("aria-label")).toBe(
-      "bold-lynx is sharing a screen",
+      "bold-lynx's stream",
     );
 
     // No stats source on this hand-built share — no stats button.
