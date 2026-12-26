@@ -190,13 +190,14 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (v0.5.1 release tree, 2026-12-11):
-server 223, client 560 (535 at v0.5.0; +25 for `b805851` per-stream
-tile audio/stats prefs and `RoomStatus` reconnect stability),
-typecheck + lint green (six pre-existing warnings, 0 errors),
-client + server build green; browser e2e 14/14 (last measured at
-the multi-share tip `780b6bf`; not re-run on this records-and-versions
-commit); layer cargo suites green (57) and untouched.
+Gate counts at last full run (v0.6.0 release tree, 2026-12-26):
+server 223, client 620 (560 at v0.5.1; +60 for the webcam series —
+`cameraCapture`/`useCameraPreview` WC1, the pipeline tests WC2, the
+dialog tests WC3, and test copy churn), typecheck + lint green (six
+pre-existing warnings, 0 errors), client + server build green;
+browser e2e 18/18 (re-run on this tree, after `afdbe48` made the
+no-camera path machine-independent); layer untouched (57 green at
+`010812a`).
 **2026-12-26, webcam series WC4 tree (branch `webcam`):** server 223,
 client 620 (560 + 15 WC1 + 5 WC2 + 15 WC3 dialog tests + 25 of test
 copy churn), typecheck + lint green (six pre-existing warnings, 0
@@ -362,6 +363,20 @@ stage↔strip moves, reconnect blips, and server-restart republishes
 under the same `shareId`. Client-only: no wire or protocol change
 (still v7; layer protocol still 1). All six package.jsons at 0.5.1;
 layer Cargo its own 0.2.0. Notes at `.github/release-notes/v0.5.1.md`.**
+**v0.6.0 released 2026-12-26: webcam sharing (the WC series, plan
+`.scratch/WEBCAM.md`, merged `--no-ff` as `4a0ae3b`) — the header reads
+"Start sharing" idle and live (D2), the pre-share dialog has two tabs
+(Share your screen, the default; Share webcam: a live mirrored preview
+with Start sharing and Cancel), a camera shares as a stream of its own
+(own tile "Your Camera", mirrored for the sharer alone; viewers see a
+source-neutral stream, D7), VIDEO ONLY (`audio: false`, rule 9), and
+a refusal is the tab's state with a Try again — never the header's
+red line. Client-only: no wire or protocol change (still v7; layer
+protocol still 1), nothing under `server/`, `shared/` or `layer/` —
+a tab opened on 0.5.1 keeps working across the upgrade. WC5 (the
+share's `source` on the wire) declined. All six package.jsons at
+0.6.0; layer Cargo its own 0.2.0. Notes at
+`.github/release-notes/v0.6.0.md`.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

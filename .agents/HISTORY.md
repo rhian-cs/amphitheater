@@ -7810,3 +7810,43 @@ section, D8 (as built), WC5 (the wire's `source`), the
 `startScreenShare`/`useScreenShares` naming after the series, the
 package bump at release. No product code in this entry; nothing
 committed — awaiting review.
+
+## 2026-12-26 · v0.6.0 released: webcam sharing
+
+Feature release carrying the webcam series (plan `.scratch/WEBCAM.md`;
+WC1 `0b64d2c`, WC2 `5139872`, WC3 `785ae84`, WC4 `e3bf062` and a
+records follow-up `0d4e36f`, merged `--no-ff` as `4a0ae3b`): the
+header reads "Start sharing" idle and live, the pre-share dialog has
+two tabs (Share your screen by default; Share webcam — a live mirrored
+preview with Start sharing and Cancel), a camera shares as a stream of
+its own (own tile "Your Camera", mirrored for the sharer alone; viewers
+see a source-neutral stream), VIDEO ONLY (`audio: false`, rule 9), and
+a refusal is the tab's state with a Try again — never the header's red
+line. Client-only: nothing under `server/`, `shared/` or `layer/`
+changed since v0.5.1. WC5 (the share's `source` on the wire) was
+declined by the maintainer.
+
+Before the bump, one e2e made machine-independent (`afdbe48`): "no
+camera here" had relied on headless Chromium finding no video device on
+this machine; a USB webcam plugged in for the checklist's hardware
+rows broke that premise on the release tree (the app correctly showed
+the failed line). The test now injects NotFoundError through the same
+seam its sibling uses for NotAllowedError.
+
+All six package.jsons bumped 0.5.1 → 0.6.0 together (root, server,
+client, shared, e2e, docs; lockfile untouched); layer Cargo stays its
+own 0.2.0. Curated notes at `.github/release-notes/v0.6.0.md` (wins
+over `--generate-notes`). `PROTOCOL_VERSION` still 7, layer protocol
+still 1; server health reads `pkg.version` → `0.6.0`.
+
+Gates measured on the release tree before tagging: server 223/223,
+client 620/620, typecheck PASS, lint PASS (six pre-existing warnings,
+0 errors), client + server + docs build green, browser e2e 18/18
+(re-run on this tree); layer untouched (57 green at `010812a`). One
+gate detour, machine-local: the docs build in this checkout first
+failed with ENOENT on `docs/node_modules/vue` — a dangling ABSOLUTE
+symlink vitepress had created before the worktree layout (it pointed
+at the old checkout path; pnpm never owned it, so no install repaired
+it). Re-pointed at the current store; green (11 pages). Tag `v0.6.0` +
+push at the maintainer's explicit request (2026-12-26). The notes'
+tagline wording and the README/docs taglines remain the maintainer's.
