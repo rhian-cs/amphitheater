@@ -7602,3 +7602,46 @@ decisions section — this log is where dated rulings live.
   is a one-liner there (ignore a probe that settles after unmount) if
   the maintainer wants it as its own slice.
 - Nothing committed — awaiting review.
+
+## 2026-12-26 · WC2: the pipeline takes a held stream and remembers its source — no UI entry yet
+
+Webcam series, slice 2 (plan `.scratch/WEBCAM.md`; WC1 is `0b64d2c` on
+`webcam`). The plumbing beneath the webcam tab, landed before the UI
+so the dialog slice only has to CALL `start` — the ownership rules are
+pinned here first. No visible change yet: nothing holds a camera
+before WC3.
+
+- `useScreenShares.ts`: `ShareSource = "screen" | "camera"`;
+  `LiveShare.source` is REQUIRED (a share is always one of the two —
+  an optional field would invite a "forgot to say" bug; nine test
+  literals across five files gained `source: "screen"`);
+  `ScreenShareStartDeps` gains optional `source` (default "screen")
+  and `stream` — a HELD stream, the dialog's preview. In `start`, a
+  held stream enters as an already-settled capture through the
+  starter's `capture` seam (`{ ...deps, capture: () =>
+  Promise.resolve(held) }`): no picker opens, no prompt, and from the
+  settle on the pipeline owns the tracks exactly like a screen
+  capture's — `shareClient` needs no code change for it (its own tests
+  already pin stop/failed-start/republish stopping an injected
+  capture's tracks); only its header comment says so.
+- `SelfTile.tsx` + `ShareTiles.tsx`: the own tile's label and preview
+  name follow the source — "Your Camera" / "Your Camera · n" /
+  "Preview of your camera" — and a camera tile is MIRRORED (`-scale-x-
+  100`, Tailwind v4's negative scale; its first use here) on the
+  `<video>` ALONE: the veil's text and the Stop button sit outside it
+  and never flip. D5 ruled by the maintainer over the "no mirroring"
+  recommendation, with D5b taken by default — the own tile mirrors too,
+  so nothing flips the moment the share starts; viewers are
+  unaffected (local CSS; the wire carries real frames). en.json:
+  `yourCamera`, `yourCameraOrdinal`, `cameraPreviewLabel`.
+- Tests (+5): `useScreenShares.test.tsx` — a held stream enters
+  through the seam (the seam resolves to the SAME stream; `shares[0]`
+  reads `source: "camera"`), a screen start records "screen" and opens
+  no seam, a screen and a camera at once keep their sources / stop
+  apart / republish in order; `ShareTiles.test.tsx` — the camera tile's
+  label, `aria-label` and mirror (the veil's wrapper unmirrored), and a
+  screen beside a camera reading apart with ordinals and Stops.
+- Gates on the slice tree: typecheck PASS, lint PASS (six pre-existing
+  warnings, 0 errors), server 223/223, client 605/605 (600 + 5); e2e
+  not re-run (no reachable change). CONTEXT: the `useScreenShares` and
+  SelfTile clauses. Nothing committed — awaiting review.

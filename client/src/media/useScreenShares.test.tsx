@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CAMERA_PROFILE } from "./cameraCapture";
 import { SHARE_PROFILES } from "./shareProfile";
 
 import { act, renderHook } from "@testing-library/react";
@@ -111,7 +112,7 @@ describe("useScreenShares", () => {
     expect(result.current.attempting).toBe(false);
     expect(result.current.failure).toBeNull();
     expect(result.current.shares).toEqual([
-      { shareId: "share-1", stream: share.stream },
+      { shareId: "share-1", stream: share.stream, source: "screen" },
     ]);
   });
 
@@ -584,12 +585,102 @@ describe("useScreenShares", () => {
   });
 });
 
+describe("a held stream — the dialog's camera (WC2)", () => {
+  it("enters through the starter's capture seam: no picker, the same stream, source camera", async () => {
+    const share = fakeShare();
+    const starter = vi.fn().mockResolvedValue(share);
+    const { result } = renderSharesHook(starter);
+    const held = { id: "camera" } as unknown as MediaStream;
+
+    act(() =>
+      result.current.start(CAMERA_PROFILE, { source: "camera", stream: held }),
+    );
+    await beat();
+
+    expect(starter).toHaveBeenCalledWith(
+      TRANSPORT,
+      CAMERA_PROFILE,
+      expect.objectContaining({ capture: expect.any(Function) }),
+    );
+
+    // The seam hands back the held stream ITSELF — the pipeline
+    // adopts it, never a fresh capture (no picker, no prompt).
+    const { capture } = starter.mock.calls[0]?.[2] as {
+      capture: () => Promise<MediaStream>;
+    };
+
+    await expect(capture()).resolves.toBe(held);
+    expect(result.current.shares).toEqual([
+      { shareId: "share-1", stream: share.stream, source: "camera" },
+    ]);
+  });
+
+  it("a screen start records source screen — and opens no seam", async () => {
+    const share = fakeShare();
+    const starter = vi.fn().mockResolvedValue(share);
+    const { result } = renderSharesHook(starter);
+    const audio: DesktopAudioSelection = { mode: "ids", ids: ["80"] };
+
+    act(() => result.current.start(SHARE_PROFILES["1080p30"], { audio }));
+    await beat();
+
+    expect(starter).toHaveBeenCalledWith(TRANSPORT, SHARE_PROFILES["1080p30"], {
+      audio,
+    });
+    expect(starter.mock.calls[0]?.[2]).not.toHaveProperty("capture");
+    expect(result.current.shares[0]?.source).toBe("screen");
+  });
+
+  it("a screen and a camera at once: two sources, stopping apart, republishing in order", async () => {
+    const screen = fakeShare("share-1");
+    const camera = fakeShare("share-2");
+    const starter = vi
+      .fn()
+      .mockResolvedValueOnce(screen)
+      .mockResolvedValueOnce(camera);
+    const { result } = renderSharesHook(starter);
+    const held = {} as MediaStream;
+
+    act(() => result.current.start(SHARE_PROFILES["1080p30"]));
+    await beat();
+    act(() =>
+      result.current.start(CAMERA_PROFILE, { source: "camera", stream: held }),
+    );
+    await beat();
+
+    expect(
+      result.current.shares.map((share) => [share.shareId, share.source]),
+    ).toEqual([
+      ["share-1", "screen"],
+      ["share-2", "camera"],
+    ]);
+
+    // Each ends on its own — the camera's Stop never touches the screen.
+    act(() => result.current.stop("share-2"));
+
+    expect(result.current.shares.map((share) => share.shareId)).toEqual([
+      "share-1",
+    ]);
+    expect(camera.stop).toHaveBeenCalledOnce();
+    expect(screen.stop).not.toHaveBeenCalled();
+
+    // A restart re-publishes the survivor like any capture (ROOM6).
+    await act(async () => {
+      await result.current.republish();
+    });
+
+    expect(screen.republish).toHaveBeenCalledOnce();
+    expect(camera.republish).not.toHaveBeenCalled();
+  });
+});
+
 describe("toShareControl (the header button's rule, v7)", () => {
   const stream = {} as MediaStream;
-  const live = [{ shareId: "share-1", stream }];
+  const live = [{ shareId: "share-1", stream, source: "screen" as const }];
   const five = Array.from({ length: 5 }, (_, index) => ({
     shareId: `share-${index + 1}`,
     stream,
+    source: "screen" as const,
   }));
 
   it("reads the rule in order: attempt, cap, failure, live, idle", () => {

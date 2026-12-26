@@ -98,6 +98,7 @@ export function ShareTiles({
     <SelfTile
       key={self.shareId}
       stream={self.stream}
+      source={self.source}
       ordinal={index + 1}
       total={selfStreams.length}
       onStop={onStopShare ? () => onStopShare(self.shareId) : undefined}

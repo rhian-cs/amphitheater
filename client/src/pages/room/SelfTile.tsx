@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Square } from "lucide-react";
+import type { ShareSource } from "../../media/useScreenShares";
 
 /**
  * Your own share rendered like any other tile (D5 review round 2):
@@ -17,14 +18,26 @@ import { Square } from "lucide-react";
  * primary action of an own tile, never hover-only (AGENTS rule 10).
  * With several own tiles the label takes an ordinal ("Your Stream ·
  * 2") so the tiles read apart; the Stop button's name carries it too.
+ *
+ * A camera stream (WC2) wears "Your Camera" instead — a screen and a
+ * camera at once read apart — and is MIRRORED (ruled 2026-12-26,
+ * D5 + D5b): the usual self-view, so the view approved in the dialog's
+ * preview is the view kept here and nothing flips when the share
+ * starts. The transform sits on the `<video>` alone; the veil's text
+ * and the Stop button are outside it and never flip. Viewers are
+ * unaffected — it is local CSS, and the wire carries real frames.
  */
 export function SelfTile({
   stream,
+  source = "screen",
   onStop,
   ordinal,
   total = 1,
 }: {
   stream: MediaStream;
+  /** What this stream is a capture of — the screen (default) or the
+   *  camera. The label and the mirror follow it (WC2). */
+  source?: ShareSource;
   /** Ends THIS stream; omit for a bare mirror (no button). */
   onStop?: () => void;
   /** Position among this sharer's own tiles, 1-based — only shown
@@ -35,6 +48,15 @@ export function SelfTile({
   const videoRef = useRef<HTMLVideoElement>(null);
   const { t } = useTranslation();
   const several = total > 1 && ordinal !== undefined;
+  const camera = source === "camera";
+  const label = several
+    ? t(
+        camera
+          ? "room.live.share.yourCameraOrdinal"
+          : "room.live.share.yourStreamOrdinal",
+        { n: ordinal },
+      )
+    : t(camera ? "room.live.share.yourCamera" : "room.live.share.yourStream");
 
   useEffect(() => {
     if (videoRef.current) {
@@ -49,8 +71,16 @@ export function SelfTile({
         muted
         autoPlay
         playsInline
-        aria-label={t("room.live.share.previewLabel")}
-        className="h-full w-full object-contain"
+        aria-label={t(
+          camera
+            ? "room.live.share.cameraPreviewLabel"
+            : "room.live.share.previewLabel",
+        )}
+        className={
+          camera
+            ? "h-full w-full object-contain -scale-x-100"
+            : "h-full w-full object-contain"
+        }
       />
 
       {/* The veil: 50% black, white label, gone on hover and on
@@ -60,9 +90,7 @@ export function SelfTile({
           and proportional. */}
       <div className="absolute inset-0 flex items-center justify-center overflow-hidden bg-black/50 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
         <span className="truncate whitespace-nowrap px-4 text-[6cqw] font-semibold tracking-wide text-white">
-          {several
-            ? t("room.live.share.yourStreamOrdinal", { n: ordinal })
-            : t("room.live.share.yourStream")}
+          {label}
         </span>
       </div>
 

@@ -236,6 +236,9 @@
         "limit": "Stream limit reached",
         "yourStream": "Your Stream",
         "yourStreamOrdinal": "Your Stream · {{n}}",
+        "yourCamera": "Your Camera",
+        "yourCameraOrdinal": "Your Camera · {{n}}",
+        "cameraPreviewLabel": "Preview of your camera",
         "dialog": {
           "title": "Share your screen",
           "confirm": "Start sharing"

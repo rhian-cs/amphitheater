@@ -297,7 +297,7 @@ describe("ShareTiles", () => {
       <ShareTiles
         shares={[{ peerId: "bbbb", shareId: "s-bbbb" }]}
         nameOf={nameOf}
-        selfStreams={[{ shareId: "self-1", stream }]}
+        selfStreams={[{ shareId: "self-1", stream, source: "screen" }]}
       />,
     );
 
@@ -327,7 +327,7 @@ describe("ShareTiles", () => {
       <ShareTiles
         shares={[]}
         nameOf={nameOf}
-        selfStreams={[{ shareId: "self-1", stream }]}
+        selfStreams={[{ shareId: "self-1", stream, source: "screen" }]}
         onStopShare={onStopShare}
       />,
     );
@@ -352,6 +352,63 @@ describe("ShareTiles", () => {
     expect(onStopShare).toHaveBeenCalledWith("self-1");
   });
 
+  it("a camera rides as 'Your Camera' — mirrored, its preview named for the camera (WC2)", () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+
+    const { container } = render(
+      <ShareTiles
+        shares={[]}
+        nameOf={nameOf}
+        selfStreams={[{ shareId: "self-1", stream, source: "camera" }]}
+      />,
+    );
+
+    expect(screen.getByText("Your Camera")).toBeTruthy();
+    expect(screen.queryByText("Your Stream")).toBeNull();
+
+    const video = container.querySelector("video")!;
+
+    expect(video.getAttribute("aria-label")).toBe("Preview of your camera");
+
+    // The mirror is the video's alone (D5, D5b): the veil's text sits
+    // outside it and never flips.
+    expect(video.className).toContain("-scale-x-100");
+    expect(screen.getByText("Your Camera").closest("div")?.className).not.toContain(
+      "-scale-x-100",
+    );
+  });
+
+  it("a screen beside a camera reads apart — labels, ordinals, Stops (WC2)", () => {
+    const streamOf = (id: string): MediaStream =>
+      ({ getTracks: () => [], id }) as unknown as MediaStream;
+    const onStopShare = vi.fn();
+
+    const { container } = render(
+      <ShareTiles
+        shares={[]}
+        nameOf={nameOf}
+        selfStreams={[
+          { shareId: "self-1", stream: streamOf("a"), source: "screen" },
+          { shareId: "self-2", stream: streamOf("b"), source: "camera" },
+        ]}
+        onStopShare={onStopShare}
+      />,
+    );
+
+    expect(screen.getByText("Your Stream · 1")).toBeTruthy();
+    expect(screen.getByText("Your Camera · 2")).toBeTruthy();
+
+    // Only the camera mirrors; a screen is what viewers see.
+    const videos = container.querySelectorAll("video");
+
+    expect(videos[0]?.className).not.toContain("-scale-x-100");
+    expect(videos[1]?.className).toContain("-scale-x-100");
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop sharing stream 2" }));
+
+    expect(onStopShare).toHaveBeenCalledWith("self-2");
+  });
+
   it("rides two of the sharer's own streams as two veiled tiles, keyed apart, stopping apart (v7)", () => {
     const streamOf = (id: string): MediaStream =>
       ({ getTracks: () => [], id }) as unknown as MediaStream;
@@ -363,8 +420,8 @@ describe("ShareTiles", () => {
         shares={[]}
         nameOf={nameOf}
         selfStreams={[
-          { shareId: "self-1", stream: streamOf("a") },
-          { shareId: "self-2", stream: streamOf("b") },
+          { shareId: "self-1", stream: streamOf("a"), source: "screen" },
+          { shareId: "self-2", stream: streamOf("b"), source: "screen" },
         ]}
         onStopShare={onStopShare}
       />,

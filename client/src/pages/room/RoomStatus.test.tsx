@@ -75,6 +75,7 @@ function live(count = 1): ShareSessionView {
     shares: Array.from({ length: count }, (_, index) => ({
       shareId: `self-${index + 1}`,
       stream: fakeStream(),
+      source: "screen" as const,
     })),
   };
 }
