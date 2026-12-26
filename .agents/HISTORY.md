@@ -7776,3 +7776,37 @@ the maintainer.
   lint PASS (six pre-existing warnings, 0 errors), server 223/223,
   client 620/620, e2e 18/18, docs build green. CONTEXT's gate counts
   updated. Nothing committed — awaiting review.
+
+## 2026-12-26 · webcam series: the 360 px check, seen — and the tagline's third home
+
+All four building slices are on `webcam` (WC1 `0b64d2c`, WC2
+`5139872`, WC3 `785ae84`, WC4 `e3bf062`). The plan's one check that
+had only been MEASURED (rule 10's ~360 px viewport, WC3) was then
+SEEN on the served build through the isolated Playwright browser — a
+throwaway server on 4318, a canvas that paints the word CAM and a
+right-pointing arrow in place of a camera, eight screenshots in
+`.scratch/webcam-shots/` (untracked, for review). Findings, all as
+designed: at 360×740 the dialog is 322 px wide, the two tabs share
+one row, the preview (280×158), Cancel and Start sharing sit inside
+the viewport with no sideways scroll; the denied line wraps to four
+lines with Try again under it (dialog 332 px tall); the own **Your
+Camera** tile is letterboxed tall (the existing phone tile layout)
+with Stop at its top-right. The mirror is real CSS on the served
+build — Tailwind v4's `-scale-x-100` computes to `scale: -1 1` on the
+`<video>` ALONE: the preview and the own tile flip ("CAM" reads
+mirrored, the arrow points left), the veil label "Your Camera" and
+the Stop never do. The header reads Start sharing with a stream live
+(D2). The veil is hidden in a naive screenshot only because the
+pointer rests on the tile (`group-hover:opacity-0` lifts it) — hover
+away and the label shows; not a bug.
+
+- One finding for the tagline ruling: the landing page's own copy
+  still reads "Share your screen to your friends!" (en.json, the
+  landing hero) — the in-app twin of the `docs/index.md` question.
+  Left for the maintainer's wording, with the README/docs taglines.
+
+Still the maintainer's: the hardware rows of the checklist's Webcam
+section, D8 (as built), WC5 (the wire's `source`), the
+`startScreenShare`/`useScreenShares` naming after the series, the
+package bump at release. No product code in this entry; nothing
+committed — awaiting review.
