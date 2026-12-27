@@ -8664,3 +8664,43 @@ hunks are the same seven, grown only where edited lines sit inside
 them — zero new hunks, the new ground-rules bullet in none; no
 codespan of mine crosses a line. Committed on `open-source`,
 unpushed; OSS1–3 are on `main` already, OSS4 onward are not.
+
+## 2026-12-27 · DOCS-PAGES PG1: the docs workflow switches on
+
+The repo went public today (the OPEN-SOURCE flip, D2/D2b) and Pages
+was enabled with Source "GitHub Actions" (`POST /repos/…/pages`,
+`build_type: workflow` — `has_pages: true`, `https_enforced: true`,
+nothing deployed yet). Plan: `.scratch/DOCS-PAGES-GO-LIVE.md` (v2;
+decisions D1–D7 ruled by the maintainer). Branch `docs-pages`, off
+`main` at `c2f3709`. One file of substance:
+
+- **`.github/workflows/docs.yml`**: `on:` gains `push` to `main`
+  filtered on `paths` — `docs/**`, `pnpm-lock.yaml`,
+  `pnpm-workspace.yaml`, the workflow itself — and keeps
+  `workflow_dispatch` (D2: push only, no `pull_request` — ruled "just
+  push to main"). The README is not a build input, so it is not in
+  the filter, unlike the private-era comment's sketch.
+  `concurrency` `cancel-in-progress` → `false` (D3 — never cancel an
+  in-flight deploy; VitePress's guidance). The deploy job's gate
+  `!github.event.repository.private` → `github.ref == 'refs/heads/main'`
+  (D4): a dispatch from a feature branch builds the artifact and stops
+  — which is also this series' smoke test.
+  Header comment rewritten for the public era; the five SHA pins are
+  byte-identical here (PG2 moves them).
+- **CONTEXT.md**, Architecture table, `docs/` row: the closing
+  sentence's go-public instructions → what the workflow now does.
+  The "Publishing state" bullet (still "PRIVATE until the flip") and
+  the human queue's Pages item are rewritten once, in PG3, with the
+  URL — not half-dated here.
+
+**Why no `pull_request` trigger**: outside PRs are possible now, and
+the docs build's dead-link check is the site's only pre-merge gate;
+the maintainer chose push-only (D2, ruled). A PR that breaks a link
+shows as a red push run after merge — accepted.
+
+**Gates**: `pnpm --filter @amphi/docs typecheck` and `build` green
+(the build is the dead-link test); YAML parses; `prettier --check`
+clean on `docs.yml`; `docs/` reads nothing outside itself (no `../`,
+no workspace deps), so the `paths` filter is the whole build input.
+The workflow has never run on GitHub — its first run is PG2's smoke
+test from this branch. Committed on `docs-pages`, unpushed.

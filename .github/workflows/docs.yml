@@ -3,25 +3,35 @@
 # upstream repository — the pin makes a supply-chain takeover visible
 # as a diff instead of silent. The version comment after each SHA is
 # the readable form; bump both together.
-# Docs site — the build job runs manually (workflow_dispatch) while the
-# repo is private; the deploy job self-gates on visibility, so Pages goes
-# live the day the repo is public. When that happens: enable Pages with
-# Source "GitHub Actions" (one-time, repo settings) and flip this trigger
-# to push on main with paths: [docs/**, README.md].
+# Docs site → GitHub Pages (Source: "GitHub Actions", set once in the
+# repo settings). Builds on every push to main that touches the site
+# and on manual dispatch; only a run on main deploys — a dispatch from
+# another branch builds the artifact and stops. The site is
+# https://rhian-cs.github.io/amphitheater/ — no gh-pages branch, no
+# bot commits, no token beyond the per-job grants below.
 #
 # This is a docs-only workflow — it does not unlock the general CI
 # backlog item (that rides the publishing-home decision).
 name: docs
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/docs.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One run at a time per ref, and an in-flight deploy is never cancelled
+# — a queued run waits instead (VitePress's guidance for this deploy).
 concurrency:
   group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -42,13 +52,13 @@ jobs:
       - name: Build (dead links fail the build)
         run: pnpm --filter @amphi/docs build
 
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+      - uses: actions/upload-pages-artifact@56afc609e74292658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: docs/.vitepress/dist
 
   deploy:
     needs: build
-    if: ${{ !github.event.repository.private }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       pages: write
