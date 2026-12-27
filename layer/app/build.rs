@@ -66,7 +66,7 @@ fn embed_windows_resources() {
     resource.set("CompanyName", "rhian-cs");
     resource.set("FileDescription", "Amphitheater Audio Layer");
     resource.set("ProductName", "Amphitheater Audio Layer");
-    resource.set("LegalCopyright", "© 2026 rhian-cs");
+    resource.set("LegalCopyright", "© 2026 Rhian Moraes");
     // FileVersion/ProductVersion default to CARGO_PKG_VERSION — the
     // layer's own version (Cargo.toml); the protocol number is the
     // only compatibility signal; this is display metadata.

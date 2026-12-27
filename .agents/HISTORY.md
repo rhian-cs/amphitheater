@@ -8598,3 +8598,16 @@ before, `AGENTS.md` and `CONTEXT.md` pre-existing flagged with zero
 new deviations. For the record: `pnpm licenses` is pnpm's built-in
 (exits 1, wants a subcommand) — the script is `pnpm run licenses`.
 Committed on `open-source`, unpushed.
+
+## 2026-12-27 · OSS4 fix-up: the LICENSE names the holder
+
+Maintainer's decision on OSS4's open call: the LICENSE's third line
+reads `Copyright (c) 2026 Rhian Moraes` (was the plan's default,
+`rhian-cs`). The Windows exe's embedded `LegalCopyright`
+(`layer/app/build.rs`, the VERSIONINFO resource) follows the LICENSE —
+the same legal statement in a second place; `CompanyName` stays the
+`rhian-cs` handle (a brand field, as on GitHub and Docker Hub). Gates:
+`cargo fmt --check` clean, Linux `cargo check --features engine`
+clean, `cargo xwin check --target x86_64-pc-windows-msvc --features
+engine` green in 8.2 s — the path that compiles the resource.
+Committed on `open-source`, unpushed.
