@@ -7962,3 +7962,48 @@ CAPTURE-CHECKLIST (the sources changed by name; the live tap is the
 proof). Nothing committed — the gitlink, the deletions and the two
 renames sit staged from `git submodule add` / `git rm` / `git mv`;
 every edit is unstaged; awaiting review.
+
+## 2026-12-27 · OSS2: our identifiers lose the private project's name — RelayEngine → BnuuyEngine
+
+D5 lands: a pure rename, no behavior, in the layer only. The Rust
+side — `engine_ffi.rs` (`RelayEngine` → `BnuuyEngine`; the callback
+aliases `RelayDataCb`/`RelaySourcesBeginCb`/`RelaySourceCb`/
+`RelayErrorCb` → `Bnuuy*`; the `extern "C"` block's `relay_engine_*`
+→ `bnuuy_engine_*`) and `main.rs:404`
+(`engine_ffi::BnuuyEngine::new()`). The C ABI — `ffi/engine_ffi.{h,cpp}`:
+the six functions
+`relay_engine_{create,destroy,start,stop,list_sources,set_selected}`
+→ `bnuuy_engine_*`, the four typedefs `relay_*_cb_t` →
+`bnuuy_*_cb_t`, the include guard `RELAY_ENGINE_FFI_H_` →
+`BNUUY_ENGINE_FFI_H_`, and the one comment naming a function.
+`build.rs`' cc library `relay_engine_ffi` → `bnuuy_engine_ffi`. The
+client-side name (the worklet's processor) moves in AW2 with its
+file. The "upstream contract" comments stay — accurate. Verified a
+pure rename mechanically: every removed line with Relay→Bnuuy applied
+equals its added line (57 lines, 5 files); `Relay` and `Bnuuy` are
+both five letters, so no formatter reflowed anything. Left as is, the
+maintainer's call: `engine_ffi.rs`'s lineage comment naming the
+predecessor's `desktop/src/relay/appAudio.ts` (a "why" note on where
+the `/proc/<pid>/comm` instinct came from — prose, not an identifier,
+not in D5's list). No old identifier remains in the tree (grep,
+HISTORY aside); in the built Linux binary the C ABI exports the six
+`bnuuy_engine_*` symbols and no `relay_engine*` survives.
+
+CONTEXT unchanged — it never named these identifiers.
+
+**Gates on this tree (the OSS1 set):** `cargo fmt --check` clean;
+`cargo clippy --workspace --all-targets -- -D warnings` clean;
+`cargo test` 57/57; native `cargo build --release -p
+amphitheater-layer-app --features engine` green (6.9 s; the archive
+is `libbnuuy_engine_ffi.a`, the binary links `libpipewire-0.3`);
+`cargo xwin build … --features engine --target x86_64-pc-windows-msvc`
+green (4.0 s, the same 4 226 048-byte exe — the widths never moved);
+`pnpm lint` 6 warnings / 0 errors (pre-existing); `prettier --check .`
+— nothing under `layer/vendor`, the flagged set identical to OSS1's
+(707 `layer/target` + 104 pre-existing tracked; see OSS1's entry).
+One gate beyond the set, because the featureless `cargo test` and
+`clippy` never compile `engine_ffi.rs` (`mod engine_ffi` is
+`cfg(feature = "engine")`): `cargo clippy -p amphitheater-layer-app
+--features engine --all-targets -- -D warnings` clean — the linter's
+only look at the renamed file. Committed as a second commit on
+`open-source` for review, unpushed.

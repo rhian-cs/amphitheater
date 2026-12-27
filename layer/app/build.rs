@@ -160,5 +160,5 @@ fn build_engines(engines: &Path, shim_dir: &Path) {
         }
     }
 
-    build.compile("relay_engine_ffi");
+    build.compile("bnuuy_engine_ffi");
 }

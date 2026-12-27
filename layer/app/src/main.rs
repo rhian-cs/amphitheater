@@ -401,7 +401,7 @@ impl Write for Tee {
 fn pick_engine(engine: EngineArg) -> Box<dyn amphitheater_layer_core::Engine + Send> {
     #[cfg(feature = "engine")]
     if engine == EngineArg::Auto {
-        return Box::new(engine_ffi::RelayEngine::new());
+        return Box::new(engine_ffi::BnuuyEngine::new());
     }
 
     #[cfg(not(feature = "engine"))]

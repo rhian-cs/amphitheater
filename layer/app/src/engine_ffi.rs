@@ -22,7 +22,7 @@ use amphitheater_layer_core::{AudioSource, Engine, EngineEvent, EngineSink, prot
 
 /* The C ABI from app/ffi/engine_ffi.h ------------------------------ */
 
-type RelayDataCb = unsafe extern "C" fn(
+type BnuuyDataCb = unsafe extern "C" fn(
     source_id: *const c_char,
     samples: *const c_float,
     sample_count: usize,
@@ -30,29 +30,29 @@ type RelayDataCb = unsafe extern "C" fn(
     sample_rate: u32,
     user_data: *mut c_void,
 );
-type RelaySourcesBeginCb = unsafe extern "C" fn(count: u32, user_data: *mut c_void);
-type RelaySourceCb =
+type BnuuySourcesBeginCb = unsafe extern "C" fn(count: u32, user_data: *mut c_void);
+type BnuuySourceCb =
     unsafe extern "C" fn(id: u32, name: *const c_char, pid: u32, user_data: *mut c_void);
-type RelayErrorCb = unsafe extern "C" fn(message: *const c_char, user_data: *mut c_void);
+type BnuuyErrorCb = unsafe extern "C" fn(message: *const c_char, user_data: *mut c_void);
 
 unsafe extern "C" {
-    fn relay_engine_create(backend: *const c_char) -> *mut c_void;
-    fn relay_engine_destroy(engine: *mut c_void);
-    fn relay_engine_start(
+    fn bnuuy_engine_create(backend: *const c_char) -> *mut c_void;
+    fn bnuuy_engine_destroy(engine: *mut c_void);
+    fn bnuuy_engine_start(
         engine: *mut c_void,
-        on_data: RelayDataCb,
-        on_sources_begin: RelaySourcesBeginCb,
-        on_source: RelaySourceCb,
-        on_error: RelayErrorCb,
+        on_data: BnuuyDataCb,
+        on_sources_begin: BnuuySourcesBeginCb,
+        on_source: BnuuySourceCb,
+        on_error: BnuuyErrorCb,
         user_data: *mut c_void,
     ) -> bool;
-    fn relay_engine_stop(engine: *mut c_void);
-    fn relay_engine_list_sources(
+    fn bnuuy_engine_stop(engine: *mut c_void);
+    fn bnuuy_engine_list_sources(
         engine: *mut c_void,
-        cb: RelaySourceCb,
+        cb: BnuuySourceCb,
         user_data: *mut c_void,
     ) -> usize;
-    fn relay_engine_set_selected(engine: *mut c_void, ids: *const u32, count: usize);
+    fn bnuuy_engine_set_selected(engine: *mut c_void, ids: *const u32, count: usize);
 }
 
 /* The engine -------------------------------------------------------- */
@@ -65,7 +65,7 @@ struct TrampolineCtx {
     expected: AtomicUsize,
 }
 
-pub struct RelayEngine {
+pub struct BnuuyEngine {
     raw: *mut c_void,
     ctx: *mut TrampolineCtx,
 }
@@ -73,23 +73,23 @@ pub struct RelayEngine {
 // Safety: the raw engine and its ctx are driven only from the owner;
 // engine callbacks reach us through the trampolines, which only call
 // the (thread-safe, panic-free) sink.
-unsafe impl Send for RelayEngine {}
+unsafe impl Send for BnuuyEngine {}
 
-impl RelayEngine {
-    pub fn new() -> RelayEngine {
-        let raw = unsafe { relay_engine_create(std::ptr::null()) };
+impl BnuuyEngine {
+    pub fn new() -> BnuuyEngine {
+        let raw = unsafe { bnuuy_engine_create(std::ptr::null()) };
         if raw.is_null() {
             tracing::error!("engine: backend construction failed");
         }
 
-        RelayEngine {
+        BnuuyEngine {
             raw,
             ctx: std::ptr::null_mut(),
         }
     }
 }
 
-impl Engine for RelayEngine {
+impl Engine for BnuuyEngine {
     fn start(&mut self, sink: EngineSink) -> Result<(), String> {
         if self.raw.is_null() {
             return Err("engine backend unavailable".to_owned());
@@ -105,7 +105,7 @@ impl Engine for RelayEngine {
         }));
 
         let started = unsafe {
-            relay_engine_start(
+            bnuuy_engine_start(
                 self.raw,
                 trampoline_data,
                 trampoline_sources_begin,
@@ -129,7 +129,7 @@ impl Engine for RelayEngine {
         // Joins the engine's worker threads: no trampoline runs
         // after this returns, so the ctx is unreachable from C.
         if !self.raw.is_null() {
-            unsafe { relay_engine_stop(self.raw) };
+            unsafe { bnuuy_engine_stop(self.raw) };
         }
     }
 
@@ -140,7 +140,7 @@ impl Engine for RelayEngine {
 
         let collected = Mutex::new(Vec::new());
         let expected_len = unsafe {
-            relay_engine_list_sources(
+            bnuuy_engine_list_sources(
                 self.raw,
                 list_trampoline,
                 std::ptr::from_ref(&collected).cast_mut().cast(),
@@ -160,16 +160,16 @@ impl Engine for RelayEngine {
             return;
         }
 
-        unsafe { relay_engine_set_selected(self.raw, ids.as_ptr(), ids.len()) };
+        unsafe { bnuuy_engine_set_selected(self.raw, ids.as_ptr(), ids.len()) };
     }
 }
 
-impl Drop for RelayEngine {
+impl Drop for BnuuyEngine {
     fn drop(&mut self) {
         self.stop();
 
         if !self.raw.is_null() {
-            unsafe { relay_engine_destroy(self.raw) };
+            unsafe { bnuuy_engine_destroy(self.raw) };
         }
 
         if !self.ctx.is_null() {
