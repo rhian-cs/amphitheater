@@ -285,28 +285,85 @@ describe("ring.js", () => {
 });
 
 describe("downmix.js", () => {
-  it("AW2's table: mono to both buses, everything else FL/FR only — AW3 flips 3/4/6/8", async () => {
-    const { downmixGains } = (await load("downmix")) as {
-      downmixGains: (channels: number) => number[][];
-    };
+  const H = Math.SQRT1_2; // −3 dB
+  const load_ = async () =>
+    (await load("downmix")) as { downmixGains: (n: number) => number[][] };
 
+  it("AW3's table — ITU-R BS.775 by channel count (AW-D1): FL/FR at unity, the center and the surrounds at −3 dB, the LFE silent", async () => {
+    const { downmixGains } = await load_();
+
+    // The two common cases, exactly as AW2 had them (test 40 pins the
+    // rendered bytes; this pins the rows).
     expect(downmixGains(1)).toEqual([[1, 1]]);
     expect(downmixGains(2)).toEqual([
       [1, 0],
       [0, 1],
     ]);
+    // Layouts are assumed by count — the wire carries nothing else.
     expect(downmixGains(3)).toEqual([
       [1, 0],
       [0, 1],
+      [H, H],
+    ]); // FL FR FC
+    expect(downmixGains(4)).toEqual([
+      [1, 0],
+      [0, 1],
+      [H, 0],
+      [0, H],
+    ]); // quad
+    expect(downmixGains(6)).toEqual([
+      [1, 0],
+      [0, 1],
+      [H, H],
       [0, 0],
-    ]);
-    for (const channels of [4, 6, 8]) {
+      [H, 0],
+      [0, H],
+    ]); // 5.1: FL FR FC LFE BL BR
+    expect(downmixGains(8)).toEqual([
+      [1, 0],
+      [0, 1],
+      [H, H],
+      [0, 0],
+      [H, 0],
+      [0, H],
+      [H, 0],
+      [0, H],
+    ]); // 7.1: + SL SR
+  });
+
+  it("an unknown count falls back to the first two channels — the rest is dropped", async () => {
+    const { downmixGains } = await load_();
+
+    for (const channels of [5, 7, 12]) {
       const gains = downmixGains(channels);
       expect(gains).toHaveLength(channels);
       expect(gains[0]).toEqual([1, 0]);
       expect(gains[1]).toEqual([0, 1]);
       expect(gains.slice(2).every((g) => g[0] === 0 && g[1] === 0)).toBe(true);
     }
+  });
+
+  it("every layout keeps FL and FR in their own bus: the common channels never move", async () => {
+    const { downmixGains } = await load_();
+
+    for (const channels of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const gains = downmixGains(channels);
+      expect(gains).toHaveLength(channels);
+      if (channels === 1) continue; // mono: both buses, by design
+      expect(gains[0]).toEqual([1, 0]);
+      expect(gains[1]).toEqual([0, 1]);
+    }
+  });
+
+  it("rows are fresh copies: a caller cannot corrupt the table", async () => {
+    const { downmixGains } = await load_();
+
+    downmixGains(6)[2]![0] = 99;
+    expect(downmixGains(6)[2]).toEqual([H, H]);
+  });
+
+  it("−3 dB is the nominal 20·log10(1/√2)", () => {
+    expect(20 * Math.log10(H)).toBeCloseTo(-3.01, 2);
   });
 });
 

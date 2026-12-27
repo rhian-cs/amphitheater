@@ -217,53 +217,165 @@ describe("channels", () => {
     expect(maxAbsDiff(r.subarray(0, 4800), samples)).toBeLessThan(1e-7);
   });
 
-  /** Posts a full-scale per-channel signal and proves L and R carry
-   *  input channels 0 and 1 alone — every other channel, however loud,
-   *  contributes nothing. */
-  async function expectOnlyFirstTwoChannels(freqs: readonly number[]) {
-    const channels = freqs.length;
+  // AW3 (AW-D1, ruled 2026-12-27): ITU-R BS.775 — FL/FR at unity, the
+  // center and the surrounds at −3 dB (×1/√2) into BOTH buses, the LFE
+  // dropped. The wire carries only a channel count, so layouts are
+  // assumed by count: 3 = FL FR FC; 4 = quad; 6 = 5.1 (FL FR FC LFE
+  // BL BR); 8 = 7.1 (+ SL SR). These four replace AW1's tests 9–11,
+  // which pinned the center-drop.
+
+  /** One tone per channel: even frequencies, each a whole number of
+   *  cycles in the half second measured, so no tone leaks into
+   *  another's Goertzel bin. */
+  const TONES = [440, 880, 2000, 3000, 4000, 5000, 6000, 7000];
+  const H = Math.SQRT1_2; // −3 dB
+  const FL: [number, number] = [1, 0];
+  const FR: [number, number] = [0, 1];
+  const BOTH: [number, number] = [H, H];
+  const LEFT: [number, number] = [H, 0];
+  const RIGHT: [number, number] = [0, H];
+  const SILENT: [number, number] = [0, 0];
+
+  /** Posts one tone per input channel at 0.2 — five of them summed with
+   *  their gains stay under the clamp — and measures every channel's gain
+   *  into each bus: its tone's Goertzel magnitude in the bus over the
+   *  channel's own. */
+  async function expectGains(
+    layout: string,
+    expected: readonly (readonly [string, readonly [number, number]])[],
+  ) {
+    const channels = expected.length;
+    const freqs = TONES.slice(0, channels);
     const worklet = await loadAudioWorklet();
     const proc = new worklet.Processor(NODE_OPTIONS);
-    const samples = sine(48_000, freqs, 0.5, channels, 1);
+    const samples = sine(48_000, freqs, 1, channels, 0.2);
     const split = deinterleave(samples, channels);
 
-    worklet.post(proc, pcm("surround", samples, channels));
+    worklet.post(proc, pcm(layout, samples, channels));
 
     const [l, r] = worklet.renderBurst(proc, 188); // 24064 frames
 
-    expect(maxAbsDiff(l.subarray(0, 24_000), split[0])).toBeLessThan(1e-7);
-    expect(maxAbsDiff(r.subarray(0, 24_000), split[1])).toBeLessThan(1e-7);
-
-    // The center tone (2000 Hz) is in neither bus: its Goertzel
-    // magnitude in the output is nil next to the channel's own.
-    const center = goertzel(split[2], 48_000, 2000);
-
-    expect(goertzel(l.subarray(0, 24_000), 48_000, 2000) / center).toBeLessThan(
-      1e-6,
-    );
-    expect(goertzel(r.subarray(0, 24_000), 48_000, 2000) / center).toBeLessThan(
-      1e-6,
-    );
+    for (let k = 0; k < channels; k++) {
+      const [name, gains] = expected[k];
+      const own = goertzel(split[k].subarray(0, 24_000), 48_000, freqs[k]);
+      const intoLeft = goertzel(l.subarray(0, 24_000), 48_000, freqs[k]) / own;
+      const intoRight = goertzel(r.subarray(0, 24_000), 48_000, freqs[k]) / own;
+      expect(intoLeft, `${layout}: ${name} into L`).toBeCloseTo(gains[0], 5);
+      expect(intoRight, `${layout}: ${name} into R`).toBeCloseTo(gains[1], 5);
+    }
   }
 
-  // The wire carries only a channel count, and the current file maps
-  // output bus c to input channel c (`ch > 1 ? c : 0`) — with two buses,
-  // FL and FR alone play. On a 5.1 or 7.1 Windows endpoint the center
-  // channel (dialogue) is DROPPED. Documented here; AW3 replaces these
-  // three tests with the ITU-R BS.775 downmix (AW-D1).
-
-  it("9. a 6-channel (5.1: FL FR FC LFE BL BR) input: buses 0 and 1 only — the center is dropped", async () => {
-    await expectOnlyFirstTwoChannels([440, 880, 2000, 3000, 4000, 5000]);
-  });
-
-  it("10. an 8-channel (7.1) input: the same", async () => {
-    await expectOnlyFirstTwoChannels([
-      440, 880, 2000, 3000, 4000, 5000, 6000, 7000,
+  it("35. 5.1 (FL FR FC LFE BL BR): center and surrounds at −3 dB into both buses, FL/FR at unity, the LFE silent", async () => {
+    await expectGains("5.1", [
+      ["FL", FL],
+      ["FR", FR],
+      ["FC", BOTH],
+      ["LFE", SILENT],
+      ["BL", LEFT],
+      ["BR", RIGHT],
     ]);
   });
 
-  it("11. a 3-channel (FL FR FC) input: the same", async () => {
-    await expectOnlyFirstTwoChannels([440, 880, 2000]);
+  it("36. 7.1: the same, and SL/SR at −3 dB on their own side", async () => {
+    await expectGains("7.1", [
+      ["FL", FL],
+      ["FR", FR],
+      ["FC", BOTH],
+      ["LFE", SILENT],
+      ["BL", LEFT],
+      ["BR", RIGHT],
+      ["SL", LEFT],
+      ["SR", RIGHT],
+    ]);
+  });
+
+  it("37. quad (FL FR BL BR): the backs at −3 dB on their own side", async () => {
+    await expectGains("quad", [
+      ["FL", FL],
+      ["FR", FR],
+      ["BL", LEFT],
+      ["BR", RIGHT],
+    ]);
+  });
+
+  it("38. 3-channel (FL FR FC): the center at −3 dB into both", async () => {
+    await expectGains("3ch", [
+      ["FL", FL],
+      ["FR", FR],
+      ["FC", BOTH],
+    ]);
+  });
+
+  it("39. a 5.1 source with every channel at full scale: clamped to ±1, never NaN", async () => {
+    // In phase is the worst case — the gains sum to 2.41 at the peak —
+    // and a tone per channel the realistic one; at 48 kHz (step 1) and
+    // 44.1 kHz (interpolated).
+    const inPhase = (rate: number): Float32Array => {
+      const one = sine(rate, 440, 1, 1, 1);
+      const s = new Float32Array(one.length * 6);
+      for (let n = 0; n < one.length; n++)
+        for (let c = 0; c < 6; c++) s[n * 6 + c] = one[n];
+      return s;
+    };
+    const cases: readonly [number, Float32Array][] = [
+      [48_000, inPhase(48_000)],
+      [44_100, inPhase(44_100)],
+      [48_000, sine(48_000, TONES.slice(0, 6), 1, 6, 1)],
+      [44_100, sine(44_100, TONES.slice(0, 6), 1, 6, 1)],
+    ];
+
+    for (const [rate, samples] of cases) {
+      const worklet = await loadAudioWorklet();
+      const proc = new worklet.Processor(NODE_OPTIONS);
+      worklet.post(proc, pcm("loud", samples, 6, rate));
+
+      const [l, r] = worklet.renderBurst(proc, 188);
+
+      for (const bus of [l, r]) {
+        expect(Array.from(bus.subarray(0, 20_000)).every(Number.isFinite)).toBe(
+          true,
+        );
+        expect(peak(bus)).toBeLessThanOrEqual(1);
+        expect(rms(bus.subarray(0, 20_000))).toBeGreaterThan(0.5); // audible, not eaten
+      }
+    }
+  });
+
+  /** A 32-bit FNV-1a over the raw float bits of both buses. */
+  function fingerprint(u32: Uint32Array): string {
+    let h = 0x811c9dc5;
+    for (const word of u32) {
+      h ^= word;
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    return h.toString(16).padStart(8, "0");
+  }
+
+  /** The two common cases, end to end: one second of audio, then two
+   *  bursts past the drain so the hold and the re-anchor are in the hash
+   *  too. */
+  async function renderHash(channels: 1 | 2): Promise<string> {
+    const worklet = await loadAudioWorklet();
+    const proc = new worklet.Processor(NODE_OPTIONS);
+    const samples = new Float32Array(48_000 * channels);
+    const l = sine(48_000, 440, 1, 1, 0.5);
+    const r = sine(48_000, 880, 1, 1, 0.3);
+    for (let n = 0; n < 48_000; n++)
+      for (let c = 0; c < channels; c++)
+        samples[n * channels + c] = c === 0 ? l[n] : r[n];
+
+    worklet.post(proc, pcm(`hash${channels}`, samples, channels));
+
+    const [left, right] = worklet.renderBurst(proc, 375 + 16); // 1 s, then 2 bursts
+
+    return fingerprint(new Uint32Array(concat([left, right]).buffer));
+  }
+
+  it("40. stereo and mono are bit-identical to before AW3 — the two common cases must not move", async () => {
+    // Recorded on the AW2 tree (9144785), before the surround table
+    // landed, by this very code.
+    expect(await renderHash(2)).toBe("32df266a");
+    expect(await renderHash(1)).toBe("7d3e89c5");
   });
 });
 

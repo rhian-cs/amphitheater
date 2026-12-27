@@ -8084,3 +8084,69 @@ build green; `dist/app-audio-worklet.js` + `dist/app-audio/{ring,downmix,
 source,processor}.js` emitted; prettier clean on every file touched.
 Server, e2e, docs build and layer untouched and not re-run. Nothing
 committed — awaiting review.
+
+## 2026-12-27 · app-audio-worklet AW3: the surround downmix — one table, tests first
+
+AW2 committed as `9144785` at the maintainer's go-ahead ("commit AW2 and
+start AW3"). AW3 is the smallest slice of the series by design: the
+production change is `client/public/app-audio/downmix.js` and nothing
+else — AW2 put the map in exactly one place so this would be true.
+
+**Red first, as the plan asks.** Tests 35–38 replaced AW1's 9–11 (which
+had pinned the center-drop) in the characterization file, through one
+helper: a distinct tone per input channel (even frequencies, each a
+whole number of cycles in the half second measured, so no tone leaks
+into another's Goertzel bin), every channel's gain measured as its
+tone's Goertzel magnitude in the bus over the channel's own. On the AW2
+table they failed for the right reason — the center contributed
+1.7e-16 where 0.707 was expected. Then 39 and 40, the two guards that
+must be green before AND after: 39, a 5.1 source with every channel at
+full scale (in phase — the gains sum to 2.41 at the peak — and a tone
+per channel; 48 and 44.1 kHz) is clamped to ±1 and never NaN; 40,
+stereo and mono bit-identical to before AW3 — an FNV-1a over the raw
+float bits of both buses, one second of audio plus two bursts past the
+drain so the hold and the re-anchor are inside the hash. The two hashes
+were recorded on the AW2 tree by that very code (`32df266a` stereo,
+`7d3e89c5` mono) before the table was touched, and matched after. The
+module file's table test joined the red set with five cases: the table
+itself, the unknown-count fallback, FL/FR never moving in any layout,
+rows as fresh copies (a caller cannot corrupt the table), and −3 dB.
+
+**The table (AW-D1, ruled 2026-12-27).** ITU-R BS.775: FL/FR at unity
+into their own bus; the center and every surround at −3 dB (`Math.SQRT1_2`)
+into BOTH buses; the LFE contributes nothing. Layouts are assumed by
+count — the wire carries nothing else — the way WASAPI and PipeWire
+order them: 3 = FL FR FC, 4 = quad, 6 = 5.1, 8 = 7.1. An unknown count
+(5, 7, 12…) plays its first two channels and drops the rest: the best
+guess without a layout. The ring's "a channel nobody hears" shortcut
+skips the LFE row at no cost. Measured: 62/62 (39 + 23) with only
+`downmix.js` changed — "a table change and nothing else" held.
+
+**Live.** No surround endpoint is reachable on this machine (PipeWire,
+48 kHz stereo), so the slice is unit-level only and the checklist now
+says so (a new "Per-app audio" section with all three rows: Chromium
+end-to-end open, Firefox not run, 5.1/7.1 not reachable). The real
+engine could still be asked one question in the isolated headless
+Chromium against the served build: a 6-channel message through the
+actual port, rendered into a 2-channel output — FL (1, 0), FR (0, 1),
+**FC (0.7071, 0.7071)**, LFE (0, 0), BL (0.7071, 0), BR (0, 0.7071);
+peak 0.477, all finite. The engine and the unit suite agree to four
+decimals.
+
+**Slips, all mine, all in the tests.** The harness's `sine` is `(rate,
+freq, seconds, channels, amplitude = 0.5)` and I passed the amplitude
+in the seconds slot three times — which is why 39 first read an RMS of
+0.354 (a 0.5-amplitude tone), `expectGains` was 0.2 s at amplitude 1
+(it would have hit the clamp once the table landed), and the
+fingerprint covered half a second. Then the probe's hash came back as
+FNV's offset basis for both cases — `concat` takes an ARRAY of blocks,
+not two blocks — and 260 quanta is 33,280 frames, not "one second plus
+two bursts" (375 + 16). Each was found by reading the number before
+trusting it, never by weakening an assertion.
+
+Gates on the AW3 tree: `pnpm typecheck` PASS, `pnpm lint` PASS (the six
+pre-existing warnings, 0 errors), client 682/682 (64 files; 620 + 39 +
+23), client build green with `dist/app-audio/downmix.js` carrying the
+new table, prettier clean on every file touched. Server, e2e, docs
+build and layer untouched and not re-run. The `SettingsPage.test.tsx`
+teardown race noted in AW2 stands. Nothing committed — awaiting review.
