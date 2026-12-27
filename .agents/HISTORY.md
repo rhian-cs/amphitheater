@@ -7973,3 +7973,114 @@ Server, e2e, docs build and layer are untouched by this slice and were
 not re-run. A sibling `open-source` worktree appeared at 01:05 as this
 one was created at 01:06 (another session, presumably OSS1); the two
 branches share only `.scratch`. Nothing committed — awaiting review.
+
+## 2026-12-27 · app-audio-worklet AW2: the rewrite — four pure modules, the entry as glue, AW1's suite green on it unchanged
+
+AW1 committed as `d1b58aa` at the maintainer's go-ahead ("commit and
+continue"). AW2 replaces the author's file in place — the diff is the
+story: one foreign file deleted, ours added — and the plan's design
+(AW-D3) holds: pure ES modules under `client/public/app-audio/` that never
+touch a worklet global (the context rate and the clock are parameters), so
+vitest imports them as they are; the entry file is glue only.
+
+- `public/app-audio/ring.js` — a power-of-two `Float32Array` with
+  monotonic frame cursors (`write`, fractional `readPos`) and an `origin`
+  slot, so no growth, no compaction, no frames-vs-samples indexing.
+  `fill()` reproduces the vendored interpolation expression for expression
+  (`i0 = floor(readPos)`, break at the write head, `i1 = min(i0 + 1,
+  write − 1)` to hold the last frame, `s0 + (s1 − s0) × frac`,
+  `readPos += step`, the `min(readPos, write)` re-anchor), reading through
+  `(origin + i) & mask`. At an exact drain both cursors go home (a
+  rebase): a just-in-time source — which drains at every burst — never
+  lets the fractional cursor grow large enough to lose precision, and
+  the data stays where it is (only `origin` moves).
+- `public/app-audio/downmix.js` — `downmixGains(channels)`: one
+  `[left, right]` row per input channel. AW2's table is the vendored map
+  (mono → both buses at unity; two or more → FL/FR only), so AW3's
+  ITU-R BS.775 is a table change and nothing else.
+- `public/app-audio/source.js` — one tapped app: its ring (2 s, the next
+  power of two at its rate — above the cap, so a single message can never
+  evict data the cap would keep), its rate, the time of its last message,
+  and the one policy that acts on a fresh append: backlog > 1.5 s → skip
+  to 0.25 s.
+- `public/app-audio/processor.js` — the policies: sources by id (a format
+  change drops the buffer; `lastMsgAt` is stamped before the length
+  check, so a sub-frame message creates the source and buffers nothing),
+  `outChannels || 2`, zero → mix → clamp, the sweep on every 400th
+  `process()` call WITH outputs, `now − lastMsgAt > staleAfter && drained`.
+  `staleAfter` defaults to 10 000 in the clock's unit — SECONDS, the
+  vendored defect — and is a parameter: AW-D5's fix (if ruled) is this one
+  default plus AW1's tests 30–32.
+- `public/app-audio-worklet.js` — the entry: imports `processor.js`,
+  `class … extends AudioWorkletProcessor` wraps a `Processor` with
+  `ctxRate: sampleRate`, `now: () => currentTime` (read at call time —
+  the clock moves between quanta), exposes `sources` (the characterization
+  tests read it), and registers `amphitheater-app-audio` (AW-D4). The
+  credit line: "Design informed by ventsin's appAudioWorklet, used with
+  permission."
+- `client/src/media/appAudio.ts` — the name (one string) and the doc
+  comment, which no longer says "vendored upstream worklet".
+- `client/src/media/appAudioWorklet.test.ts` — test 33's constant flips;
+  nothing else in the file changed.
+- `client/src/media/appAudioModules.test.ts` — 19 white-box tests, the
+  plan's "module unit tests": ring capacity (power of two ≥ 2 s at the
+  rate), step-1 exactness and the re-anchor, linear interpolation at a
+  fractional step with the hold at the edge, the rebase, both wrap cases,
+  `skipTo`, channels kept apart and unheard channels costing nothing; the
+  AW2 table; `rate / ctxRate` as the step; the cap strictly greater than
+  1.5 s; `drained`; message defaults and the unknown bucket; a format
+  change dropping the buffer; an empty output not advancing the sweep;
+  the clamp; `outChannels` (0 and NaN mean 2, as the vendored `|| 2`);
+  and the stale unit with the override that is the AW-D5 fix.
+
+**Parity, and how it was reasoned about before it was measured.** AW1's
+sample-exact pins are all at step 1 or 2 (exact in float) and need only
+the same expressions. The 44.1 kHz pins assert through Goertzel or ±0.5 %
+ratios. The only float-sensitive decision is the one-frame hold at a
+drain (`readPos ≈ write ± 1e-11`), whose sign in the vendored file depended
+on its buffer-growth/compaction history — an implementation detail no
+rewrite should clone. But a hold-frame difference never flips an
+underrun/not-underrun decision (that needs ε ≥ 0.9 frames), and the cycle
+state after a drain is identical either way (`readPos = write` exactly),
+so tests 34/34b are robust to it. Measured: **36/36 green on the new file
+on the first run**, with test 33 under its new name proving the new entry
+was what loaded.
+
+Two defects found while writing the module tests, one in a module and
+three in the tests: `Ring.append` overflowed on a single message longer
+than the capacity (`set` past the end — the wrap logic assumed `frames ≤
+capacity`; AW1 never hit it because its 2 s message fits the 2.73 s ring,
+a 5 s one would have crashed). Fixed: only the last `capacity` frames can
+survive their own tail anyway, and they keep the reader's physical mapping
+`(start + j) & mask`. The tests, in order of discovery: `fill()` ADDS into
+buses (the processor zeroes them first — the tests must too, with a
+sentinel only on a bus that must stay untouched); an exact drain rebases
+(readPos reads 0 afterward, not the old write head — the point of the
+rebase); the half-step read holds the last frame twice; the sweep test
+never advanced its clock; and the processor CLAMPS to ±1, which an
+integer time code running to 255 meets at frame 2 (the module was right).
+
+**Live.** The AW2 risk was whether static ES imports resolve from
+`public/` in a real worklet scope. In the installed Playwright Chromium
+(headless, isolated — never the personal browser), with `client/dist`
+served statically: `addModule` loads the entry and its imports in 13 ms
+(9 ms warm); an `OfflineAudioContext` renders a 48 kHz stereo tone
+through it at exactly the ideal RMS (0.3536), L ≡ R, 440 Hz, drained to
+silence in the second second; a 44.1 kHz source lands at 0.3534 and 440
+Hz (the cadence path, through the real engine); and the engine now
+REJECTS `relay-app-audio`. **Not run:** the Firefox row — no Playwright
+Firefox is installed and installing one needs approval; and the manual
+per-app capture rows of `.scratch/CAPTURE-CHECKLIST.md`, which need real
+app audio on this machine (the maintainer's).
+
+Gates on the AW2 tree: `pnpm typecheck` PASS, `pnpm lint` PASS (the six
+pre-existing warnings, 0 errors, none in the new files), client 675/675
+(64 files; 620 + 36 + 19) — green twice alone; under four concurrent
+jobs `SettingsPage.test.tsx` produced two unhandled rejections
+(`LayerStatusCard.tsx:88`, a probe's `setState` after jsdom tore down —
+"window is not defined" in react-dom) with every test still passing: a
+pre-existing race, not this slice's, worth its own one-line fix. Client
+build green; `dist/app-audio-worklet.js` + `dist/app-audio/{ring,downmix,
+source,processor}.js` emitted; prettier clean on every file touched.
+Server, e2e, docs build and layer untouched and not re-run. Nothing
+committed — awaiting review.

@@ -1,8 +1,10 @@
 /**
  * Per-app audio feeder (5c): an AppAudioBridge (the Audio Layer,
  * AL2) taps apps (relay/appAudio) and forwards interleaved PCM
- * frames; this module drains them through the vendored upstream
- * worklet (client/public/app-audio-worklet.js) into a live
+ * frames; this module drains them through the app-audio worklet
+ * (client/public/app-audio-worklet.js — ours since AW2, glue over the
+ * pure modules in public/app-audio/; unit-tested in
+ * appAudioWorklet.test.ts and appAudioModules.test.ts) into a live
  * MediaStreamTrack — so app audio rides the normal produce path
  * exactly like tab audio. Derived from the predecessor's
  * createDesktopAudioTrack; the worklet does the real work.
@@ -53,6 +55,7 @@ export type AppAudioDeps = {
   createWorkletNode?: (ctx: AudioContextLike) => WorkletNodeLike;
 };
 
+/** The worklet entry; it registers `amphitheater-app-audio` (AW-D4). */
 const WORKLET_URL = "/app-audio-worklet.js";
 
 export async function createAppAudioTrack(
@@ -71,7 +74,7 @@ export async function createAppAudioTrack(
     ((ctx: AudioContextLike) =>
       new AudioWorkletNode(
         ctx as unknown as BaseAudioContext,
-        "relay-app-audio",
+        "amphitheater-app-audio",
         {
           numberOfInputs: 0,
           numberOfOutputs: 1,

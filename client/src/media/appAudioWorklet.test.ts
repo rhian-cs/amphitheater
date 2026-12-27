@@ -810,10 +810,10 @@ describe("hygiene", () => {
     expect(calls).toBe(400);
   });
 
-  it("33. registers as relay-app-audio (AW2 flips it to amphitheater-app-audio)", async () => {
+  it("33. registers as amphitheater-app-audio (AW-D4; AW1 pinned relay-app-audio)", async () => {
     const worklet = await loadAudioWorklet();
 
-    expect(worklet.name).toBe("relay-app-audio");
+    expect(worklet.name).toBe("amphitheater-app-audio");
   });
 });
 
