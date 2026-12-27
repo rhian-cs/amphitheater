@@ -7850,3 +7850,126 @@ at the old checkout path; pnpm never owned it, so no install repaired
 it). Re-pointed at the current store; green (11 pages). Tag `v0.6.0` +
 push at the maintainer's explicit request (2026-12-26). The notes'
 tagline wording and the README/docs taglines remain the maintainer's.
+
+## 2026-12-27 · app-audio-worklet AW1: the harness and the characterization suite — green on the vendored file, which stays byte-identical
+
+Opened the `app-audio-worklet` branch + worktree off `main` at `04d59b9`
+(v0.6.0) at the maintainer's go-ahead; plan at
+`.scratch/APP-AUDIO-WORKLET.md` (v2). AW1 only. The processor itself,
+`client/public/app-audio-worklet.js` (154 lines, the author's), had never
+been tested — its feeder's tests (`media/appAudio.test.ts`) use a fake
+worklet node. Nothing in the vendored file changed: sha256
+`89a3ed26…eb70` before and after.
+
+- `client/src/testing/audioWorklet.ts` — the harness. The four globals the
+  worklet reads as bare identifiers (`sampleRate`, `currentTime`,
+  `AudioWorkletProcessor`, `registerProcessor`) are defined on
+  `globalThis` through a `defineProperty` + restore pair
+  (`restoreAudioWorkletGlobals`, called in `afterEach`); the entry is
+  imported by relative path (`../../public/app-audio-worklet.js?N` — the
+  query busts vitest's module cache, so every load re-evaluates it;
+  verified: two loads are two module instances). TS 6's `lib.dom`
+  declares no worklet globals at all (they live in the
+  `webworker.audioworklet` lib the client doesn't include), so every
+  global is touched by string key. The clock is the browser's,
+  `currentTime = frame / sampleRate`, advancing 128 frames per quantum,
+  so 60 s of bursts tie exactly where they should; a message scheduled
+  at exactly a burst's start is delivered before it (≤, 1 ns
+  tolerance). Two render modes: `post` + `render` (instant — delivered at
+  once, one quantum of N frames into M buses pre-filled with NaN, so a
+  bus the processor fails to clear cannot pass for silence) and
+  `schedule` + `renderBurst` (realistic — messages wait for the first
+  burst whose start time has reached theirs, because port messages only
+  become visible between render bursts). Clock and schedule queue belong
+  to the LOAD: a sweep that runs independent timelines loads per
+  timeline — test 34's first draft ran all 21 phases on one load, so
+  phase 1 began at t ≈ 2 s with 200 packets dumped on it, and reported
+  20/21 underrun phases; a per-burst instrument (a throwaway reading
+  `sources.get(id)`) showed the truth before the harness doc did. Signal
+  helpers beside it: `sine` (one tone, or one per channel), `ramp` (a
+  time code: frame / (frames − 1)), `deinterleave`, `goertzel`, `rms`,
+  `peak`, `dB`, `maxAbsDiff` (throws on a length mismatch),
+  `frequencyOf` (upward zero crossings), `maxStep`, `trailingSilence`
+  (the exact-zero tail an underrun leaves), `lastNonzeroIndex`, `concat`.
+- `client/src/media/appAudioWorklet.test.ts` — tests 1–34 of the plan's
+  matrix (25 as 25a rate / 25b channel-count), plus a 34b the plan did
+  not list: 36 tests, green on the unmodified file. Sample-exact where
+  the arithmetic is exact (48 → 48 kHz `maxAbsDiff < 1e-7`; 96 → 48 kHz
+  exactly every other sample), Goertzel where it is not.
+
+Three places where the file contradicted the plan — each pinned as the
+file behaves (the series' TDD rule: never fix the file), each a ruling:
+
+- **The stale sweep is 10,000 SECONDS, not 10 s.** `staleAfterMs =
+  10_000` is compared against `currentTime − lastMsgAt`, and
+  `currentTime` is in seconds: the sweep runs every 400 process() calls
+  but only removes a source after 2 h 46 m of silence, so stale sources
+  keep their buffers for hours. The plan's "stale sweep 10 s" (a
+  carried-over policy) was read off the constant, not its unit. Tests
+  30–32 pin the real threshold (not dropped at 10.5 s; dropped past
+  10,000 s, on the 400th call; buffered sources survive until they
+  drain). **AW-D5 candidate:** in AW2 fix the unit (one constant, tests
+  30–32 flip to 10 s) or keep parity.
+- **Linear interpolation's roll-off at 10 kHz from 44.1 kHz is −1.49 dB,
+  not −2.42.** The plan's `|cos(π f / fs)|` is a two-tap average's
+  response; the fundamental's coherent gain through interpolation over
+  uniformly spread fractional phases is `sinc²(π f / fs)` —
+  `(sin(x)/x)²` = 0.843 at x = π · 10k/44.1k → −1.49 dB (measured
+  −1.495). Test 16 pins −1.49 ± 0.1. At 440 Hz the two formulas differ
+  by 0.002 dB — moot.
+- **The 44.1 kHz cadence, jitter-free, underruns in 0 of 21 phases —
+  not "most".** Test 34: 441-frame packets every 10 ms against 4-quantum
+  bursts every 10.667 ms, phase 0…10 ms in 0.5 ms steps, 2 s per phase,
+  counting bursts from 200 ms (the startup ends within 160 ms for every
+  phase). The backlog self-forms: the first burst that sees two packets
+  starts a 15-burst cycle — fourteen single-packet bursts drain it by 32
+  output frames each, the fifteenth sees two again — and at the cycle's
+  lowest point EXACTLY the 512 frames the burst consumes are available
+  (470.4 source frames: 512 × 147/160, exact). Zero slack, once every
+  160 ms, for every phase — but jitter-free input never falls off it.
+  The plan's "one packet in the buffer → 32 silent frames per burst" is
+  the startup, not the steady state. Instrumented: the backlog walks
+  411.6 → 29.4 source frames down the sawtooth, 0 at the drain, 882 in.
+- **34b — the same sweep with packet jitter, which the plan did not ask
+  for and AW-D2 needs.** Packet k arrives `hash(k) × A` ms late (a fixed
+  hash in [0, 1); deterministic, no `Math.random`). Phases with ≥ 1
+  underrun in steady state: A = 0.5 ms → 4/21, 1 ms → 8/21, 2 ms →
+  14/21, 5 ms → 18/21 (10 ms → 18/21 in exploration, not pinned). The
+  dropouts are short and sporadic — 31 to 156 frames (0.65–3.3 ms), one
+  to four per 1.8 s in an affected phase — ticks, not the chronic 6 %
+  loss the plan predicted. The mechanism: the burst whose packet arrives
+  closest before it (< 0.67 ms of time slack, one per cycle) is not the
+  zero-frame-slack burst (that one's packet lands ~9 ms early) but the
+  first single burst after the double arrival, holding 416 frames; a
+  packet later than its time slack costs what's missing there, and the
+  next burst sees two packets and recovers.
+
+**AW-D2, re-opened — the numbers.** The honest case for a playout
+target is no longer "chronic underrun"; it is "a self-formed 1–2 packet
+backlog with zero margin at one point of every 160 ms cycle, so any
+arrival jitter of a millisecond or more produces a short tick in most
+phases — 14 of 21 at 2 ms, 18 of 21 at 5 ms, magnitudes a loopback
+WebSocket hop plus a main-thread post can produce". A target of ~2
+packets (≈ 40 ms) makes 34b zero in every row; AW4's cost is +40 ms of
+audio latency (within lip-sync tolerance, per the plan). The
+maintainer rules: AW4 right after AW3 as the plan recommended, or
+defer. Either way test 34's 0 and 34b's row counts are the before/after
+evidence. Keep 34b in the suite or drop it as an unlisted addition —
+the maintainer's call.
+
+Two smaller plan slips, corrected in the tests: "four 0.5 s messages
+don't skip, a fifth does" was arithmetic — the cap is strictly greater
+than 1.5 s, so THREE 0.5 s messages (exactly 1.5 s) don't skip and four
+do (test 22); and the channel map is `(ch > 1 ? c : 0)` — output bus c
+reads input channel c — not the plan's `c < ch ? c : 0`, the same
+conclusion (only FL/FR play), quoted correctly in tests 9–11.
+
+Gates on the AW1 tree: `pnpm typecheck` PASS (shared, docs, server,
+client), `pnpm lint` PASS (the six pre-existing warnings, 0 errors, none
+in the new files), client 656/656 (63 files; 620 + 36), prettier clean
+on both new files, the vendored worklet byte-identical (sha256
+`89a3ed263f57c57261ce5fcd73d3fab18e5d89c52fe4cae49f61f58dc149eb70`).
+Server, e2e, docs build and layer are untouched by this slice and were
+not re-run. A sibling `open-source` worktree appeared at 01:05 as this
+one was created at 01:06 (another session, presumably OSS1); the two
+branches share only `.scratch`. Nothing committed — awaiting review.
