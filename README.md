@@ -67,6 +67,7 @@ Node ≥ 24 and [pnpm](https://pnpm.io) 12 (the version is pinned via
 
 ```sh
 pnpm install
+git submodule update --init   # the Audio Layer's capture engines
 
 pnpm dev:server   # API on loopback
 pnpm dev:client   # Vite dev server + HMR (proxies /api to it)
@@ -77,4 +78,13 @@ pnpm lint
 ```
 
 The e2e suite and the docs site live in the same workspace —
-`pnpm test:e2e` and `pnpm docs:dev` respectively.
+`pnpm test:e2e` and `pnpm docs:dev` respectively. The Audio Layer's
+capture engines are a git submodule: a fresh clone starts without
+them, and only the layer's real-engine build needs them
+(`layer/README.md`).
+
+## License
+
+[MIT](LICENSE). The Audio Layer's capture engines are
+[@ventsin/audio-capture](https://github.com/ventsin/bnuuy-audio-capture),
+also MIT.

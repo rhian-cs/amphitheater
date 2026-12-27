@@ -1,6 +1,7 @@
 {
   "name": "@amphi/e2e",
   "version": "0.6.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

@@ -8500,3 +8500,53 @@ pre-existing warnings, 0 errors), client 691/691 (64 files; 620 + 43 +
 28), client build green with the controller in `dist/app-audio/source.js`,
 prettier clean on every file touched. Server, e2e, docs build and layer
 untouched and not re-run. Nothing committed — awaiting review.
+
+## 2026-12-27 · OSS4: MIT for the repo, and honest public prose
+
+D1 lands. Root `LICENSE` is the MIT text, byte-copied from the
+submodule's own `LICENSE` (the same template, no typos) with the
+copyright line changed — **to the plan's default,
+`Copyright (c) 2026 rhian-cs`**, the name `layer/app/build.rs` already
+embeds as "© 2026 rhian-cs". D1 flagged this line as not yet
+confirmed: the maintainer's call at review — a legal name is a
+one-line change. `"license": "MIT"` in the six manifests (root,
+`server/`, `client/`, `shared/`, `e2e/`, `docs/`), inserted after
+`version`; `private: true` stays everywhere, nothing publishes to
+npm. README: a `## License` section (MIT; one line crediting
+`@ventsin/audio-capture`, MIT, for the Audio Layer's capture
+engines) and, under Development, the `git submodule update --init`
+step in the install block plus a sentence on what needs it.
+`docs/audio-layer.md`: the parenthetical "while the repository is
+private, sign in to download" deleted — not reworded to "public";
+the sentence becomes true on the day of the flip. README's "A hosted
+copy arrives with public availability" stays — rewritten at the
+flip with the Pages URL. CONTEXT unchanged: no line outside the
+licensing section (OSS5's) stated the old reality, and there is no
+root-file inventory to grow. The Cargo workspace's manifests carry
+no `license` field either (`publish = false`) — not in the plan's
+list; flagged for the maintainer.
+
+**Gates (the plan's set):** `pnpm typecheck` green (docs, server,
+client); `pnpm lint` 6 warnings / 0 errors (pre-existing); `pnpm
+test` client 692/692 (64 files), server 223/223; docs build
+(`pnpm --filter @amphi/docs build`) green in 8.6 s — dead links
+pass, and the built `audio-layer.html` no longer carries the
+sign-in sentence; `pnpm run licenses` exit 0 — and the regenerated
+`server/THIRD_PARTY_NOTICES.txt` is **not** unchanged (+44/−5), which
+the plan did not expect. Controlled test: HEAD's manifests (without
+the `license` field) regenerate to the identical +44/−5, so the
+drift is pre-existing, not this slice's — the NOTICE was last
+generated at `bcf1930` (2026-10-05) and the server's tree has moved
+since (fastify 5.12.5 → 5.12.7, `@fastify/static` 10.1.5 → 10.1.7,
+`@fastify/websocket` 11.3.1 → 11.3.4, `@fastify/cors` 11.3.0 →
+11.3.1, better-auth 1.7.7 → 1.7.12; `ws@8.22.0` and
+`@amphi/shared@0.6.0` never listed). Left as found: the About page
+serves this file, so catching it up is its own slice. (Note: `pnpm
+licenses` is pnpm's built-in — exits 1, wants a subcommand; the
+script is `pnpm run licenses`.) Prettier: README and the six
+manifests clean (as before); `docs/audio-layer.md` pre-existing
+flagged, 6 changeable lines before and after — zero new deviations;
+`LICENSE` has no extension, the walk skips it. The flagged set vs.
+the OSS2 baseline only shrank (three files AW and the SettingsPage
+fix formatted). Committed on `open-source` — rebased onto `main` at
+`5f6902e` first — unpushed.

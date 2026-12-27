@@ -59,10 +59,9 @@ removal), open logs, quit.
 ## Getting it
 
 Ready-made binaries live on [the project's GitHub
-Releases](https://github.com/rhian-cs/amphitheater/releases) (while
-the repository is private, sign in to download): a Linux tar and a
-Windows program (`.exe`), each with a checksum. On Windows, keep the
-`.exe` somewhere permanent and run it from there — see below.
+Releases](https://github.com/rhian-cs/amphitheater/releases): a Linux
+tar and a Windows program (`.exe`), each with a checksum. On Windows,
+keep the `.exe` somewhere permanent and run it from there — see below.
 
 From a source checkout, build and install on Linux:
 
