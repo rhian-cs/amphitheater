@@ -8383,6 +8383,34 @@ messages land between quanta. Anyone probing a worklet with an
 is written into the checklist row. No production code changed; nothing
 here is committed.
 
+## 2026-12-27 · SettingsPage: the probe outliving its page — the teardown race closed
+
+A test-only race, seen once in the app-audio AW2 gates under four
+concurrent jobs and not reproducible since (six concurrent client runs
+plus typecheck and build: 3,720 tests, zero rejections): when
+`SettingsPage.test.tsx` ends before `LayerStatusCard`'s mount probe has
+resolved, the probe's `setState` lands after jsdom is torn down and
+react-dom's `resolveUpdatePriority` reads `window` — two unhandled
+rejections with every test green. The card already guarded its launch
+wait with an `AbortController` ("Check again or unmount ends it"); the
+probe had no such guard.
+
+- `LayerStatusCard.tsx`: the probe gets the same guard — a `probeWait`
+  controller; `runProbe` retires the one before it (so a slow answer
+  never overwrites a fresh one — a second, latent race), and the mount
+  effect's cleanup retires the last.
+- `LayerStatusCard.test.tsx`: the deterministic half, red first — the
+  mount's probe held, Check again starting a second, the second
+  answering "running" and the first "absent" last: the card keeps the
+  fresh answer. (The teardown half cannot be made deterministic from
+  inside a test: it needs the environment to be gone.)
+
+Both files carried pre-existing prettier drift (the `CardState` union
+was hand-wrapped); prettier's output is committed with the fix. Gates:
+`pnpm typecheck` PASS, `pnpm lint` PASS (six pre-existing warnings, 0
+errors), client 621/621 (62 files) twice. Off `main` on its own branch
+at the maintainer's go-ahead.
+
 ## 2026-12-27 · app-audio-worklet AW4: the playout target and the drift controller — the cushion replaces the knife edge
 
 Rulings taken at the maintainer's ("go with your recommendations"): AW-D2

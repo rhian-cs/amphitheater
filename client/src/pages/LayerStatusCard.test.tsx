@@ -39,8 +39,7 @@ const UP: LayerProbeResult = {
 };
 
 const probeUp = (): Promise<LayerProbeResult> => Promise.resolve(UP);
-const probeDown = (): Promise<LayerProbeResult> =>
-  Promise.resolve(DOWN);
+const probeDown = (): Promise<LayerProbeResult> => Promise.resolve(DOWN);
 
 /** Never navigates for real: every row that can show Open passes this. */
 const openUrl = vi.fn();
@@ -192,6 +191,31 @@ describe("LayerStatusCard", () => {
     expect(openUrl).toHaveBeenCalledTimes(1);
   });
 
+  it("a stale probe answer never overwrites a fresh one — Check again retires the probe in flight", async () => {
+    // The mount's probe is held; Check again starts a second; the second
+    // answers first (running), the first last (absent): the card keeps
+    // the fresh answer. The same guard is what keeps a late probe's
+    // setState off a page jsdom has already torn down.
+    const answers: ((health: LayerProbeResult) => void)[] = [];
+    const probe = vi.fn(
+      () => new Promise<LayerProbeResult>((resolve) => answers.push(resolve)),
+    );
+    render(<LayerStatusCard probe={probe} connectionDeps={onFake} />);
+    expect(probe).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    expect(probe).toHaveBeenCalledTimes(2);
+
+    answers[1]!(UP);
+    await act(async () => {});
+    expect(screen.getByText(/the audio layer is running/i)).toBeDefined();
+
+    answers[0]!(DOWN);
+    await act(async () => {});
+    expect(screen.getByText(/the audio layer is running/i)).toBeDefined();
+    expect(screen.queryByText(/not running/i)).toBeNull();
+  });
+
   it("leaving the page ends the wait", async () => {
     const { probe, unmount } = await openFromMissing();
     await act(async () => {
@@ -218,7 +242,9 @@ describe("LayerStatusCard", () => {
   it("a passing test connects, reads welcome, hangs up, says ok", async () => {
     render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
 
     const ws = await nextSocket();
     ws.open();
@@ -233,7 +259,9 @@ describe("LayerStatusCard", () => {
   it("a version-mismatched daemon reads daemon-outdated", async () => {
     render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
 
     const ws = await nextSocket();
     ws.open();
@@ -245,13 +273,17 @@ describe("LayerStatusCard", () => {
   it("a refused origin lands on failed, with a retry", async () => {
     render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
 
     const ws = await nextSocket();
     ws.open();
     ws.close();
 
-    expect(await screen.findByText(/tray menu shows allowed sites/i)).toBeDefined();
+    expect(
+      await screen.findByText(/tray menu shows allowed sites/i),
+    ).toBeDefined();
     expect(
       screen.getByRole("button", { name: "Test connection" }),
     ).toBeDefined();
@@ -260,15 +292,15 @@ describe("LayerStatusCard", () => {
   it("the single-client refusal reads busy, with a retry", async () => {
     render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
 
     const ws = await nextSocket();
     ws.open();
     ws.receive({ type: "error", message: LAYER_BUSY_MESSAGE });
 
-    expect(
-      await screen.findByText(/another tab or window/i),
-    ).toBeDefined();
+    expect(await screen.findByText(/another tab or window/i)).toBeDefined();
     expect(
       screen.getByRole("button", { name: "Test connection" }),
     ).toBeDefined();
@@ -277,7 +309,9 @@ describe("LayerStatusCard", () => {
   it("the origin-gate refusal reads not-allowed, with a retry", async () => {
     render(<LayerStatusCard probe={probeUp} connectionDeps={onFake} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Test connection" }),
+    );
 
     const ws = await nextSocket();
     ws.open();

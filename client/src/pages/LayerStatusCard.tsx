@@ -42,12 +42,7 @@ const BUTTON_CLASS =
   "rounded-md border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800";
 
 type CardState =
-  | "checking"
-  | "missing"
-  | "opening"
-  | "ready"
-  | "ok"
-  | LayerConnectionState;
+  "checking" | "missing" | "opening" | "ready" | "ok" | LayerConnectionState;
 
 export type LayerStatusCardProps = {
   /** The health probe — tests swap it. */
@@ -75,6 +70,12 @@ export function LayerStatusCard({
   // The launch wait in flight, if any — Check again or unmount ends it.
   const launchWait = useRef<AbortController | null>(null);
 
+  // The probe in flight, if any — the same: Check again retires the one
+  // before it (a slow answer never overwrites a fresh one), and unmount
+  // retires the last (a probe outliving its page must not set state on
+  // an environment that is gone — the SettingsPage teardown race).
+  const probeWait = useRef<AbortController | null>(null);
+
   const endLaunchWait = useCallback((): void => {
     launchWait.current?.abort();
     launchWait.current = null;
@@ -83,8 +84,13 @@ export function LayerStatusCard({
   // Probe only: health says "installed and running" without
   // touching the WS slot.
   const runProbe = useCallback((): void => {
+    probeWait.current?.abort();
+    const controller = new AbortController();
+    probeWait.current = controller;
     void (async () => {
       const health = await probe();
+      // Aborted: Check again or unmount owns the state now.
+      if (controller.signal.aborted) return;
       setState(health.status === "ok" ? "ready" : "missing");
     })();
   }, [probe]);
@@ -145,6 +151,7 @@ export function LayerStatusCard({
       off();
       connection.close();
       endLaunchWait();
+      probeWait.current?.abort();
     };
   }, [connection, runProbe, endLaunchWait]);
 
