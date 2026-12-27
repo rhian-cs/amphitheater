@@ -1,14 +1,18 @@
 /**
  * Characterization suite for `client/public/app-audio-worklet.js`, the
- * vendored per-app audio processor (AW1, plan at
+ * per-app audio processor (AW1, plan at
  * `.scratch/APP-AUDIO-WORKLET.md`).
  *
- * These tests pin the CURRENT file's observable behavior so that the
- * AW2 rewrite can be proven identical. They must stay green on the
- * byte-identical vendored file: when one fails against it, the test is
- * wrong — or it has found a defect, which is pinned here with a comment
- * and fixed by a later slice, never by editing the file. Tests 9–11 and
- * 34 document limitations that AW3 / AW4 replace.
+ * These tests pin the worklet's observable behavior: the ring, the
+ * channel map, the cap and the sweep, as AW1 measured them on the
+ * vendored file and AW2/AW3 kept them. Since AW4 the playout target and
+ * the drift controller exist, and a controller that sheds any excess
+ * fill would resample every one-shot message here — so this suite runs
+ * with the target OFF (`targetMs: 0`, the AW2/AW3 behavior) and the
+ * target is pinned with its default by the tests that construct their
+ * own processor: 3, 34, 34b, 41–44. When a test fails, the test is wrong
+ * — or it has found a defect, which is pinned here with a comment and
+ * fixed by a later slice, never by editing the file.
  *
  * Every test loads a fresh module (fresh globals, clock at 0) through
  * the harness in `testing/audioWorklet.ts`.
@@ -37,8 +41,13 @@ afterEach(() => {
   restoreAudioWorkletGlobals();
 });
 
-/** The node options the real feeder passes (appAudio.ts). */
-const NODE_OPTIONS = { processorOptions: { channels: 2 } };
+/** The node options the real feeder passes (appAudio.ts), with the
+ *  playout target off — see the header. The cadence and AW4 tests build
+ *  their own processor with the default. */
+const NODE_OPTIONS = { processorOptions: { channels: 2, targetMs: 0 } };
+
+/** The feeder's options as they really are: the processor's defaults. */
+const DEFAULT_OPTIONS = { processorOptions: { channels: 2 } };
 
 /** A frame as appAudio.ts posts it. */
 function pcm(
@@ -91,9 +100,14 @@ describe("pass-through and buffering", () => {
     expect(isSilent(l.subarray(4800))).toBe(true);
   });
 
-  it("3. renders the first 128 frames in the first quantum — no startup latency", async () => {
+  it("3. renders the first 128 frames in the first quantum — a source already holding the target starts at once", async () => {
+    // With the playout target at its default (AW4): 100 ms of audio at
+    // once is more than the 40 ms cushion, so the gate opens on the
+    // spot — the target costs latency only to a stream that has to
+    // accumulate it. The first quantum renders with the controller
+    // still neutral, so this is sample-exact.
     const worklet = await loadAudioWorklet();
-    const proc = new worklet.Processor(NODE_OPTIONS);
+    const proc = new worklet.Processor(DEFAULT_OPTIONS);
     const samples = sine(48_000, 440, 0.1, 2);
 
     worklet.post(proc, pcm("7", samples, 2));
@@ -858,18 +872,20 @@ describe("hygiene", () => {
   // hours. AW2 should fix the unit (one constant) and flip these three
   // tests to 10 s — the maintainer's call (parity vs. fix).
 
-  it("30. a drained source silent for 10.5 s is NOT dropped — the threshold is 10,000 SECONDS; past it, the next sweep drops it", async () => {
+  it("30. a drained source silent for 9.5 s is NOT dropped; silent for 10.5 s, the next sweep takes it — the threshold is 10 s", async () => {
+    // AW1 pinned the vendored unit defect here (10,000 SECONDS: the
+    // constant was compared against a seconds clock); AW4 fixed it.
     const worklet = await loadAudioWorklet();
     const proc = new worklet.Processor(NODE_OPTIONS);
 
     worklet.post(proc, pcm("a", ramp(48_000, 0.1, 1)));
-    worklet.renderBurst(proc, 38); // drained
-    worklet.advance(10.5);
-    worklet.renderBurst(proc, 400); // a sweep runs here
+    worklet.renderBurst(proc, 38); // drained — 38 calls, the clock at 0.1 s
+    worklet.advance(8.5);
+    worklet.renderBurst(proc, 400); // the 400th call lands at 9.57 s: a sweep, under 10 s
 
     expect(proc.sources.size).toBe(1);
 
-    worklet.advance(10_001);
+    // The next sweep is the 800th call, 400 quanta on: 10.63 s.
 
     let quanta = 0;
 
@@ -889,8 +905,8 @@ describe("hygiene", () => {
     // through unskipped, so the source stays buffered through a sweep.
     worklet.post(proc, pcm("long", ramp(48_000, 1.5, 1)));
     worklet.renderBurst(proc, 38);
-    worklet.advance(10_001);
-    worklet.renderBurst(proc, 362); // the 400th call: the sweep sees 51200 of 72000 frames consumed
+    worklet.advance(9.5);
+    worklet.renderBurst(proc, 362); // the 400th call at 10.57 s: the sweep sees 51200 of 72000 frames consumed
 
     const long = proc.sources.get("long");
 
@@ -909,8 +925,8 @@ describe("hygiene", () => {
     const proc = new worklet.Processor(NODE_OPTIONS);
 
     worklet.post(proc, pcm("a", ramp(48_000, 0.1, 1)));
-    worklet.renderBurst(proc, 38); // drained — 38 calls
-    worklet.advance(10_001);
+    worklet.renderBurst(proc, 38); // drained — 38 calls, the clock at 0.1 s
+    worklet.advance(9.5); // the 400th call lands at 10.57 s
 
     let calls = 38;
 
@@ -929,96 +945,218 @@ describe("hygiene", () => {
   });
 });
 
-describe("the cadence measurement (AW-D2)", () => {
-  const PACKET_FRAMES = 441; // one WASAPI packet: 10 ms at 44.1 kHz
-  const PACKET_MS = 10;
-  const BURST_FRAMES = 4 * RENDER_QUANTUM; // 512 frames = 10.667 ms at 48 kHz
-  const SWEEP_SECONDS = 2;
-  const WARMUP_MS = 200; // the startup transient is over within 160 ms; count steady state only
-  const PHASES_MS = Array.from({ length: 21 }, (_, i) => i / 2); // 0…10 ms in 0.5 ms steps
+/** The AW-D2 cadence: 441-frame packets every 10 ms at `phaseMs` (plus
+ *  `jitterMs(k)`, if any), bursts of 4 quanta for 2 s: how many bursts
+ *  past the warm-up end in silence, and how many frames of silence that
+ *  is. The signal runs half a second past the window so the stream's end
+ *  can never masquerade as an underrun. One load per run — the clock is
+ *  the load's. `targetMs` reaches the processor (undefined: its default). */
+const PACKET_FRAMES = 441; // one WASAPI packet: 10 ms at 44.1 kHz
+const PACKET_MS = 10;
+const BURST_FRAMES = 4 * RENDER_QUANTUM; // 512 frames = 10.667 ms at 48 kHz
+const SWEEP_SECONDS = 2;
+const WARMUP_MS = 200; // the startup transient is over within 160 ms; count steady state only
+const PHASES_MS = Array.from({ length: 21 }, (_, i) => i / 2); // 0…10 ms in 0.5 ms steps
 
-  /** 441-frame packets every 10 ms at `phaseMs` (plus `jitterMs(k)`, if
-   *  any), bursts of 4 quanta for 2 s: how many bursts past the warm-up
-   *  end in silence, and how many frames of silence that is. The signal
-   *  runs half a second past the window so the stream's end can never
-   *  masquerade as an underrun. One load per run — the clock is the load's. */
-  async function measure(
-    phaseMs: number,
-    jitterMs: (k: number) => number = () => 0,
-  ) {
-    const worklet = await loadAudioWorklet();
-    const proc = new worklet.Processor(NODE_OPTIONS);
-    const samples = sine(44_100, 1000, SWEEP_SECONDS + 0.5, 1);
-    const packets = Math.floor(samples.length / PACKET_FRAMES);
+async function measure(
+  phaseMs: number,
+  jitterMs: (k: number) => number = () => 0,
+  targetMs?: number,
+) {
+  const worklet = await loadAudioWorklet();
+  const proc = new worklet.Processor({
+    processorOptions: {
+      channels: 2,
+      ...(targetMs === undefined ? {} : { targetMs }),
+    },
+  });
+  const samples = sine(44_100, 1000, SWEEP_SECONDS + 0.5, 1);
+  const packets = Math.floor(samples.length / PACKET_FRAMES);
 
-    for (let k = 0; k < packets; k++) {
-      const piece = samples.subarray(
-        k * PACKET_FRAMES,
-        (k + 1) * PACKET_FRAMES,
-      );
+  for (let k = 0; k < packets; k++) {
+    const piece = samples.subarray(k * PACKET_FRAMES, (k + 1) * PACKET_FRAMES);
 
-      worklet.schedule(
-        pcm("app", piece, 1, 44_100),
-        phaseMs + k * PACKET_MS + jitterMs(k),
-      );
-    }
-
-    let bursts = 0;
-    let underruns = 0;
-    let silentFrames = 0;
-
-    for (let j = 0; ; j++) {
-      const startMs = ((j * BURST_FRAMES) / 48_000) * 1000;
-
-      if (startMs >= SWEEP_SECONDS * 1000) break;
-
-      const block = worklet.renderBurst(proc, 4);
-
-      if (startMs < WARMUP_MS) continue;
-
-      bursts++;
-
-      const silent = trailingSilence(block);
-
-      if (silent > 0) {
-        underruns++;
-        silentFrames += silent;
-      }
-    }
-
-    return { bursts, underruns, silentFrames };
+    worklet.schedule(
+      pcm("app", piece, 1, 44_100),
+      phaseMs + k * PACKET_MS + jitterMs(k),
+    );
   }
 
-  it("34. the phase sweep, jitter-free: no phase underruns in steady state — on a knife edge", async () => {
+  let bursts = 0;
+  let underruns = 0;
+  let silentFrames = 0;
+
+  for (let j = 0; ; j++) {
+    const startMs = ((j * BURST_FRAMES) / 48_000) * 1000;
+
+    if (startMs >= SWEEP_SECONDS * 1000) break;
+
+    const block = worklet.renderBurst(proc, 4);
+
+    if (startMs < WARMUP_MS) continue;
+
+    bursts++;
+
+    const silent = trailingSilence(block);
+
+    if (silent > 0) {
+      underruns++;
+      silentFrames += silent;
+    }
+  }
+
+  return { bursts, underruns, silentFrames };
+}
+
+describe("the cadence measurement (AW-D2)", () => {
+  it("34. the phase sweep, jitter-free: no phase underruns in steady state — on a 40 ms cushion", async () => {
     const results = [];
 
     for (const phase of PHASES_MS)
       results.push({ phase, ...(await measure(phase)) });
 
-    // MEASURED on the vendored file (2026-12-27): 0 of 21 phases underrun
-    // in steady state. The backlog self-forms — the first burst that sees
-    // two packets (within 160 ms, for every phase) starts a 15-burst cycle:
-    // fourteen bursts with one packet each drain it by 32 output frames
-    // apiece, the fifteenth sees two again. At the cycle's lowest point
-    // EXACTLY the 512 frames the burst consumes are available — zero
-    // slack, once every 160 ms, for every phase. Jitter-free input never
-    // falls off that edge; jitter does (34b). The plan predicted chronic
-    // underruns here and was wrong about the jitter-free case.
-    //
-    // AW4's playout target keeps this at 0 by design; 34b is the test
-    // that flips.
+    // MEASURED on the vendored file and on AW2/AW3 (2026-12-27): 0 of 21
+    // phases underrun in steady state — but on a knife edge: the backlog
+    // self-formed into a 15-burst cycle whose lowest point offered EXACTLY
+    // the 512 frames a burst consumes, zero slack once every 160 ms, so
+    // any jitter tipped it (34b's AW3 rows: 4, 8, 14, 18 of 21). Since AW4
+    // the playout target holds ~40 ms of cushion before playback begins
+    // and the drift controller keeps it there: still 0, no longer by luck.
+    // Test 41 shows the rows return with the target switched off.
     expect(results.filter((r) => r.underruns > 0)).toHaveLength(0);
     expect(results.every((r) => r.bursts === 169)).toBe(true);
   });
 
-  it("34b. the same sweep with packet jitter: sporadic short dropouts in most phases — AW4 flips every row to 0", async () => {
+  it("34b. the same sweep with packet jitter: no phase underruns — the cushion absorbs it (AW3: 4, 8, 14, 18 of 21)", async () => {
     // Packet k arrives jitter(k) × amplitude late — a fixed hash in
     // [0, 1): the order of a loopback WebSocket hop plus a main-thread
-    // post, scaled per row. The dropouts are short (31–156 frames, 0.65
-    // to 3.3 ms) and sporadic (one to four per 1.8 s in an affected
-    // phase) — ticks, not the plan's chronic 6 % loss.
-    //
-    // MEASURED (2026-12-27): phases with ≥ 1 underrun, per amplitude.
+    // post, scaled per row. MEASURED before AW4 (2026-12-27, AW3): 4, 8,
+    // 14 and 18 of 21 phases underrun at 0.5, 1, 2 and 5 ms — sporadic
+    // short ticks (31–250 frames), the AW-D2 evidence. With the target:
+    // 0 in every row, 10 ms included.
+    const jitter = (k: number): number => ((k * 7919) % 1000) / 1000;
+
+    for (const amplitudeMs of [0.5, 1, 2, 5, 10]) {
+      const results = [];
+
+      for (const phase of PHASES_MS) {
+        results.push({
+          phase,
+          ...(await measure(phase, (k) => jitter(k) * amplitudeMs)),
+        });
+      }
+
+      expect(
+        results.filter((r) => r.underruns > 0),
+        `${amplitudeMs} ms of jitter`,
+      ).toHaveLength(0);
+    }
+  });
+});
+
+describe("the playout target and drift controller (AW4 — AW-D2)", () => {
+  const RATE = 48_000;
+  const PACKET_FRAMES = 480; // 10 ms at 48 kHz
+  const PACKET_MS = 10;
+  const TARGET_MS = 40;
+
+  /** 10 ms packets every `packetMs` (the cadence drifted by `driftPpm`),
+   *  one quantum at a time — a packet is available from the start of the
+   *  first quantum at or after its due time, the real thread's rule —
+   *  with packet `delay.k` held back by `delay.ms`, for `seconds`. Counts
+   *  underruns (quanta ending in silence past the warm-up) and tracks the
+   *  fill — the backlog in ms — after every quantum. A 1000 Hz tone at
+   *  10 ms a packet is ten whole cycles: every packet is the same bytes. */
+  async function runStream(opts: {
+    seconds: number;
+    packetMs?: number;
+    driftPpm?: number;
+    delay?: { k: number; ms: number };
+    targetMs?: number;
+    warmupMs?: number;
+  }) {
+    const {
+      seconds,
+      packetMs = 10,
+      driftPpm = 0,
+      delay,
+      targetMs,
+      warmupMs = 500,
+    } = opts;
+    const worklet = await loadAudioWorklet();
+    const proc = new worklet.Processor({
+      processorOptions: {
+        channels: 1,
+        ...(targetMs === undefined ? {} : { targetMs }),
+      },
+    });
+    const period = packetMs * (1 + driftPpm / 1e6);
+    // Half a second past the window, so the stream's end never shows
+    // up as a dip or a dropout.
+    const packets = Math.ceil(((seconds + 0.5) * 1000) / period);
+    const piece = sine(RATE, 1000, PACKET_FRAMES / RATE, 1);
+    const delayedAt = delay ? delay.k * period + delay.ms : Infinity;
+    let delayedSent = false;
+
+    let underruns = 0;
+    let silentFrames = 0;
+    let next = 0;
+    let maxFillMs = -Infinity;
+    let minFillMs = Infinity;
+    let fillSum = 0;
+    let fills = 0;
+
+    for (let q = 0; ; q++) {
+      const startMs = ((q * RENDER_QUANTUM) / RATE) * 1000;
+      if (startMs >= seconds * 1000) break;
+
+      // Packets land independently: the delayed one never holds back
+      // the ones behind it.
+      if (!delayedSent && delayedAt <= startMs) {
+        worklet.post(proc, pcm("app", piece));
+        delayedSent = true;
+      }
+
+      while (next < packets) {
+        if (next * period > startMs) break;
+        if (delay && next === delay.k) {
+          next++;
+          continue;
+        }
+        worklet.post(proc, pcm("app", piece));
+        next++;
+      }
+
+      const [l] = worklet.render(proc, RENDER_QUANTUM, 1);
+
+      if (startMs < warmupMs) continue;
+
+      const silent = trailingSilence([l]); // an ARRAY of buses
+
+      if (silent > 0) {
+        underruns++;
+        silentFrames += silent;
+      }
+
+      const fillMs = (proc.sources.get("app")!.backlog / RATE) * 1000;
+
+      maxFillMs = Math.max(maxFillMs, fillMs);
+      minFillMs = Math.min(minFillMs, fillMs);
+      fillSum += fillMs;
+      fills++;
+    }
+
+    return {
+      underruns,
+      silentFrames,
+      maxFillMs,
+      minFillMs,
+      meanFillMs: fillSum / fills,
+      correction: proc.sources.get("app")!.correction,
+    };
+  }
+
+  it("41. the target is what holds the cadence: switched off (targetMs 0), AW3's jitter rows return", async () => {
     const jitter = (k: number): number => ((k * 7919) % 1000) / 1000;
 
     for (const [amplitudeMs, underrunPhases] of [
@@ -1032,14 +1170,111 @@ describe("the cadence measurement (AW-D2)", () => {
       for (const phase of PHASES_MS) {
         results.push({
           phase,
-          ...(await measure(phase, (k) => jitter(k) * amplitudeMs)),
+          ...(await measure(phase, (k) => jitter(k) * amplitudeMs, 0)),
         });
       }
 
       expect(
         results.filter((r) => r.underruns > 0),
-        `${amplitudeMs} ms of jitter`,
+        `${amplitudeMs} ms of jitter, no target`,
       ).toHaveLength(underrunPhases);
+    }
+  });
+
+  it("42. drift: a source 100 ppm slow for ten simulated minutes — zero underruns, latency held near the target", async () => {
+    // Without the controller the cushion (1920 frames) would drain at
+    // 4.8 frames a second and run dry at about 400 s; the run outlasts
+    // that. The fill is sampled after every quantum: the sawtooth of a
+    // packet landing every 37.5 quanta spans one packet (10 ms) around
+    // its mean, so "target ± a packet" is the honest bound.
+    const run = await runStream({ seconds: 600, driftPpm: 100 });
+
+    expect(run.underruns).toBe(0);
+    expect(run.silentFrames).toBe(0);
+    expect(run.meanFillMs).toBeGreaterThan(TARGET_MS - 4);
+    expect(run.meanFillMs).toBeLessThan(TARGET_MS + 4);
+    expect(run.maxFillMs).toBeLessThanOrEqual(TARGET_MS + PACKET_MS + 1);
+    // The sawtooth's low point, a packet below the mean — and a
+    // proportional controller holds the mean 100 ppm / gain = 0.5 % of
+    // the target (0.2 ms) under it. Hence the 1 ms of grace.
+    expect(run.minFillMs).toBeGreaterThanOrEqual(TARGET_MS - PACKET_MS - 1);
+    expect(run.correction).toBeLessThan(0); // the step slowed to match
+    expect(run.correction).toBeGreaterThanOrEqual(-0.001);
+  });
+
+  it("42b. drift the other way — 100 ppm fast — the fill is pulled back to the target, not left to climb", async () => {
+    const run = await runStream({ seconds: 600, driftPpm: -100 });
+
+    expect(run.underruns).toBe(0);
+    expect(run.meanFillMs).toBeGreaterThan(TARGET_MS - 4);
+    expect(run.meanFillMs).toBeLessThan(TARGET_MS + 4);
+    expect(run.maxFillMs).toBeLessThanOrEqual(TARGET_MS + PACKET_MS + 1);
+    expect(run.correction).toBeGreaterThan(0);
+    expect(run.correction).toBeLessThanOrEqual(0.001);
+  });
+
+  it("43. a delayed packet is absorbed by the target where the bare cadence drops out — and a stall, to the cushion's limit", async () => {
+    // On the 48 kHz quantum cadence, a packet 30 ms late: with the target
+    // the fill dips and recovers, nothing drops out, the controller
+    // refills. Without the target the same delay is a dropout — MEASURED
+    // (2026-12-27): 6 silent quanta, 480 frames.
+    const late = { k: 300, ms: 30 };
+
+    const held = await runStream({ seconds: 5, delay: late });
+
+    expect(held.underruns).toBe(0);
+    expect(held.silentFrames).toBe(0);
+    expect(held.minFillMs).toBeGreaterThan(0); // the dip stays above zero
+    expect(held.minFillMs).toBeLessThan(TARGET_MS - PACKET_MS); // …and the dip is real
+    expect(held.correction).toBeLessThan(0); // …and the controller refills
+
+    const bare = await runStream({ seconds: 5, delay: late, targetMs: 0 });
+
+    expect(bare.underruns).toBeGreaterThan(0);
+
+    // At the plan's cadence — 44.1 kHz packets against 10.67 ms bursts —
+    // ONE late packet is absorbed even without a target, at any phase and
+    // however late (MEASURED to 50 ms): the packets behind it arrive on
+    // time, so the gap never exceeds two packet periods, which the bare
+    // cycle's high point (1506 frames) covers. The disruption that breaks
+    // a cadence is a STALL: packets 100..100+n−1 held until the last is
+    // due — the main thread blocked, then flushed.
+    //
+    // MEASURED (2026-12-27), phases with ≥ 1 underrun out of 21:
+    //   stall   gap    bare   target
+    //     1     20 ms    0       0
+    //     2     30 ms   20       0
+    //     3     40 ms   21       0
+    //     4     50 ms   21      16
+    //     5     60 ms   21      21
+    // A 40 ms cushion holds a three-packet stall in every phase where the
+    // bare stream drops out in every phase — and honestly runs out at
+    // 50 ms, where a bigger target would be the only answer (AW-D2).
+    for (const [stall, barePhases, heldPhases] of [
+      [1, 0, 0],
+      [2, 20, 0],
+      [3, 21, 0],
+      [4, 21, 16],
+      [5, 21, 21],
+    ] as const) {
+      const stalled = (k: number): number =>
+        k >= 100 && k < 100 + stall ? (100 + stall - 1 - k) * PACKET_MS : 0;
+      const bare = [];
+      const held = [];
+
+      for (const phase of PHASES_MS) {
+        bare.push((await measure(phase, stalled, 0)).underruns);
+        held.push((await measure(phase, stalled)).underruns);
+      }
+
+      expect(
+        bare.filter((n) => n > 0),
+        `${stall} stalled, bare`,
+      ).toHaveLength(barePhases);
+      expect(
+        held.filter((n) => n > 0),
+        `${stall} stalled, target`,
+      ).toHaveLength(heldPhases);
     }
   });
 });

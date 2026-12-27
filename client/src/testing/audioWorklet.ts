@@ -61,6 +61,10 @@ export type WorkletMessage = {
 export type WorkletSourceLike = {
   readPos: number;
   write: number;
+  /** Since AW4: the buffered frames, and the drift controller's step
+   *  correction (0 with the target off). */
+  backlog: number;
+  correction: number;
 };
 
 export type WorkletPortLike = {
@@ -75,7 +79,7 @@ export type WorkletProcessorLike = {
 };
 
 type ProcessorCtor = new (options?: {
-  processorOptions?: { channels?: number };
+  processorOptions?: { channels?: number; targetMs?: number };
 }) => WorkletProcessorLike;
 
 export type AudioWorkletHarness = {

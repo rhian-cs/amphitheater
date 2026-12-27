@@ -7,7 +7,12 @@
  * and the clock are parameters, so vitest imports them as they are.
  *
  * Two rows here are deliberately the AW2 state of things AW3 changes:
- * the channel map (FL/FR only) and the stale sweep's unit (seconds —
+ * the channel map, the stale sweep's unit (fixed in AW4: 10 s), and
+ * AW4's playout target (the gate) and drift controller. The ring, step,
+ * clamp and sweep tests run with the target off (`targetMs: 0`) — the
+ * AW2/AW3 behavior — so they pin one thing each; the gate and the
+ * controller have their own tests with the default. (The channel map
+ * was FL/FR only in AW2;
  * 10,000 of them). Each names the slice that flips it.
  */
 
@@ -45,30 +50,43 @@ interface RingModule {
 interface Source {
   channels: number;
   rate: number;
+  targetMs: number;
+  targetFrames: number;
   ring: Ring;
   lastMsgAt: number;
   readPos: number;
   write: number;
   backlog: number;
   drained: boolean;
-  append(samples: Float32Array, frames: number): void;
+  started: boolean;
+  gateAt: number | null;
+  correction: number;
+  fill: number;
+  append(samples: Float32Array, frames: number, now: number): void;
   render(
     buses: Float32Array[],
     outCh: number,
     frames: number,
     ctxRate: number,
+    now: number,
   ): void;
+  stepFor(ctxRate: number): number;
 }
 interface SourceModule {
-  Source: new (channels: number, rate: number) => Source;
+  Source: new (channels: number, rate: number, targetMs?: number) => Source;
   BACKLOG_CAP_S: number;
   SKIP_TO_S: number;
   RING_SECONDS: number;
+  TARGET_MS: number;
+  CONTROLLER_GAIN: number;
+  MAX_CORRECTION: number;
+  FILL_SMOOTHING: number;
 }
 interface Processor {
   ctxRate: number;
   outChannels: number;
   staleAfter: number;
+  targetMs: number;
   sources: Map<string, Source>;
   onMessage(msg: unknown): void;
   append(
@@ -85,6 +103,7 @@ interface ProcessorModule {
     outChannels?: number;
     now: () => number;
     staleAfter?: number;
+    targetMs?: number;
   }) => Processor;
   SWEEP_EVERY: number;
   STALE_AFTER: number;
@@ -370,12 +389,12 @@ describe("downmix.js", () => {
 describe("source.js", () => {
   it("renders at rate / ctxRate: a 96 kHz source in a 48 kHz context is every other frame", async () => {
     const { Source } = (await load("source")) as SourceModule;
-    const source = new Source(2, 96_000);
+    const source = new Source(2, 96_000, 0); // the target off: the step alone
     const samples = ints(4800, 2);
-    source.append(samples, 4800);
+    source.append(samples, 4800, 0);
 
     const out = buses(2, 128);
-    source.render(out, 2, 128, 48_000);
+    source.render(out, 2, 128, 48_000, 0);
 
     const expectedL = new Float32Array(128);
     const expectedR = new Float32Array(128);
@@ -396,11 +415,11 @@ describe("source.js", () => {
     expect(SKIP_TO_S).toBe(0.25);
 
     const exact = new Source(1, 48_000);
-    exact.append(ints(72_000), 72_000); // exactly 1.5 s
+    exact.append(ints(72_000), 72_000, 0); // exactly 1.5 s
     expect(exact.readPos).toBe(0); // not strictly greater: no skip
 
     const over = new Source(1, 48_000);
-    over.append(ints(72_001), 72_001);
+    over.append(ints(72_001), 72_001, 0);
     expect(over.readPos).toBe(72_001 - 48_000 * 0.25);
     expect(over.backlog).toBe(12_000);
   });
@@ -412,29 +431,188 @@ describe("source.js", () => {
     expect(new Source(2, 96_000).ring.capacity).toBe(262_144);
     expect(new Source(2, 44_100).ring.capacity).toBe(131_072);
 
-    const source = new Source(1, 48_000);
+    const source = new Source(1, 48_000, 0); // the target off: the cursor alone
     expect(source.drained).toBe(true);
-    source.append(ints(300), 300);
+    source.append(ints(300), 300, 0);
     expect(source.drained).toBe(false);
     expect(source.write).toBe(300);
-    source.render(buses(1, 128), 1, 128, 48_000);
-    source.render(buses(1, 128), 1, 128, 48_000);
+    source.render(buses(1, 128), 1, 128, 48_000, 0);
+    source.render(buses(1, 128), 1, 128, 48_000, 0);
     expect(source.drained).toBe(false);
     expect(source.readPos).toBe(256);
-    source.render(buses(1, 128), 1, 128, 48_000);
+    source.render(buses(1, 128), 1, 128, 48_000, 0);
     expect(source.drained).toBe(true);
+  });
+
+  it("the gate: a short burst waits for the target's worth, then plays whole; a source already holding the target starts at once", async () => {
+    const { Source, TARGET_MS, MAX_CORRECTION } = (await load(
+      "source",
+    )) as SourceModule;
+    expect(TARGET_MS).toBe(40);
+
+    // 20 ms at once: less than the cushion. Held for 40 ms (1920 frames)
+    // by the first packet's own clock, then played from its frame 0 — a
+    // notification sound is late, not lost.
+    const short = new Source(1, 48_000);
+    const burst = ramp(1, 960, 1); // 20 ms, normalized: under the clamp
+    short.append(burst, 960, 0);
+
+    const out = new Float32Array(1920 + 1024); // the burst, then a quantum of drain
+    /** One quantum into a fresh bus (fill() writes at a bus's start),
+     *  copied into `out` at its frame. */
+    const play = (source: Source, at: number): void => {
+      const bus = buses(1, 128);
+      source.render(bus, 1, 128, 48_000, at / 48_000);
+      out.set(bus[0], at);
+    };
+
+    for (let at = 0; at < 1920; at += 128) play(short, at);
+    expect(short.started).toBe(false);
+    expect(maxAbsDiff(out.subarray(0, 1920), new Float32Array(1920))).toBe(0);
+
+    // The deadline quantum opens it…
+    play(short, 1920);
+    expect(short.started).toBe(true);
+
+    // …and the burst plays whole (then drains, which re-gates it) —
+    // stretched 0.1 %: it opened under the target, and the controller
+    // slows it hoping for a cushion that is not coming. 1.7 cents.
+    expect(short.correction).toBe(-MAX_CORRECTION);
+    for (let at = 2048; at < 1920 + 1024; at += 128) play(short, at);
+    expect(maxAbsDiff(out.subarray(1920, 2880), burst)).toBeLessThan(0.002);
+    // …then silence (one frame later than the burst's own end), and the
+    // drain re-gates it.
+    expect(out.subarray(2882).every((v) => v === 0)).toBe(true);
+    expect(short.started).toBe(false);
+    // 40 ms at once: the gate opens on the spot.
+    const full = new Source(1, 48_000);
+    full.append(ramp(1, 1920, 1), 1920, 0);
+    const now = buses(1, 128);
+    full.render(now, 1, 128, 48_000, 0);
+    expect(full.started).toBe(true);
+    expect(now[0][0]).toBe(0);
+  });
+
+  it("the gate closes again after a drain: the next short burst waits again, and the cushion re-forms", async () => {
+    const { Source } = (await load("source")) as SourceModule;
+    const source = new Source(1, 48_000);
+
+    // A second of audio: opens at once, plays out. (A message of exactly
+    // the target would not: as it plays its fill drops under the target
+    // and the controller stretches it 0.1 % — two frames short of a drain
+    // in fifteen quanta. A real stream's message runs well past that.)
+    source.append(ramp(1, 1, 1), 48_000, 0);
+    for (let at = 0; at < 48_128; at += 128)
+      source.render(buses(1, 128), 1, 128, 48_000, at / 48_000);
+    expect(source.drained).toBe(true);
+    expect(source.started).toBe(false); // closed by the drain
+    expect(source.gateAt).toBeNull();
+
+    // The next 10 ms packet is the first of a new epoch: it waits.
+    source.append(ramp(1, 480, 1), 480, 1.1);
+    expect(source.gateAt).toBe(1.1);
+    const out = buses(1, 128);
+    source.render(out, 1, 128, 48_000, 1.1);
+    expect(out[0].every((v) => v === 0)).toBe(true);
+
+    // …until four packets (40 ms) are in — a stream re-forms its cushion
+    // in three packets' time, well before the 40 ms deadline.
+    for (let k = 0; k < 3; k++)
+      source.append(ramp(1, 480, 1), 480, 1.1 + k / 100);
+    source.render(out, 1, 128, 48_000, 1.14);
+    expect(source.started).toBe(true);
+  });
+
+  it("the controller: a fill past the target plays faster, one short of it slower — within ±0.1 %, and the error smoothed", async () => {
+    const { Source, CONTROLLER_GAIN, MAX_CORRECTION, FILL_SMOOTHING } =
+      (await load("source")) as SourceModule;
+    expect(CONTROLLER_GAIN).toBe(0.02);
+    expect(MAX_CORRECTION).toBe(0.001);
+    expect(FILL_SMOOTHING).toBe(8);
+
+    // 100 ms held, 40 asked: the first quantum renders neutral (the
+    // correction is computed after it, for the next one), and then the
+    // controller asks for 0.02 × 58.7 ms / 40 ms and gets the cap.
+    const over = new Source(1, 48_000);
+    over.append(ramp(1, 4800, 1), 4800, 0);
+    expect(over.correction).toBe(0);
+    expect(over.stepFor(48_000)).toBe(1); // the first quantum's step
+    over.render(buses(1, 128), 1, 128, 48_000, 0);
+    expect(over.correction).toBe(MAX_CORRECTION); // capped, positive: faster
+    expect(over.stepFor(48_000)).toBeCloseTo(1.001, 12); // the next quantum's
+    // The fill's first sample is the error itself: 4672 − 1920.
+    expect(over.fill).toBe(2752);
+
+    // Half the target held (opened by the deadline): 1088 frames under
+    // → 0.02 × −1088 / 1920 = −1.1 %, so the cap binds the other way —
+    // from the first sample, in the right direction.
+    const under = new Source(1, 48_000);
+    under.append(ramp(1, 960, 1), 960, 0); // opens on the deadline rule
+    under.render(buses(1, 128), 1, 128, 48_000, 0.1);
+    under.render(buses(1, 128), 1, 128, 48_000, 0.1 + 128 / 48_000);
+    expect(under.correction).toBe(-MAX_CORRECTION);
+
+    // Near the target the loop is linear: 48 frames over (opens at once),
+    // one quantum consumed → 80 frames under → −0.02 × 80 / 1920, under
+    // the cap — and the fill's first sample is that error itself.
+    const near = new Source(1, 48_000);
+    near.append(ramp(1, 1968, 1), 1968, 0); // 1920 + 48
+    near.render(buses(1, 128), 1, 128, 48_000, 0);
+    expect(near.fill).toBe(-80);
+    expect(near.correction).toBeCloseTo((0.02 * -80) / 1920, 12);
+  });
+
+  it("targetMs 0: no gate, no controller — the AW2/AW3 behavior", async () => {
+    const { Source } = (await load("source")) as SourceModule;
+    const source = new Source(1, 48_000, 0);
+    expect(source.targetFrames).toBe(0);
+    source.append(ramp(1, 128, 1), 128, 0);
+    const out = buses(1, 128);
+    source.render(out, 1, 128, 48_000, 0); // plays at once
+    expect(out[0][0]).toBe(0);
+    expect(source.drained).toBe(true); // …and a drain re-gates, harmlessly
+    expect(source.started).toBe(false);
+    expect(source.correction).toBe(0); // and never nudged
   });
 });
 
 describe("processor.js", () => {
+  // The target off unless a test says otherwise: these pin one policy
+  // each. The gate and the controller are tested in source.js above and
+  // reach the processor through `targetMs` (threaded, below).
   const makeProcessor = async (
-    opts: { outChannels?: number; staleAfter?: number } = {},
+    opts: {
+      outChannels?: number;
+      staleAfter?: number;
+      targetMs?: number;
+    } = {},
   ) => {
     const { Processor } = (await load("processor")) as ProcessorModule;
     let now = 0;
-    const proc = new Processor({ ctxRate: 48_000, now: () => now, ...opts });
+    const proc = new Processor({
+      ctxRate: 48_000,
+      now: () => now,
+      targetMs: 0,
+      ...opts,
+    });
     return { proc, setNow: (t: number) => (now = t) };
   };
+
+  it("targetMs reaches every source: the default is 40, an override is honored", async () => {
+    const { proc } = await makeProcessor();
+    expect(proc.targetMs).toBe(0); // the factory's
+    proc.append("a", ints(4000, 1), 1, 48_000);
+    expect(proc.sources.get("a")!.targetMs).toBe(0);
+
+    const { Processor } = (await load("processor")) as ProcessorModule;
+    const def = new Processor({ ctxRate: 48_000, now: () => 0 });
+    def.append("b", ints(4000, 1), 1, 48_000);
+    expect(def.sources.get("b")!.targetMs).toBe(40);
+
+    const custom = await makeProcessor({ targetMs: 25 });
+    custom.proc.append("c", ints(4000, 1), 1, 48_000);
+    expect(custom.proc.sources.get("c")!.targetMs).toBe(25);
+  });
 
   it("message defaults, the unknown bucket, and the sub-frame message", async () => {
     const { proc, setNow } = await makeProcessor();
@@ -547,26 +725,27 @@ describe("processor.js", () => {
     }
   });
 
-  it("the stale sweep's unit is the clock's: 10,000 of them by default — the override is the AW-D5 fix", async () => {
+  it("the stale sweep's unit is the clock's: 10 seconds by default (AW4 fixed the vendored unit) — an override is honored", async () => {
     const { STALE_AFTER } = (await load("processor")) as ProcessorModule;
-    expect(STALE_AFTER).toBe(10_000);
+    expect(STALE_AFTER).toBe(10); // AW1–AW3 pinned 10_000 here
 
     const pin = await makeProcessor();
+
     pin.proc.append("old", ints(10), 1, 48_000);
     pin.proc.process([buses(2, 128)]);
-    pin.setNow(9_999);
+    pin.setNow(9.5);
     for (let i = 0; i < 400; i++) pin.proc.process([buses(2, 128)]);
-    expect(pin.proc.sources.size).toBe(1); // 9 999 s of silence: not yet
-    pin.setNow(10_001);
+    expect(pin.proc.sources.size).toBe(1); // 9.5 s of silence: not yet
+    pin.setNow(10.5);
     for (let i = 0; i < 400; i++) pin.proc.process([buses(2, 128)]);
     expect(pin.proc.sources.size).toBe(0);
 
-    // The same source with the threshold the vendored constant meant.
-    const fixed = await makeProcessor({ staleAfter: 10 });
-    fixed.proc.append("old", ints(10), 1, 48_000);
-    fixed.proc.process([buses(2, 128)]);
-    fixed.setNow(11);
-    for (let i = 0; i < 400; i++) fixed.proc.process([buses(2, 128)]);
-    expect(fixed.proc.sources.size).toBe(0);
+    // The vendored constant as an override: 10,000 s, as AW1–AW3 saw it.
+    const legacy = await makeProcessor({ staleAfter: 10_000 });
+    legacy.proc.append("old", ints(10), 1, 48_000);
+    legacy.proc.process([buses(2, 128)]);
+    legacy.setNow(9_999);
+    for (let i = 0; i < 400; i++) legacy.proc.process([buses(2, 128)]);
+    expect(legacy.proc.sources.size).toBe(1);
   });
 });

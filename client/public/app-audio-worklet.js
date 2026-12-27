@@ -27,6 +27,10 @@ class AmphitheaterAppAudioProcessor extends AudioWorkletProcessor {
         options &&
         options.processorOptions &&
         options.processorOptions.channels,
+      targetMs:
+        options &&
+        options.processorOptions &&
+        options.processorOptions.targetMs,
       now: () => currentTime, // read at call time: the clock moves between quanta
     });
     this.sources = this.processor.sources;

@@ -6,35 +6,43 @@
 // rest of the repo; the design was informed by ventsin's appAudioWorklet,
 // used with permission.
 
-import { Source } from "./source.js";
+import { Source, TARGET_MS } from "./source.js";
 
 /** The stale sweep runs on every Nth process() call. */
 export const SWEEP_EVERY = 400;
 
 /**
- * A source silent for longer than this — AND drained — is swept.
+ * A source silent for longer than this — AND drained — is swept. The unit
+ * is `now()`'s, which in the worklet is `currentTime`: SECONDS.
  *
- * The unit is `now()`'s, which in the worklet is `currentTime`: SECONDS.
  * The vendored file compared its `staleAfterMs = 10_000` against that
  * clock, so its "10 s" sweep really fired after 10,000 s (2 h 46 m). AW2
- * pins that as-is (AW1's tests 30–32) pending the maintainer's ruling on
- * fixing the unit; the fix is this one default plus those three tests.
+ * pinned that as-is pending a ruling; AW4 fixed the unit (ruled
+ * 2026-12-27): ten seconds, as the author's name said.
  */
-export const STALE_AFTER = 10_000;
+export const STALE_AFTER = 10;
 
 export class Processor {
   /**
    * @param {{ctxRate: number, outChannels?: number, now: () => number,
-   *          staleAfter?: number}} opts
+   *          staleAfter?: number, targetMs?: number}} opts
    *   ctxRate     the AudioContext's sample rate
    *   outChannels how many output buses to fill, at most 2 (default 2)
    *   now         the clock, in seconds
+   *   targetMs    the playout target, in ms (default TARGET_MS; 0: none)
    */
-  constructor({ ctxRate, outChannels, now, staleAfter = STALE_AFTER }) {
+  constructor({
+    ctxRate,
+    outChannels,
+    now,
+    staleAfter = STALE_AFTER,
+    targetMs = TARGET_MS,
+  }) {
     this.ctxRate = ctxRate;
     this.outChannels = outChannels || 2; // as the vendored file: 0 or NaN means the default
     this.now = now;
     this.staleAfter = staleAfter;
+    this.targetMs = targetMs;
     /** @type {Map<string, Source>} */
     this.sources = new Map();
     this.sweepCounter = 0;
@@ -71,16 +79,17 @@ export class Processor {
       src = undefined;
     }
     if (!src) {
-      src = new Source(channels, rate);
+      src = new Source(channels, rate, this.targetMs);
       this.sources.set(sourceId, src);
     }
     // Before the length check: a sub-frame message (fewer samples than
     // channels) still creates the source and refreshes its staleness
     // clock — it just buffers nothing.
-    src.lastMsgAt = this.now();
+    const now = this.now();
+    src.lastMsgAt = now;
     const frames = Math.floor(samples.length / channels);
     if (frames === 0) return;
-    src.append(samples, frames);
+    src.append(samples, frames, now);
   }
 
   /**
@@ -96,8 +105,9 @@ export class Processor {
     const outCh = Math.min(out.length, this.outChannels, 2);
     for (let c = 0; c < outCh; c++) out[c].fill(0);
 
+    const now = this.now();
     for (const src of this.sources.values()) {
-      src.render(out, outCh, frames, this.ctxRate);
+      src.render(out, outCh, frames, this.ctxRate, now);
     }
 
     // Clamp the summed mix into [-1, 1] — simultaneous full-scale sources
@@ -115,7 +125,6 @@ export class Processor {
     // node ids on PipeWire) so the map can't grow without bound. One with
     // audio still buffered survives until it drains.
     if (++this.sweepCounter % SWEEP_EVERY === 0) {
-      const now = this.now();
       for (const [id, src] of this.sources) {
         if (now - src.lastMsgAt > this.staleAfter && src.drained) {
           this.sources.delete(id);

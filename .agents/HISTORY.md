@@ -8184,3 +8184,93 @@ messages land between quanta. Anyone probing a worklet with an
 `OfflineAudioContext` in Firefox should let the message land first; it
 is written into the checklist row. No production code changed; nothing
 here is committed.
+
+## 2026-12-27 · app-audio-worklet AW4: the playout target and the drift controller — the cushion replaces the knife edge
+
+Rulings taken at the maintainer's ("go with your recommendations"): AW-D2
+yes, 40 ms, the proportional controller; the stale-sweep unit fixed and
+folded in; 34b kept. The AW3 commit is `e5d0fec`; the Firefox row's
+records `1e9490c`; the SettingsPage teardown race closed on its own
+branch (`settings-flake`, `cd15f92`).
+
+**Tests first, red.** 41 — the guard: with `targetMs: 0` the AW3 jitter
+rows (4, 8, 14, 18 of 21) return, proving the target is what holds the
+cadence; 42 and 42b — a source 100 ppm slow, then fast, for ten
+simulated minutes; 43 — a delayed packet. On the AW3 code: 42 underran
+with a mean fill of 4.7 ms, 42b's fill climbed, 43 dipped to zero, 34b
+still showed AW3's rows. Then the design, in two parts, with two places
+where the plan's sketch was refined:
+
+- **The gate** (`source.js`): a source holds playout until it buffers the
+  target — 40 ms of SOURCE frames, ~2 packets of the Audio Layer's 10 ms —
+  or the first packet has waited the target's worth, so a short burst
+  still plays (40 ms late: a notification sound is late, not lost). A
+  source that already holds the target starts at once, which is why
+  AW1–AW3's big-message pins stay exact. After a drain the gate closes
+  again; the re-anchor stays the last resort.
+- **The controller**: proportional on the smoothed fill error (α = 1/8,
+  ~21 ms), gain 0.02, the step correction capped at ±0.1 % (Firefox's
+  cap). Time constant ≈ target / (128 × gain) = 2 s; the steady-state
+  offset under a 100 ppm drift is 100 ppm / gain = 0.5 % of the target —
+  0.2 ms. `targetMs: 0` switches both off.
+- **The stale sweep**: `STALE_AFTER = 10` seconds; tests 30–32 and the
+  module test flipped with their titles.
+
+**What the suite taught, in order.** (1) The controller sheds ANY excess
+fill at 0.1 %, so every AW1 one-shot pin (a 100 ms message at once is
+60 ms of excess) was resampled by it — 25 tests. They pin the ring, the
+map, the cap and the sweep, not the controller, and the real system never
+sends a 100 ms message at once; so the AW1 suite runs with `targetMs: 0`
+and says so in its header, while the target is pinned with its default by
+the tests that build their own processor (3, 34, 34b, 41–43 and the
+module tests). (2) A real design flaw, found by the module tests: the
+smoothed fill started AT the target, so a source opening UNDER it — the
+post-stall case — read as over for a few quanta and the controller
+briefly played it faster, draining it further. The EMA now starts from
+the first measured error and resets on re-gate. (3) A one-shot burst that
+opens under the target is stretched 0.1 % (1.7 cents) by a controller
+hoping for a cushion that is not coming — bounded, inaudible, pinned.
+(4) A message of exactly the target never drains in fifteen quanta: as
+it plays its fill drops under the target and the controller stretches it
+— two frames short. (5) **The plan's test 43 premise was wrong in two
+ways, and the measurements said so.** ONE late packet is absorbed even
+without a target, at any phase and however late (measured to 50 ms): the
+packets behind it arrive on time, so the gap never exceeds two packet
+periods, which the bare cycle's high point covers. The disruption that
+breaks a cadence is a STALL. Measured at the plan's cadence, phases with
+≥ 1 underrun out of 21 — stall / gap / bare / target: 1 / 20 ms / 0 / 0;
+2 / 30 ms / **20 / 0**; 3 / 40 ms / **21 / 0**; 4 / 50 ms / 21 / 16;
+5 / 60 ms / 21 / 21. A 40 ms cushion holds a three-packet stall in every
+phase where the bare stream drops out in every phase, and honestly runs
+out at 50 ms. (6) TypeScript earned its keep: `trailingSilence` takes an
+ARRAY of buses; the AW4 runner passed one bus, and `buses[0].length` on a
+sample is `undefined`, so every underrun count in the runner read 0 — for
+the wrong reason — and one false conclusion ("the bare 48 kHz cadence
+absorbs a 30 ms gap") was drawn from it and is corrected here: it drops
+out (6 silent quanta, 480 frames). The 44.1 kHz stall table used `measure`
+and was never affected.
+
+**The numbers, real.** 42: 100 ppm slow for ten minutes — 0 underruns,
+mean fill 39.8 ms, min 29.8, max 44.6, correction −260 ppm. 42b: fast —
+held the same way, +74 ppm. 43 on the quantum cadence: a 30 ms delay dips
+the fill to 23 ms and recovers; bare, 6 silent quanta. 34b: 0 in every
+row, 10 ms of jitter included. Live, both engines against the served
+`dist/`, identical to the frame: a 20 ms burst plays at frames 1921–2880
+with the target and 1–959 without — the gate holds exactly 1920 frames;
+a 1 s one-shot ends 46 frames early (the cap sheds 48 frames a second).
+
+Slips in the test code, all found by reading a number: 40 ms is 1920
+frames at 48 kHz, not 4800; the EMA adds the difference, not the error;
+`fill()` writes at a bus's START, so a long bus overwrote its first 128
+frames every quantum; `TARGET_MS` is the source module's; the sweep
+lands a second after the advance; the harness's schedule queue sorts the
+whole pending list per burst (hopeless for 60,000 packets — the runner
+delivers at quantum granularity instead, which is also the real thread's
+rule); packets posted strictly in order head-of-line-block; a stall at
+packet 200 sat past `measure`'s 2 s window.
+
+Gates on the AW4 tree: `pnpm typecheck` PASS, `pnpm lint` PASS (the six
+pre-existing warnings, 0 errors), client 691/691 (64 files; 620 + 43 +
+28), client build green with the controller in `dist/app-audio/source.js`,
+prettier clean on every file touched. Server, e2e, docs build and layer
+untouched and not re-run. Nothing committed — awaiting review.
