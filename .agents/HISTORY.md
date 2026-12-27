@@ -8007,3 +8007,44 @@ One gate beyond the set, because the featureless `cargo test` and
 --features engine --all-targets -- -D warnings` clean — the linter's
 only look at the renamed file. Committed as a second commit on
 `open-source` for review, unpushed.
+
+## 2026-12-27 · OSS3: the release pipeline checks out the submodule and ships the MIT notice
+
+`.github/workflows/release.yml`, `layer` job only. (1) Its
+`actions/checkout` gains `with: submodules: recursive`, with a
+comment — only this job reads `layer/` (`checks` runs the pnpm
+gates, `docker`'s Dockerfile copies `shared client server` —
+verified: neither looks at the submodule); the SHA pin is untouched
+(8 pins before and after, same set). (2) The header drops "stays
+private" and "until the upstream-license question is settled" — the
+visibility call lives in CONTEXT (Deployment), the license question
+is answered by the pin — and says instead what the job does with the
+submodule. (3) "Package and upload" generates `THIRD_PARTY_NOTICES.txt`
+from the submodule's own `LICENSE` plus `git rev-parse
+HEAD:layer/vendor/bnuuy-audio-capture` — never hand-maintained, so it
+can't drift from the pin — into `dist/linux/` (rides inside the tar)
+and copies it to CWD for the upload, beside the bare Windows exe (no
+archive — the notice alone fulfils MIT's condition); it joins the
+`gh release upload` list. (4) The "Sign-in-only assets" comment goes;
+`--clobber` and the re-pointed-tag lesson stay. CONTEXT's Deployment
+row follows: the job checks the submodule out; the "a tag before
+OSS3 fails loudly" transitional warning is gone.
+
+**Gates — the plan's "nothing runnable until a tag", plus everything
+checkable before one:** diff by eye — the four changes, nothing
+else; pin set identical; the YAML parses (`layer` checkout
+`with.submodules == recursive`, `checks`/`docker` without `with`);
+the notice script run verbatim from `layer/` (output to `/tmp`)
+yields 26 lines / 1 245 bytes — header, `@ventsin/audio-capture` +
+URL, `pinned commit: d39b7e78…`, the full MIT text, trailing
+newline; `release.yml` stays prettier-clean (it was clean).
+`CONTEXT.md` was and stays flagged — pre-existing: line 4 of the
+Release-pipeline bullet begins ``` `` + `:latest` ``` (a plus, then the
+`:latest` codespan), which prettier parses as a nested list marker and
+re-indents the lines after it (identical at HEAD: 31 of 34; now 34 of
+37, my three joining their siblings). All 8 Deployment bullets use the
+same 2-space continuation. For the maintainer's pending reformat call:
+that one `+` to "and" clears ~34 of CONTEXT's 141 flagged lines — not
+this slice's. The tag is the test: a red layer job still can't leave an
+empty release (create runs after the gates) and the checkout precedes
+both. Committed as the third commit on `open-source`, unpushed.

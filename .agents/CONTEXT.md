@@ -682,14 +682,17 @@ This section keeps the internal notes.
   `ubuntu-24.04`), which builds the Rust daemon twice — native Linux
   (PipeWire engine) and Windows cross via cargo-xwin — the engines
   are the `layer/vendor/bnuuy-audio-capture` submodule since OSS1
-  (2026-12-27) and this job does NOT check it out yet (OSS3 adds
-  `submodules: recursive`): a tag before OSS3 fails loudly at
-  build.rs's guard, before any release is created — CREATES the
-  GitHub Release once its own gates pass (release notes: curated
-  `.github/release-notes/<tag>.md` wins, `--generate-notes` falls
-  back) and uploads the Linux tar.gz, the Windows exe BARE (no zip
-  wrapper — maintainer call 2026-11-02 after the SmartScreen/zip
-  flags) and both sha256s into it (sign-in-only, rule 5); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
+  (2026-12-27), checked out by this job alone since OSS3 (2026-12-27,
+  `submodules: recursive` — `checks`/`docker` never read `layer/`) —
+  CREATES the GitHub Release once its own gates pass (release notes:
+  curated `.github/release-notes/<tag>.md` wins, `--generate-notes`
+  falls back) and uploads the Linux tar.gz, the Windows exe BARE (no
+  zip wrapper — maintainer call 2026-11-02 after the SmartScreen/zip
+  flags), both sha256s and `THIRD_PARTY_NOTICES.txt` into it
+  (sign-in-only, rule 5) — the notice is generated at package time
+  from the submodule's own LICENSE + the pinned commit, never
+  hand-edited, and rides inside the Linux tar too (the bare exe's
+  MIT condition); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
   default is 18 — apt `clang-tools-19`/`llvm-19` symlinked to the
   plain names, the v0.3.0 first-run fix). The Windows exe carries
   embedded resources — build.rs via `winresource`, compiled by

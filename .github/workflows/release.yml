@@ -9,10 +9,10 @@
 # onto a GitHub Release (the layer job creates it). Publishing
 # decisions live in CONTEXT.md (Deployment): the Docker Hub repo is
 # public (maintainer call, 2026-10-10 — the image carries no
-# Relay-derived code); this GitHub repo stays private for now, so
-# release assets are sign-in-only downloads until the repo — and the
-# upstream-license question that gates the layer's vendored
-# engines — is settled.
+# Relay-derived code). The layer job checks out the capture-engine
+# submodule and ships its MIT license as THIRD_PARTY_NOTICES.txt
+# beside the binaries — generated from the submodule's own LICENSE
+# at package time, never hand-maintained.
 name: release
 
 on:
@@ -84,7 +84,14 @@ jobs:
     permissions:
       contents: write # gh release create + upload
     steps:
+      # Only this job reads layer/ — `checks` and `docker` never
+      # touch it — so only here is the capture-engine submodule
+      # (layer/vendor/bnuuy-audio-capture) checked out: the gates and
+      # both engine builds need it, and build.rs fails loudly
+      # without it. Public upstream over HTTPS, no extra credentials.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: recursive
 
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
@@ -163,6 +170,20 @@ jobs:
           cp target/release/amphitheater-layer-app dist/linux/
           cp README.md dist/linux/
 
+          # Generated from the submodule's own LICENSE and the commit
+          # this tree pins — never hand-maintained, so it can't drift
+          # from the pin. Rides inside the Linux tar; copied to CWD
+          # so the upload stays path-simple, beside the bare Windows
+          # exe (no archive — the notice alone carries MIT's condition).
+          {
+            echo "Amphitheater Audio Layer — third-party notices"; echo
+            echo "@ventsin/audio-capture — https://github.com/ventsin/bnuuy-audio-capture"
+            echo "pinned commit: $(git rev-parse HEAD:layer/vendor/bnuuy-audio-capture)"
+            echo
+            cat vendor/bnuuy-audio-capture/LICENSE
+          } > dist/linux/THIRD_PARTY_NOTICES.txt
+          cp dist/linux/THIRD_PARTY_NOTICES.txt .
+
           linux="amphitheater-layer-${version}-x86_64-linux.tar.gz"
           windows="amphitheater-layer-${version}-x86_64-windows.exe"
           tar -C dist/linux -czf "$linux" .
@@ -173,8 +194,6 @@ jobs:
           sha256sum "$linux" > "${linux}.sha256"
           sha256sum "$windows" > "${windows}.sha256"
 
-          # Sign-in-only assets while the repo is private — the
-          # vendored engines are unlicensed upstream (rule 5).
           # Idempotent re-runs: --clobber overwrites same-named assets.
           # A re-pointed tag (v0.4.0's docker fix) re-uploads identical
           # asset names into the existing release; without it the
@@ -183,4 +202,5 @@ jobs:
           gh release upload "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --clobber \
-            "$linux" "${linux}.sha256" "$windows" "${windows}.sha256"
+            "$linux" "${linux}.sha256" "$windows" "${windows}.sha256" \
+            THIRD_PARTY_NOTICES.txt
