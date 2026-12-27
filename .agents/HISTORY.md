@@ -7851,6 +7851,204 @@ it). Re-pointed at the current store; green (11 pages). Tag `v0.6.0` +
 push at the maintainer's explicit request (2026-12-26). The notes'
 tagline wording and the README/docs taglines remain the maintainer's.
 
+## 2026-12-27 · OSS1: the engines become a submodule — the vendored copy goes, the shim moves to app/ffi
+
+First, the rulings the open-source series runs on (plan
+`.scratch/OPEN-SOURCE.md`, decided in plan and confirmed by the
+maintainer 2026-12-27 — recorded here because they bind every slice
+that follows): **D1** the repo's license is MIT (root `LICENSE` + the
+manifests at OSS4; the copyright line defaults to `Copyright (c) 2026
+rhian-cs`, to confirm at OSS4); **D2** the public history keeps all
+181 commits as-is (every SHA cited in CONTEXT/HISTORY/release notes
+survives); **D2b** the existing GitHub Releases and their assets
+stay; **D3** the per-app audio worklet is rewritten as our own,
+tests first (the AW series, `.scratch/APP-AUDIO-WORKLET.md`); **D4**
+our FFI shim lives at `layer/app/ffi/` beside `engine_ffi.rs`; **D5**
+our own identifiers lose the private project's name (`RelayEngine` →
+`BnuuyEngine`, `relay_engine_*` → `bnuuy_engine_*`, the cc library
+too — OSS2, not this slice). Branch `open-source`, worktree
+`open-source/`, off `main` at `04d59b9` (v0.6.0).
+
+**The slice.** The capture engines are the git submodule
+`layer/vendor/bnuuy-audio-capture` (`@ventsin/audio-capture`, MIT,
+Copyright (c) 2026 ventsin) pinned at
+`d39b7e78da3d62d50b6667c9501fbb7a8bb8ca1f` — upstream `main`, one
+commit, no tags; re-checked by `git ls-remote` before the add, the
+SHA holds. `.gitmodules` is HTTPS (anonymous clones, the Actions
+checkout) with `branch = main` for deliberate `--remote` bumps only.
+The six vendored files under `layer/vendor/relay-engines/` (a pure
+rename of upstream `native/` — same code, diffed file by file in the
+plan) and `ATTRIBUTION.md` are deleted; our shim moves to
+`layer/app/ffi/engine_ffi.{h,cpp}` (D4). In the shim only the
+upstream namespace changes — `relay_audio::` → `bnuuy_audio::` (three
+`using`s, the two `new …Engine()`) — plus the header comments (what
+it is, where the engines live, MIT). Our C ABI names
+(`relay_engine_*`, the `RELAY_ENGINE_FFI_H_` guard) and the Rust
+`RelayEngine` stay until OSS2. New `layer/vendor/README.md` (ours):
+what the submodule is, the pin, MIT + the author, that `native/` is
+all we compile, how to bump (read the upstream diff, never `--remote`
+blindly; the gate set + a live tap after). `layer/README.md` loses
+its rule-5 paragraph and its closing publication-gate sentence, and
+"Building" opens with `git submodule update --init`.
+
+`build.rs`: engines from `../vendor/bnuuy-audio-capture/native`, shim
+from `app/ffi/`, `rerun-if-changed` on both, `.include(native/)`.
+Before `build_engines`, a guard: `engine.h` missing → `panic!` with
+"bnuuy-audio-capture is not checked out at <path> — run: git
+submodule update --init". Only `--features engine` needs the
+submodule — proven here with `native/` moved aside: the mock build
+and all 57 tests pass without it, the engine build fails with exactly
+that line. The two paths are `&Path` parameters now; clippy clean
+under `-D warnings`. Comment-only touches where the old path or the
+"vendored upstream" wording lived: `engine_ffi.rs` 1–5/22,
+`core/engine.rs` 2, `app/Cargo.toml` 18. The tray About box
+(`dialogs.rs`) drops "Unreleased build — contains unlicensed upstream
+engine code; do not distribute." for "Per-app audio capture by
+@ventsin/audio-capture (MIT)." — the product line above it stays (the
+plan names the sentence, not the whole body; flagged for review).
+
+**Names that change at runtime** — upstream's strings now, verified
+in both built binaries: PipeWire tap stream "Bnuuy Audio Tap", node
+`bnuuy-audio-tap`, loop `bnuuy-audio`; debug env `BNUUY_AUDIO_DEBUG=1`
+replaces `RELAY_AUDIO_DEBUG`. Nothing in the repo or docs referenced
+the old ones (grep-verified again on this tree); no `relay_audio` /
+`relay-audio` string survives in either binary.
+
+**Tooling — the quiet trap.** `.oxlintrc.json` `ignorePatterns` +=
+`layer/vendor/**`; `.prettierignore` += `layer/vendor`. With the
+submodule checked out, `pnpm lint` is green with the six pre-existing
+warnings and nothing from `layer/vendor`; `prettier --check .` flags
+nothing under `layer/vendor`, and the positive control (ignore
+disabled) flags 6 of the author's files — without the entry, `pnpm
+format` would rewrite his `package-lock.json`, TS and README and
+leave a dirty submodule after every format. For oxlint the entry is
+preventive: under the repo's current rules his five TS files are
+clean (anything stricter reaches them at once — a `no-unused-vars`
+control hits `examples/tui.ts:139`). **A pre-existing finding, not
+this slice's:** `prettier --check .` is not clean on `main` either —
+1824 files on the untouched `main-worktree` (1720 of them
+`layer/target`: `layer/.gitignore` has `/target`, but prettier reads
+only the ROOT `.gitignore` + `.prettierignore`, so it walks the Rust
+build output wherever one exists) and ~100 tracked sources
+(`AGENTS.md`, `.agents/*.md`, client/server tests, release notes…)
+that prettier 3.9.9 + `printWidth 80` would reflow. On this tree the
+flagged set is identical to that baseline minus the deleted
+`ATTRIBUTION.md` — OSS1 adds no finding. Both are the maintainer's
+call: a one-line `layer/target` in `.prettierignore`, and whether to
+reformat at all.
+
+**Not in this slice** (the plan's order): OSS2 (our identifiers, D5),
+OSS3 (`release.yml`: `submodules: recursive` on the `layer` job —
+today that job would die at the new guard on an empty `native/`, the
+designed loud failure before any release is created — and the
+generated `THIRD_PARTY_NOTICES.txt`), OSS4 (LICENSE, manifests, the
+README License section), OSS5 (AGENTS.md §5/§9 and CONTEXT's
+"Attribution & licensing situation" — the pre-OSS prose until then),
+the AW series. CONTEXT: line 53 (where the engines live) and the
+Deployment row (the `layer` job's missing submodule checkout).
+
+**Gates on this tree (2026-12-27):** layer `cargo fmt --check` clean;
+`cargo clippy --workspace --all-targets -- -D warnings` clean;
+`cargo test` 57/57 (app 8, core 20, integration 22, golden 7); native
+`cargo build --release -p amphitheater-layer-app --features engine`
+green (10.4 MB, links `libpipewire-0.3.so.0`); `cargo xwin build
+--release … --features engine --target x86_64-pc-windows-msvc` green
+(4.2 MB exe, the WASAPI engine linked via clang-cl); `pnpm lint` 6
+warnings / 0 errors (pre-existing); `prettier --check .` — the
+submodule invisible, the rest as on `main` (above); `pnpm typecheck`
+green (shared, docs, server, client); `pnpm test` server 223/223,
+client 620/620. Owed: the live per-app audio rows of
+CAPTURE-CHECKLIST (the sources changed by name; the live tap is the
+proof). Nothing committed — the gitlink, the deletions and the two
+renames sit staged from `git submodule add` / `git rm` / `git mv`;
+every edit is unstaged; awaiting review.
+
+## 2026-12-27 · OSS2: our identifiers lose the private project's name — RelayEngine → BnuuyEngine
+
+D5 lands: a pure rename, no behavior, in the layer only. The Rust
+side — `engine_ffi.rs` (`RelayEngine` → `BnuuyEngine`; the callback
+aliases `RelayDataCb`/`RelaySourcesBeginCb`/`RelaySourceCb`/
+`RelayErrorCb` → `Bnuuy*`; the `extern "C"` block's `relay_engine_*`
+→ `bnuuy_engine_*`) and `main.rs:404`
+(`engine_ffi::BnuuyEngine::new()`). The C ABI — `ffi/engine_ffi.{h,cpp}`:
+the six functions
+`relay_engine_{create,destroy,start,stop,list_sources,set_selected}`
+→ `bnuuy_engine_*`, the four typedefs `relay_*_cb_t` →
+`bnuuy_*_cb_t`, the include guard `RELAY_ENGINE_FFI_H_` →
+`BNUUY_ENGINE_FFI_H_`, and the one comment naming a function.
+`build.rs`' cc library `relay_engine_ffi` → `bnuuy_engine_ffi`. The
+client-side name (the worklet's processor) moves in AW2 with its
+file. The "upstream contract" comments stay — accurate. Verified a
+pure rename mechanically: every removed line with Relay→Bnuuy applied
+equals its added line (57 lines, 5 files); `Relay` and `Bnuuy` are
+both five letters, so no formatter reflowed anything. Left as is, the
+maintainer's call: `engine_ffi.rs`'s lineage comment naming the
+predecessor's `desktop/src/relay/appAudio.ts` (a "why" note on where
+the `/proc/<pid>/comm` instinct came from — prose, not an identifier,
+not in D5's list). No old identifier remains in the tree (grep,
+HISTORY aside); in the built Linux binary the C ABI exports the six
+`bnuuy_engine_*` symbols and no `relay_engine*` survives.
+
+CONTEXT unchanged — it never named these identifiers.
+
+**Gates on this tree (the OSS1 set):** `cargo fmt --check` clean;
+`cargo clippy --workspace --all-targets -- -D warnings` clean;
+`cargo test` 57/57; native `cargo build --release -p
+amphitheater-layer-app --features engine` green (6.9 s; the archive
+is `libbnuuy_engine_ffi.a`, the binary links `libpipewire-0.3`);
+`cargo xwin build … --features engine --target x86_64-pc-windows-msvc`
+green (4.0 s, the same 4 226 048-byte exe — the widths never moved);
+`pnpm lint` 6 warnings / 0 errors (pre-existing); `prettier --check .`
+— nothing under `layer/vendor`, the flagged set identical to OSS1's
+(707 `layer/target` + 104 pre-existing tracked; see OSS1's entry).
+One gate beyond the set, because the featureless `cargo test` and
+`clippy` never compile `engine_ffi.rs` (`mod engine_ffi` is
+`cfg(feature = "engine")`): `cargo clippy -p amphitheater-layer-app
+--features engine --all-targets -- -D warnings` clean — the linter's
+only look at the renamed file. Committed as a second commit on
+`open-source` for review, unpushed.
+
+## 2026-12-27 · OSS3: the release pipeline checks out the submodule and ships the MIT notice
+
+`.github/workflows/release.yml`, `layer` job only. (1) Its
+`actions/checkout` gains `with: submodules: recursive`, with a
+comment — only this job reads `layer/` (`checks` runs the pnpm
+gates, `docker`'s Dockerfile copies `shared client server` —
+verified: neither looks at the submodule); the SHA pin is untouched
+(8 pins before and after, same set). (2) The header drops "stays
+private" and "until the upstream-license question is settled" — the
+visibility call lives in CONTEXT (Deployment), the license question
+is answered by the pin — and says instead what the job does with the
+submodule. (3) "Package and upload" generates `THIRD_PARTY_NOTICES.txt`
+from the submodule's own `LICENSE` plus `git rev-parse
+HEAD:layer/vendor/bnuuy-audio-capture` — never hand-maintained, so it
+can't drift from the pin — into `dist/linux/` (rides inside the tar)
+and copies it to CWD for the upload, beside the bare Windows exe (no
+archive — the notice alone fulfils MIT's condition); it joins the
+`gh release upload` list. (4) The "Sign-in-only assets" comment goes;
+`--clobber` and the re-pointed-tag lesson stay. CONTEXT's Deployment
+row follows: the job checks the submodule out; the "a tag before
+OSS3 fails loudly" transitional warning is gone.
+
+**Gates — the plan's "nothing runnable until a tag", plus everything
+checkable before one:** diff by eye — the four changes, nothing
+else; pin set identical; the YAML parses (`layer` checkout
+`with.submodules == recursive`, `checks`/`docker` without `with`);
+the notice script run verbatim from `layer/` (output to `/tmp`)
+yields 26 lines / 1 245 bytes — header, `@ventsin/audio-capture` +
+URL, `pinned commit: d39b7e78…`, the full MIT text, trailing
+newline; `release.yml` stays prettier-clean (it was clean).
+`CONTEXT.md` was and stays flagged — pre-existing: line 4 of the
+Release-pipeline bullet begins ``` `` + `:latest` ``` (a plus, then the
+`:latest` codespan), which prettier parses as a nested list marker and
+re-indents the lines after it (identical at HEAD: 31 of 34; now 34 of
+37, my three joining their siblings). All 8 Deployment bullets use the
+same 2-space continuation. For the maintainer's pending reformat call:
+that one `+` to "and" clears ~34 of CONTEXT's 141 flagged lines — not
+this slice's. The tag is the test: a red layer job still can't leave an
+empty release (create runs after the gates) and the checkout precedes
+both. Committed as the third commit on `open-source`, unpushed.
+
 ## 2026-12-27 · app-audio-worklet AW1: the harness and the characterization suite — green on the vendored file, which stays byte-identical
 
 Opened the `app-audio-worklet` branch + worktree off `main` at `04d59b9`

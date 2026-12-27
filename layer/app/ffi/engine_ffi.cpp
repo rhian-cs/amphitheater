@@ -1,6 +1,7 @@
 // engine_ffi.cpp — implements the C ABI of engine_ffi.h over the
-// vendored relay_audio engines. Amphitheater code (Task 12 AL3);
-// the engines underneath are upstream Relay work — see ATTRIBUTION.md.
+// capture engines of the bnuuy-audio-capture submodule
+// (layer/vendor/bnuuy-audio-capture/native — @ventsin/audio-capture,
+// MIT, Copyright (c) 2026 ventsin). Amphitheater code (Task 12 AL3).
 
 #include "engine_ffi.h"
 
@@ -16,42 +17,42 @@
 #include "pipewire_engine.h"
 #endif
 
-using relay_audio::AudioEngine;
-using relay_audio::AudioSourceInfo;
-using relay_audio::FloatFrame;
+using bnuuy_audio::AudioEngine;
+using bnuuy_audio::AudioSourceInfo;
+using bnuuy_audio::FloatFrame;
 
 namespace {
 
 struct SourceSink {
-  relay_sources_begin_cb_t begin;
-  relay_source_cb_t source;
+  bnuuy_sources_begin_cb_t begin;
+  bnuuy_source_cb_t source;
   void* user_data;
 };
 
-void emit_source(const AudioSourceInfo& s, relay_source_cb_t cb,
+void emit_source(const AudioSourceInfo& s, bnuuy_source_cb_t cb,
                  void* user_data) {
   cb(s.id, s.name.c_str(), s.pid, user_data);
 }
 
 }  // namespace
 
-void* relay_engine_create(const char* backend) {
+void* bnuuy_engine_create(const char* backend) {
 #if defined(_WIN32)
   (void)backend;  // one backend per platform; the name is advisory
-  return new (std::nothrow) relay_audio::WasapiEngine();
+  return new (std::nothrow) bnuuy_audio::WasapiEngine();
 #else
   (void)backend;
-  return new (std::nothrow) relay_audio::PipewireEngine();
+  return new (std::nothrow) bnuuy_audio::PipewireEngine();
 #endif
 }
 
-void relay_engine_destroy(void* engine) {
+void bnuuy_engine_destroy(void* engine) {
   delete static_cast<AudioEngine*>(engine);
 }
 
-bool relay_engine_start(void* engine, relay_data_cb_t on_data,
-                        relay_sources_begin_cb_t on_sources_begin,
-                        relay_source_cb_t on_source, relay_error_cb_t on_error,
+bool bnuuy_engine_start(void* engine, bnuuy_data_cb_t on_data,
+                        bnuuy_sources_begin_cb_t on_sources_begin,
+                        bnuuy_source_cb_t on_source, bnuuy_error_cb_t on_error,
                         void* user_data) {
   auto* e = static_cast<AudioEngine*>(engine);
   if (e == nullptr) return false;
@@ -73,12 +74,12 @@ bool relay_engine_start(void* engine, relay_data_cb_t on_data,
       });
 }
 
-void relay_engine_stop(void* engine) {
+void bnuuy_engine_stop(void* engine) {
   auto* e = static_cast<AudioEngine*>(engine);
   if (e != nullptr) e->stop();
 }
 
-size_t relay_engine_list_sources(void* engine, relay_source_cb_t cb,
+size_t bnuuy_engine_list_sources(void* engine, bnuuy_source_cb_t cb,
                                  void* user_data) {
   auto* e = static_cast<AudioEngine*>(engine);
   if (e == nullptr) return 0;
@@ -88,7 +89,7 @@ size_t relay_engine_list_sources(void* engine, relay_source_cb_t cb,
   return sources.size();
 }
 
-void relay_engine_set_selected(void* engine, const uint32_t* ids,
+void bnuuy_engine_set_selected(void* engine, const uint32_t* ids,
                                size_t count) {
   auto* e = static_cast<AudioEngine*>(engine);
   if (e == nullptr) return;

@@ -1,13 +1,23 @@
 The Amphitheater Audio Layer (Task 12).
 
 The layer/ workspace is subject to the repository's rules
-(../AGENTS.md) — notably rule 5: it links vendored upstream Relay
-engines (vendor/relay-engines/, UNLICENSED upstream), so binaries
-from this tree inherit the same publication gate as the AppImage:
-no public release until the upstream license conversation resolves.
-Private builds and development are unaffected.
+(../AGENTS.md). Its real capture engines are the git submodule
+`vendor/bnuuy-audio-capture` (`@ventsin/audio-capture`, MIT) — what
+it is, the pinned commit and how to bump it: `vendor/README.md`.
+Only its `native/` directory is compiled; everything else here is
+ours.
 
 ## Building
+
+The engines are a submodule, and a submodule is a pointer, not a
+copy: `git clone` and `git worktree add` both leave it empty. Step
+one, always:
+
+    git submodule update --init
+
+Only the `--features engine` build needs it — `cargo build` and
+`cargo test` run without it, and `build.rs` names the command when
+it's missing.
 
 Default build (mock engine, no system dependencies):
 
@@ -163,5 +173,4 @@ MSVC CRT/SDK headers:
 No environment variables needed (verified on Fedora 44: a ~3.9 MB
 .exe with the WASAPI engine linked). The CRT is linked statically
 (`.cargo/config.toml` + `/MT` for the C++): the .exe needs no VC++
-redistributable on the machine. Binaries inherit the rule-5
-publication gate.
+redistributable on the machine.
