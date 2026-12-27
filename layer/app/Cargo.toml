@@ -15,9 +15,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "syn
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# The real capture engines (vendored upstream C++, feature-gated:
-# needs libpipewire-0.3 dev files on Linux, the Windows SDK on
-# cross-builds). Without the feature the binary runs --engine mock.
+# The real capture engines (the bnuuy-audio-capture submodule's C++,
+# feature-gated: needs libpipewire-0.3 dev files on Linux, the
+# Windows SDK on cross-builds). Without the feature the binary runs
+# --engine mock.
 [features]
 engine = []
 

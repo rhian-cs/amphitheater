@@ -1,5 +1,5 @@
 //! The engine boundary: a Rust mirror of upstream `engine.h`
-//! (`relay_audio::AudioEngine`), plus the mock that makes the whole
+//! (`bnuuy_audio::AudioEngine`), plus the mock that makes the whole
 //! daemon testable without PipeWire/WASAPI (the same DI instinct as
 //! the TS side's fakeDesktopBridge).
 //!

@@ -1,9 +1,11 @@
-// engine_ffi.h — a plain C ABI over relay_audio::AudioEngine.
+// engine_ffi.h — a plain C ABI over bnuuy_audio::AudioEngine.
 //
-// The Amphitheater Audio Layer (Task 12 AL3) links the vendored
-// capture engines directly; this shim is the whole boundary the Rust
-// side sees (rule 5: upstream code stays in its own module, core
-// talks to it through this narrow interface only).
+// The Amphitheater Audio Layer (Task 12 AL3) links the capture
+// engines of the bnuuy-audio-capture submodule directly
+// (layer/vendor/bnuuy-audio-capture/native — @ventsin/audio-capture,
+// MIT); this shim is the whole boundary the Rust side sees (rule 5:
+// upstream code stays in its own module, core talks to it through
+// this narrow interface only).
 //
 // Sources cross as item callbacks, never serialized — no JSON built
 // by hand in C++, nothing parsed in Rust. Data crosses as raw

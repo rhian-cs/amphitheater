@@ -1,6 +1,7 @@
 // engine_ffi.cpp — implements the C ABI of engine_ffi.h over the
-// vendored relay_audio engines. Amphitheater code (Task 12 AL3);
-// the engines underneath are upstream Relay work — see ATTRIBUTION.md.
+// capture engines of the bnuuy-audio-capture submodule
+// (layer/vendor/bnuuy-audio-capture/native — @ventsin/audio-capture,
+// MIT, Copyright (c) 2026 ventsin). Amphitheater code (Task 12 AL3).
 
 #include "engine_ffi.h"
 
@@ -16,9 +17,9 @@
 #include "pipewire_engine.h"
 #endif
 
-using relay_audio::AudioEngine;
-using relay_audio::AudioSourceInfo;
-using relay_audio::FloatFrame;
+using bnuuy_audio::AudioEngine;
+using bnuuy_audio::AudioSourceInfo;
+using bnuuy_audio::FloatFrame;
 
 namespace {
 
@@ -38,10 +39,10 @@ void emit_source(const AudioSourceInfo& s, relay_source_cb_t cb,
 void* relay_engine_create(const char* backend) {
 #if defined(_WIN32)
   (void)backend;  // one backend per platform; the name is advisory
-  return new (std::nothrow) relay_audio::WasapiEngine();
+  return new (std::nothrow) bnuuy_audio::WasapiEngine();
 #else
   (void)backend;
-  return new (std::nothrow) relay_audio::PipewireEngine();
+  return new (std::nothrow) bnuuy_audio::PipewireEngine();
 #endif
 }
 

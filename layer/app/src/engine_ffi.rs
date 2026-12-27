@@ -1,7 +1,8 @@
 //! The real engine, through the FFI shim
-//! (`vendor/relay-engines/engine_ffi.h`) — upstream Relay C++ under
-//! our C ABI, compiled by `build.rs` when the `engine` feature is
-//! on.
+//! (`app/ffi/engine_ffi.h`) — the capture-engine submodule's C++
+//! (`vendor/bnuuy-audio-capture/native`, @ventsin/audio-capture, MIT)
+//! under our C ABI, compiled by `build.rs` when the `engine` feature
+//! is on.
 //!
 //! Unwinding across "C" aborts the process, so the trampolines do
 //! nothing but an [`EngineSink`] call (an infallible channel send).
@@ -19,7 +20,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use amphitheater_layer_core::{AudioSource, Engine, EngineEvent, EngineSink, protocol::AudioFrame};
 
-/* The C ABI from vendor/relay-engines/engine_ffi.h ----------------- */
+/* The C ABI from app/ffi/engine_ffi.h ------------------------------ */
 
 type RelayDataCb = unsafe extern "C" fn(
     source_id: *const c_char,

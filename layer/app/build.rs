@@ -1,11 +1,12 @@
-//! Compiles the vendored upstream engines + our FFI shim when the
+//! Compiles the capture-engine submodule + our FFI shim when the
 //! `engine` feature is on (plan §5.1). Without the feature nothing
 //! native is built — `cargo build` works on a bare machine and the
 //! binary runs `--engine mock`.
 //!
 //! Paths must be manifest-relative: build.rs runs with its CWD at
-//! the crate root (`layer/app`), while the vendored engines live at
-//! the workspace root (`layer/vendor/relay-engines`).
+//! the crate root (`layer/app`), while the engines live in the
+//! capture-engine submodule at the workspace root
+//! (`layer/vendor/bnuuy-audio-capture/native`) and our shim in `app/ffi/`.
 //!
 //! Linux: PipeWire via pkg-config (libpipewire-0.3 — Fedora package
 //! `pipewire-devel`, Debian `libpipewire-0.3-dev`). Windows: the
@@ -15,17 +16,30 @@
 //! NOTE: cfg attributes here describe the HOST, not the target —
 //! engine selection must read CARGO_CFG_TARGET_OS.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     let manifest =
         PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_owned()));
-    let vendor = manifest.join("../vendor/relay-engines");
+    let engines = manifest.join("../vendor/bnuuy-audio-capture/native");
+    let shim_dir = manifest.join("ffi");
 
-    println!("cargo:rerun-if-changed={}", vendor.display());
+    println!("cargo:rerun-if-changed={}", engines.display());
+    println!("cargo:rerun-if-changed={}", shim_dir.display());
 
     if env_feature("engine") {
-        build_engines(&vendor);
+        // A fresh clone, a new worktree or a CI checkout without
+        // submodules leaves the submodule dir empty — say the fix
+        // instead of dying on a missing #include.
+        if !engines.join("engine.h").exists() {
+            panic!(
+                "bnuuy-audio-capture is not checked out at {} — run: \
+                 git submodule update --init",
+                engines.display()
+            );
+        }
+
+        build_engines(&engines, &shim_dir);
     }
 
     if target_os() == "windows" {
@@ -68,14 +82,14 @@ fn env_feature(name: &str) -> bool {
     std::env::vars().any(|(key, _)| key == format!("CARGO_FEATURE_{}", name.to_uppercase()))
 }
 
-fn build_engines(vendor: &PathBuf) {
-    let shim = vendor.join("engine_ffi.cpp");
+fn build_engines(engines: &Path, shim_dir: &Path) {
+    let shim = shim_dir.join("engine_ffi.cpp");
 
     let target_os = target_os();
 
     let (sources, pipewire) = match target_os.as_str() {
-        "linux" => (vec![shim, vendor.join("pipewire_engine.cpp")], true),
-        "windows" => (vec![shim, vendor.join("wasapi_engine.cpp")], false),
+        "linux" => (vec![shim, engines.join("pipewire_engine.cpp")], true),
+        "windows" => (vec![shim, engines.join("wasapi_engine.cpp")], false),
         other => {
             println!(
                 "cargo:warning=unsupported target {other} for real engines; use --engine mock"
@@ -92,8 +106,8 @@ fn build_engines(vendor: &PathBuf) {
     build
         .cpp(true)
         .std("c++17")
-        .include(vendor)
-        // Vendored upstream code (rule 5): we don't lint-warning-check
+        .include(engines)
+        // The submodule's upstream code (rule 5): we don't warning-check
         // it, same as its own build. Catches real errors, skips the
         // missing-field-initializers noise of designated initializers.
         .warnings(false)

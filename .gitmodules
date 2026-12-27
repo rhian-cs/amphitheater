@@ -1,0 +1,4 @@
+[submodule "layer/vendor/bnuuy-audio-capture"]
+	path = layer/vendor/bnuuy-audio-capture
+	url = https://github.com/ventsin/bnuuy-audio-capture.git
+	branch = main

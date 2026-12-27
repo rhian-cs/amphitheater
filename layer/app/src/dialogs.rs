@@ -165,8 +165,7 @@ fn bad_site_native() {
 
 pub fn about(version: &str) {
     let body = "Per-app audio for Amphitheater browser sessions.\n\n\
-         Unreleased build — contains unlicensed upstream engine code; \
-         do not distribute.";
+         Per-app audio capture by @ventsin/audio-capture (MIT).";
     let title = format!("{TITLE} {version}");
 
     #[cfg(target_os = "linux")]
