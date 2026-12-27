@@ -8150,3 +8150,37 @@ pre-existing warnings, 0 errors), client 682/682 (64 files; 620 + 39 +
 new table, prettier clean on every file touched. Server, e2e, docs
 build and layer untouched and not re-run. The `SettingsPage.test.tsx`
 teardown race noted in AW2 stands. Nothing committed — awaiting review.
+
+## 2026-12-27 · app-audio-worklet: the Firefox row, and an `OfflineAudioContext` lesson
+
+AW3 committed as `e5d0fec` at the maintainer's go-ahead, with Playwright
+Firefox approved for install in the same breath. `pnpm exec playwright
+install firefox` from `e2e/` pulled Firefox 155 (Playwright build 1543;
+Playwright has no Fedora build and fetched the Ubuntu 24.04 fallback,
+which launches on this machine without a single system library added —
+none were installed). The plan's AW2/AW3 gate — the ES-module worklet in
+a real worklet scope in BOTH engines — is now met: the served `dist/`,
+the isolated headless browser, `addModule` + `OfflineAudioContext`, and
+every number matches Chromium to the digit. Stereo 48 kHz: RMS 0.3536
+(the ideal), 440 Hz, L ≡ R, drained to silence; 44.1 kHz source: 0.3534;
+the 5.1 message into a 2-channel output: FL (1, 0), FR (0, 1), FC
+(0.707, 0.707), LFE (0, 0), BL (0.707, 0), BR (0, 0.707); the old name
+`relay-app-audio` rejected. The checklist's per-app section and
+CONTEXT's status line say so.
+
+**The lesson, worth its paragraph.** The first Firefox run looked wrong:
+RMS 0.338 at "402 Hz" and a 5.1 window of all zeros — while Chromium was
+exact on the same build. Measuring instead of guessing: the 2-channel
+message's first nonzero output frame was 3073, and the 6-channel
+message's 83969 — in both cases the message had been posted immediately
+before `startRendering()`. Firefox's `OfflineAudioContext` starts
+rendering BEFORE a just-posted port message is dispatched to the audio
+thread; the bigger clone lost the race by more (1.75 s of rendering).
+With a 200 ms settle after the post, the same 6-channel message rendered
+`firstNonzero=1, lastNonzero=47999` — exact. This is a property of
+offline rendering as a harness (Chromium flushes pending messages
+first), not of the worklet: a real-time context runs continuously and
+messages land between quanta. Anyone probing a worklet with an
+`OfflineAudioContext` in Firefox should let the message land first; it
+is written into the checklist row. No production code changed; nothing
+here is committed.
