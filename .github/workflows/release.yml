@@ -8,11 +8,10 @@
 # Docker image onto Docker Hub and the Rust Audio Layer binaries
 # onto a GitHub Release (the layer job creates it). Publishing
 # decisions live in CONTEXT.md (Deployment): the Docker Hub repo is
-# public (maintainer call, 2026-10-10 — the image carries no
-# Relay-derived code). The layer job checks out the capture-engine
-# submodule and ships its MIT license as THIRD_PARTY_NOTICES.txt
-# beside the binaries — generated from the submodule's own LICENSE
-# at package time, never hand-maintained.
+# public (maintainer call, 2026-10-10). The layer job checks out the
+# capture-engine submodule and ships its MIT license as
+# THIRD_PARTY_NOTICES.txt beside the binaries — generated from the
+# submodule's own LICENSE at package time, never hand-maintained.
 name: release
 
 on:

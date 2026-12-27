@@ -70,19 +70,21 @@ genuinely low-risk, take the simplest option, note it in CONTEXT.md under
 Decisions, and flag it in the summary. Treating your own recommendation
 as a shared commitment is the classic failure — ask.
 
-## 5. Third-party code hygiene (Relay-derived modules)
+## 5. Third-party code (the capture-engine submodule)
 
-- Anything derived from the upstream Relay project lives in its own
-  module directory — never mixed into core server/client code.
-- The Relay-derived audio/display-capture/ingest modules are upstream
-  work: keep attribution (credit + upstream license notice) intact
-  wherever used or vendored.
-- Core code talks to Relay-derived modules through a narrow, documented
-  interface.
-- **Upstream is UNLICENSED** — private use is fine, but nothing
-  containing the vendored code may be publicly released (packages,
-  repos, installers) until licensing is resolved with the upstream
-  author. Development is unaffected.
+- The only third-party source in the tree is the git submodule
+  `layer/vendor/bnuuy-audio-capture` (`@ventsin/audio-capture`, MIT) —
+  pinned by commit, bumped deliberately (review the upstream diff;
+  never `--remote` blindly).
+- The daemon talks to it through one narrow, documented interface:
+  `layer/app/ffi/engine_ffi.{h,cpp}` (our C ABI) →
+  `layer/app/src/engine_ffi.rs`.
+- MIT's notice ships with every layer binary: the release job
+  generates `THIRD_PARTY_NOTICES.txt` from the submodule's LICENSE —
+  never hand-maintain it.
+- Fresh clones and worktrees start with an empty submodule dir:
+  `git submodule update --init`; `build.rs` says so when it's
+  missing.
 
 ## 6. Always observable
 
@@ -116,10 +118,9 @@ as a shared commitment is the classic failure — ask.
 - **Microphone audio: never.** The only audio this app ever carries is
   screen audio (tab/system) captured as part of a screen share. Never
   call `getUserMedia` for audio — the webcam's call is `audio: false`,
-  video only (WC1, ruled 2026-12-26) — and keep mic paths in borrowed
-  Relay code unwired.
-- No p2p mesh, no recording/TURN, no multi-server, no public release
-  of Relay-derived builds (rule 5)
+  video only (WC1, ruled 2026-12-26) — and keep mic paths in the
+  capture engine unwired.
+- No p2p mesh, no recording/TURN, no multi-server
   — CONTEXT.md's non-goals list is binding, no matter how tempting.
   (Chat left this list on 2026-11-30: the maintainer moved Task 13, the
   ephemeral room text chat, into scope — see CONTEXT.md.)

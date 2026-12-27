@@ -8611,3 +8611,56 @@ the same legal statement in a second place; `CompanyName` stays the
 clean, `cargo xwin check --target x86_64-pc-windows-msvc --features
 engine` green in 8.2 s — the path that compiles the resource.
 Committed on `open-source`, unpushed.
+
+## 2026-12-27 · OSS5: the rules stop encoding the old gate
+
+The last records-and-rules slice of the open-source series
+(`.scratch/OPEN-SOURCE.md`); the flip itself is the maintainer's. With
+MIT on the tree (OSS4 + addendum + fix-up) the old gate — "upstream is
+UNLICENSED, nothing containing the vendored code may be publicly
+released", rule 5, and its echoes — is false, so it goes:
+
+- **AGENTS.md §5** replaced: "Third-party code (the capture-engine
+  submodule)" — the one submodule, pinned and bumped deliberately; the
+  one narrow interface `engine_ffi.{h,cpp}` → `engine_ffi.rs`; the MIT
+  notice generated in CI, never hand-maintained; the empty-dir fix.
+  **§9**: "mic paths in borrowed Relay code" → "in the capture
+  engine"; the hard limit "no public release of Relay-derived builds
+  (rule 5)" deleted. §1 unchanged.
+- **CONTEXT.md**: "Attribution & licensing situation" rewritten to the
+  MIT truth (repo MIT; the submodule; the worklet ours; publishing
+  state — Docker Hub public, GitHub private until the flip, D2/D2b to
+  be dated when it happens; the courtesy message is not a gate); the
+  "Attribution design" bullet kept. The ground-rules bullet that
+  restated the old §5 verbatim now restates the new one. Human queue:
+  the upstream-license conversation closes — what remains is the flip
+  checklist and the trademark search. Deployment: Docker Hub's "the
+  image carries no Relay-derived code" reason dropped; the release
+  assets' "sign-in-only, rule 5" is now "a GitHub fact while the repo
+  is private, not a rule". Non-goals: the mic bullet names the capture
+  engine. A dated OSS-series entry (OSS1–OSS5 with commits) joins the
+  AW entry. Version history (v0.1.2's vendored runtime, v0.3.0's
+  vendored engines) left as shipped — true then.
+- **`release.yml`** header: the Docker Hub parenthetical loses its
+  "no Relay-derived code" reason. `docs.yml`'s "while private" comment
+  is the flip's own checklist — untouched.
+- **`.scratch/TASKS.md`** (untracked): the Human queue item struck
+  through and closed; the standing rule "vendored Relay code keeps
+  attribution intact in its own module dir" → "the capture-engine
+  submodule stays pinned and attributed".
+- **The folder-level `AGENTS.md`** (outside the repo): the
+  `worktree add` recipe gains `git -C <name> submodule update --init`,
+  and the prose says why.
+- Left alone on purpose: `layer/app/ffi/engine_ffi.h` and `build.rs`
+  cite "rule 5" and the new §5 says exactly what they cite; the AW
+  code comments ("as the vendored file") describe the past accurately;
+  old release notes keep their sign-in sentences (D2b).
+
+**Gates**: prose only — the live-file sweep for the gate vocabulary
+is empty (history and "retired"/"closed" mentions aside); YAML
+parses, 8 pins unchanged; prettier clean on `AGENTS.md` (its one
+pre-existing `*why*`) and `release.yml`; CONTEXT's seven pre-existing
+hunks are the same seven, grown only where edited lines sit inside
+them — zero new hunks, the new ground-rules bullet in none; no
+codespan of mine crosses a line. Committed on `open-source`,
+unpushed; OSS1–3 are on `main` already, OSS4 onward are not.

@@ -381,6 +381,7 @@ share's `source` on the wire) declined. All six package.jsons at
 0.6.0; layer Cargo its own 0.2.0. Notes at
 `.github/release-notes/v0.6.0.md`.**
 **2026-12-27: app-audio-worklet series (AW, plan at `.scratch/APP-AUDIO-WORKLET.md`; branch `app-audio-worklet`, worktree `app-audio-worklet/`, off `04d59b9`) — AW1 (the harness `testing/audioWorklet.ts` + the 36-test characterization suite `media/appAudioWorklet.test.ts`, green on the byte-identical vendored worklet) COMMITTED `d1b58aa`. AW2 (the rewrite: `public/app-audio/{ring,downmix,source,processor}.js`, the entry as glue registering `amphitheater-app-audio`, `appAudio.ts`'s name, test 33 flipped, `media/appAudioModules.test.ts` +19) implemented, COMMITTED `9144785`. AW3 (the surround downmix, AW-D1) COMMITTED `e5d0fec`; the Firefox row's records `1e9490c` (Playwright Firefox 1543 installed with approval; headless against the served build, every number matching Chromium — once the port message is allowed to land before the offline render starts; Firefox's `OfflineAudioContext` begins rendering before a just-posted message is dispatched, a harness artifact, not the worklet's). AW-D2 RULED yes (40 ms, the proportional controller) and the stale unit fixed: AW4 (`source.js`'s gate + controller, `processor.js`'s `STALE_AFTER = 10` and `targetMs`, the entry forwarding it, the harness's source type; tests 41–43 new, 30–32 flipped, 34/34b rewritten, the AW1 suite on `targetMs: 0`; five module tests for the gate and controller) implemented, UNCOMMITTED, pending review. Gates on the AW4 tree: client 691 (620 + 43 + 28), typecheck + lint green; both engines, live against the served build, identical to the frame: the gate holds exactly 1920 frames (40 ms), the controller sheds a 1 s one-shot's excess at the cap. NOT run: the 5.1/7.1 endpoint row (PipeWire stereo here — unit-level only, the checklist says so) and the manual per-app capture rows (the maintainer's). Open at the close of AW4: the cushion's limit (a 50 ms stall breaks through 16 of 21 phases — a bigger target is the only answer if that matters); the plan's −2.42 dB roll-off is really −1.49 dB (`sinc²`); version, tag and the merge to `main` (now at `c86c7a8` with OSS1–OSS3; this branch is off `04d59b9`) are the maintainer's. HISTORY 2026-12-27.**
+**2026-12-27: open-source series (OSS, plan at `.scratch/OPEN-SOURCE.md`; branch `open-source`, worktree `open-source/`, off `04d59b9`, rebased onto `main` after AW landed) — OSS1 COMMITTED `f2afb93` (the layer: the git submodule `layer/vendor/bnuuy-audio-capture` replaces the six vendored files + `ATTRIBUTION.md`; the shim moves to `layer/app/ffi/engine_ffi.{h,cpp}` as our C ABI; `build.rs` names the fix for an empty submodule). OSS2 `61161ae` (D5: our identifiers lose the private project's name — `BnuuyEngine`, `Bnuuy*Cb`, `bnuuy_engine_*`, `bnuuy_*_cb_t`, `BNUUY_ENGINE_FFI_H_`; a pure rename, verified line for line). OSS3 `c86c7a8` (the release `layer` job checks out the submodule and generates `THIRD_PARTY_NOTICES.txt` from its LICENSE + the pinned commit, into the Linux tar and beside the exe). OSS1–3 fast-forwarded onto `main` (`04d59b9 → c86c7a8`). OSS4 `9d06cf8` (D1: MIT — root `LICENSE`, `"license": "MIT"` in six manifests, README License section; `docs/audio-layer.md` drops the sign-in sentence) + addendum `5bbdc88` (the Cargo workspace: `license = "MIT"`, both crates inherit) + fix-up `376f50d` (the holder is Rhian Moraes; the exe's `LegalCopyright` follows). Also `fd249ba` — the server's `THIRD_PARTY_NOTICES.txt` regenerated after a three-month drift, with a three-legged guard (`pnpm run licenses:check`, the release `checks` job, AGENTS.md §3). OSS5 (this slice) — the rules stop encoding the old gate: AGENTS.md §5/§9 and the "Attribution & licensing situation" section below rewritten to the MIT truth; rule 5 retired. Nothing pushed; the flip (repo public, D2/D2b; first public tag; Pages URL in the README) is the maintainer's — the ordered checklist is the plan's last section.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
@@ -424,8 +425,11 @@ list below lost it). Merge and version are the maintainer's call.**
 Plan at `.scratch/CHAT.md`.
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
-queue (maintainer): trademark search, upstream license conversation
-(gates the public flip: repo + Docker image + layer artifacts).
+queue (maintainer): trademark search; the go-public flip itself (repo,
+release assets, Pages URL — nothing license-related gates it any
+more, OSS5 2026-12-27; the ordered checklist is the last section of
+`.scratch/OPEN-SOURCE.md`); a courtesy message to the upstream author
+(D2) — nice to have, not a gate.
 Publishing home
 settled for v0.1.0 — see Deployment + Attribution.
 
@@ -458,7 +462,7 @@ are covered by browser portal capture and the Audio Layer).
 
 - **Microphone audio: never.** The only audio this app ever carries is
   screen audio (tab/system) captured as part of a screen share. No mic
-  capture anywhere, browser or layer; mic paths in borrowed Relay code
+  capture anywhere, browser or layer; mic paths in the capture engine
   stay unwired. A webcam is VIDEO ONLY — the client's one `getUserMedia`
   call passes `audio: false`, and a test pins it (WC1, ruled 2026-12-26).
 - **No p2p mesh in v1** — centralized SFU only (may return post-v1 with
@@ -476,9 +480,11 @@ are covered by browser portal capture and the Audio Layer).
   in-memory.
 - Closed registration: the first user is admin; the only way in
   afterwards is admin-created accounts.
-- Anything derived from the upstream Relay project lives in its own
-  module directory with attribution intact; core code talks to it
-  through narrow, documented interfaces (AGENTS.md rule 5).
+- The only third-party source is the capture-engine submodule
+  `layer/vendor/bnuuy-audio-capture` (MIT, pinned by commit); the
+  daemon talks to it through one narrow, documented interface —
+  `layer/app/ffi/engine_ffi.{h,cpp}` → `engine_ffi.rs` (AGENTS.md
+  rule 5).
 
 ## Concepts
 
@@ -686,8 +692,8 @@ This section keeps the internal notes.
   `v*`): `checks` (full install → typecheck + lint + test + the
   third-party notices current) gates the
   two publishers — `docker` pushes `rhianmoraes/amphitheater:<version>`
-  + `:latest` (Docker Hub repo is PUBLIC, maintainer call 2026-10-10;
-  the image carries no Relay-derived code) and `layer` (pinned
+  + `:latest` (Docker Hub repo is PUBLIC, maintainer call 2026-10-10)
+  and `layer` (pinned
   `ubuntu-24.04`), which builds the Rust daemon twice — native Linux
   (PipeWire engine) and Windows cross via cargo-xwin — the engines
   are the `layer/vendor/bnuuy-audio-capture` submodule since OSS1
@@ -697,8 +703,10 @@ This section keeps the internal notes.
   curated `.github/release-notes/<tag>.md` wins, `--generate-notes`
   falls back) and uploads the Linux tar.gz, the Windows exe BARE (no
   zip wrapper — maintainer call 2026-11-02 after the SmartScreen/zip
-  flags), both sha256s and `THIRD_PARTY_NOTICES.txt` into it
-  (sign-in-only, rule 5) — the notice is generated at package time
+  flags), both sha256s and `THIRD_PARTY_NOTICES.txt` into it (the
+  assets need a GitHub sign-in only while the repo is private — a
+  GitHub fact, not a rule since OSS5) — the notice is generated at
+  package time
   from the submodule's own LICENSE + the pinned commit, never
   hand-edited, and rides inside the Linux tar too (the bare exe's
   MIT condition); the cross needs `clang-cl` ≥ 19 (MSVC STL floor; noble's
@@ -749,22 +757,31 @@ This section keeps the internal notes.
 
 ## Attribution & licensing situation
 
-- Repo license: **deferred** (decided; revisit before any public
-  release).
-- **v0.1.0 publishing decisions (2026-10-10)**: Docker Hub repo
-  `rhianmoraes/amphitheater` is PUBLIC — maintainer accepted public
-  binary distribution of the server/client (the image carries no
-  Relay-derived code) while the source license stays deferred; the
-  GitHub repo stays PRIVATE, so release assets carrying Relay-derived
-  code (the layer binaries — since DR2 the only ones) are
-  sign-in-only downloads — the go-public flip still rides the
-  upstream license conversation.
-- The vendored Relay-derived code is upstream-**UNLICENSED** at copy
-  time — used with the upstream author's knowledge for private
-  deployments. This **gates public release** of the layer binaries
-  (their vendored engines are Relay-derived); since DR2 the pnpm
-  workspace itself carries no Relay-derived code. Resolving upstream
-  licensing is on the maintainer's queue.
+- Repo license: **MIT** (ruled 2026-12-27, OSS4; `LICENSE` at the
+  root, `Copyright (c) 2026 Rhian Moraes`; `"license": "MIT"` in the
+  six `package.json` manifests and `license = "MIT"` in the Cargo
+  workspace). The pre-OSS4 "deferred" stance and rule 5 (no public
+  release of Relay-derived builds) are retired (OSS5).
+- The Audio Layer's capture engines are the git submodule
+  `layer/vendor/bnuuy-audio-capture` (`@ventsin/audio-capture`, MIT,
+  pinned `d39b7e7`) — the only third-party source in the tree, the
+  vendored copy gone since OSS1 (2026-12-27); the notice ships in
+  every layer release (`THIRD_PARTY_NOTICES.txt`, generated in CI
+  from the submodule's own LICENSE + the pinned commit, OSS3). Our C
+  ABI to it: `layer/app/ffi/engine_ffi.{h,cpp}` →
+  `layer/app/src/engine_ffi.rs`; the identifiers carry the upstream
+  package's name (OSS2).
+- The per-app audio worklet is ours
+  (`client/public/app-audio-worklet.js` + `public/app-audio/`), built
+  test-first (AW series, 2026-12-27); design informed by ventsin's
+  appAudioWorklet, credited in the entry file.
+- Publishing state: Docker Hub repo `rhianmoraes/amphitheater` is
+  PUBLIC (maintainer call 2026-10-10); the GitHub repo is PRIVATE
+  until the go-public flip — repo public with history kept (D2), old
+  release assets kept (D2b); date it here when it happens. Until then
+  GitHub release downloads need a sign-in (a GitHub fact, not a rule).
+  A courtesy message to the upstream author (D2) is nice to have, not
+  a gate.
 - Attribution design: build-time generated license files
   (rollup-plugin-license → `dist/third-party-licenses.txt` in the Vite
   build, served by Fastify static, fetched by the About page —
