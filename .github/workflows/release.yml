@@ -36,6 +36,14 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # server/THIRD_PARTY_NOTICES.txt is generated (pnpm run licenses)
+      # and committed; a dependency change without a regen leaves it
+      # stale, and the image ships it (COPY server server). Regenerate
+      # and compare against the commit — a stale copy fails the release.
+      - name: Third-party notices are current
+        run: pnpm run licenses:check
+
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test

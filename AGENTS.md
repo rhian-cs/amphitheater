@@ -43,6 +43,11 @@ rules below apply to any contribution regardless.
 
 - No new dependency without a one-line justification (in the change
   summary or CONTEXT.md).
+- `server/THIRD_PARTY_NOTICES.txt` is **generated** by
+  `pnpm run licenses`, never hand-edited. Any slice that moves
+  `server/package.json` or `pnpm-lock.yaml` regenerates it in the same
+  commit — otherwise `pnpm run licenses:check` fails, and the release
+  `checks` job runs it, so a stale copy blocks a release.
 - **Use the standard, battle-tested tool, not a handmade one.** Fewer
   maintained lines beats fewer dependencies. Codecs, crypto, auth,
   protocol plumbing, bundling: libraries. Hand-written code is for

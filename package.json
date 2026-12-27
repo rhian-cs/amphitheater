@@ -18,7 +18,8 @@
     "lint": "oxlint .",
     "format": "prettier --write .",
     "install:layer:linux": "cd layer && cargo build --release -p amphitheater-layer-app --features engine && sh install/install-linux.sh",
-    "licenses": "generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite"
+    "licenses": "generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite",
+    "licenses:check": "pnpm run licenses && git diff --exit-code server/THIRD_PARTY_NOTICES.txt"
   },
   "devDependencies": {
     "generate-license-file": "^4.2.5",

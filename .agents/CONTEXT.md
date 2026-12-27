@@ -683,7 +683,8 @@ This section keeps the internal notes.
   one shared bucket, logged on first hit); `BETTER_AUTH_URL` (public
   origin) silences better-auth's base-URL warning. Verified in-container.
 - **Release pipeline** (`.github/workflows/release.yml`, tag push
-  `v*`): `checks` (full install → typecheck + lint + test) gates the
+  `v*`): `checks` (full install → typecheck + lint + test + the
+  third-party notices current) gates the
   two publishers — `docker` pushes `rhianmoraes/amphitheater:<version>`
   + `:latest` (Docker Hub repo is PUBLIC, maintainer call 2026-10-10;
   the image carries no Relay-derived code) and `layer` (pinned
@@ -766,8 +767,14 @@ This section keeps the internal notes.
   licensing is on the maintainer's queue.
 - Attribution design: build-time generated license files
   (rollup-plugin-license → `dist/third-party-licenses.txt` in the Vite
-  build, served by Fastify static; generate-license-file → committed
-  `server/THIRD_PARTY_NOTICES.txt`, root `pnpm run licenses`
-  regenerates) rendered by the About page. The curated-credits layer
+  build, served by Fastify static, fetched by the About page —
+  regenerated on every build, it cannot drift; generate-license-file →
+  committed `server/THIRD_PARTY_NOTICES.txt`, copied into the image by
+  `COPY server server`, root `pnpm run licenses` regenerates it —
+  hand-regenerated, so it drifted for three months once; since
+  2026-12-27 `pnpm run licenses:check` and the release `checks` job
+  fail on a stale copy, and AGENTS.md §3 makes the regen part of any
+  slice that moves `server/package.json` or the lockfile). The
+  curated-credits layer
   and the shell's THIRD_PARTY_NOTICES bridge died with the desktop
   (DR4) — every entry was desktop-only (Electron, Relay modules).

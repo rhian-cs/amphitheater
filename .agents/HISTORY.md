@@ -8561,3 +8561,40 @@ the gap so `cargo metadata` agrees with npm — both packages report
 `license=MIT`, `publish=false` unchanged. Gates: `cargo fmt --check`
 clean, `clippy --workspace -D warnings` clean, `cargo test` 57/57.
 Committed on `open-source`, unpushed.
+
+## 2026-12-27 · The server's third-party notices catch up, and a guard keeps them there
+
+Maintainer's call after OSS4 flagged the drift.
+`server/THIRD_PARTY_NOTICES.txt` was last generated at `bcf1930`
+(2026-10-05); regenerating (`pnpm run licenses`) moves it +44/−5 —
+fastify 5.12.5 → 5.12.7, `@fastify/static` 10.1.5 → 10.1.7,
+`@fastify/websocket` 11.3.1 → 11.3.4, `@fastify/cors` 11.3.0 →
+11.3.1, better-auth 1.7.7 → 1.7.12, and `ws@8.22.0` +
+`@amphi/shared@0.6.0` listed for the first time. Regeneration is
+deterministic (two runs byte-identical, 253 lines). Why it drifted
+unnoticed: the About page fetches the client bundle's
+`third-party-licenses.txt` (rollup-plugin-license, rebuilt on every
+Vite build), while the server's NOTICE is only copied into the image
+(`COPY server server`) — nothing rendered it, nothing checked it.
+
+Three legs so it cannot drift again — for any agent, present or
+future: (1) root script **`licenses:check`** = `pnpm run licenses &&
+git diff --exit-code server/THIRD_PARTY_NOTICES.txt`; (2) the release
+**`checks` job runs it** right after install (the only CI the repo
+has — there is no PR workflow), so a stale copy blocks a release;
+(3) **AGENTS.md §3** gains the rule: the file is generated, never
+hand-edited, and any slice that moves `server/package.json` or
+`pnpm-lock.yaml` regenerates it in the same commit. CONTEXT's
+"Attribution design" bullet (now precise about which file the About
+page reads) and the Deployment `checks` clause follow.
+
+**Gates:** the negative test first — with the stale file in the
+working tree, `pnpm run licenses:check` exits 1 and prints the
+drifting packages; the positive (exit 0) only holds once the fresh
+file is committed — `git diff --exit-code` reads the commit, as it
+must in CI — so it runs after this commit. The YAML parses; 8 action
+pins, same set; prettier: `release.yml` and `package.json` clean as
+before, `AGENTS.md` and `CONTEXT.md` pre-existing flagged with zero
+new deviations. For the record: `pnpm licenses` is pnpm's built-in
+(exits 1, wants a subcommand) — the script is `pnpm run licenses`.
+Committed on `open-source`, unpushed.
