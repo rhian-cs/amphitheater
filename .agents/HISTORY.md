@@ -8550,3 +8550,14 @@ flagged, 6 changeable lines before and after — zero new deviations;
 the OSS2 baseline only shrank (three files AW and the SettingsPage
 fix formatted). Committed on `open-source` — rebased onto `main` at
 `5f6902e` first — unpushed.
+
+## 2026-12-27 · OSS4 addendum: the Cargo workspace says MIT too
+
+Maintainer's call after OSS4's review flag: `license = "MIT"` in
+`layer/Cargo.toml`'s `[workspace.package]`, inherited by both crates
+via `license.workspace = true` (beside `version.workspace`). The
+plan's OSS4 list named the six `package.json` files only; this closes
+the gap so `cargo metadata` agrees with npm — both packages report
+`license=MIT`, `publish=false` unchanged. Gates: `cargo fmt --check`
+clean, `clippy --workspace -D warnings` clean, `cargo test` 57/57.
+Committed on `open-source`, unpushed.
