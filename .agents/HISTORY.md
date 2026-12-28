@@ -8905,3 +8905,64 @@ tagged commit — the fix would be a tag re-point (v0.4.0's precedent)
 or a patch. UNCOMMITTED on the branch at the maintainer's request
 (2026-12-27); commit, merge and when it meets a tag are the
 maintainer's.
+
+## 2026-12-27 · TA1: no mute or slider on a stream without sound
+
+The ask: hide the volume slider and mute button on other people's
+webcam tiles — a camera is video only (rule 9), so the pair controls
+nothing. The catch: a viewer cannot tell a webcam from a screen. D7
+ruled the stream source-neutral and WC5 (`source` on the wire) was
+declined, so the tile cannot key on a kind — and it does not. The
+pair is keyed on the landed audio track, `WatchedShare.audio`
+(`media/watchClient.ts` `emit()` sets it once the share's audio
+consumer lands; a camera publishes no audio producer, so it never
+is). D1 ruled by the maintainer 2026-12-27 ("go with your
+recommendation"): EVERY stream without an audio track loses the pair —
+a silent screen share (a window picked without sound, Firefox's
+picker without "share audio", app audio of none) is the same dead
+control. D2: the landed track, no plumbing. TA2 (an `isAudioPending`
+flag so the pair shows from the announced producer, before its track
+lands) stays optional — only if the one cosmetic shows on hardware: a
+screen share's video consumer lands about one consume round-trip
+before its audio (`mediaRequest` is FIFO, one outstanding), so the
+pair appears just after the tile. Invisible at rest on desktop (the
+overlay is hover-revealed); below `sm` a one-time ~120 px shift of
+the right-aligned row. `useShareVideo` already swaps `srcObject` at
+that instant — the controls arrive with the sound. A camera never has
+the window. Plan: `.scratch/TILE-AUDIO-CONTROLS.md`.
+
+`ShareTile.tsx`: `const hasAudio = share.audio !== undefined` gates the
+mute button and the slider (`!isStrip && hasAudio`); pin, fullscreen,
+PiP and stats stay — they are about the picture — and the overlay is
+never empty in production (`ShareTiles` always passes `onTogglePin`;
+the no-pin layout is tests only). `useTileAudio` and `useShareVideo`
+untouched: `muted`/`volume` on a `<video>` with no audio track are
+harmless. No i18n change (the tile keeps "{{name}}'s stream", D7; the
+three keys stay for streams with sound). Autoplay is a non-issue: a
+video with no audio track is never autoplay-blocked, so
+`onAutoplayBlocked` cannot strand a silent tile muted with no Unmute
+to recover. `SelfTile` already had no pair. Client-only: no wire,
+protocol (7), server, or layer change — a tab on 0.6.1 keeps working.
+
+Tests: +3 in `ShareTile.test.tsx` (no pair on a video-only share with
+pin/fullscreen staying; the pair arrives with the track and leaves
+with it; a silent strip tile is pin alone) and three assertions in the
+webcam e2e (the viewer's camera tile has no Mute, no slider, one Pin).
+A `video`-only `WatchedShare` literal now MEANS a silent stream, so
+the 18 existing tests asserting on the pair gained an `audio` track on
+their fixtures — mechanical, by exact line (8 one-liners + the strip
+fixture in `ShareTile.test`, 15 literals in `ShareTiles.test`, 3 in
+`RoomStatus.test`; `fakeTrack(kind)`). Both e2e synthetic captures are
+`canvas.captureStream()` (video only), so every e2e viewer tile is a
+silent stream now; nothing in `e2e/` queried the pair. Records riding
+along: CONTEXT's client row, `docs/usage.md` (Watching), and three
+CAPTURE-CHECKLIST rows in the Webcam section (the pair absent, no
+empty pill; a cold deep-link onto a camera plays without a gesture;
+the screen-with-sound pop-in that judges TA2).
+
+Gates on the TA1 tree: server 223, client 695 (692 + 3), typecheck
+green, lint the six pre-existing warnings / 0 errors, browser e2e
+18/18, build incl. docs green. NOT run: the three manual rows (the
+maintainer's, real camera + phone). Branch `tile-audio-controls`,
+worktree `tile-audio-controls/`, off `9169122`; UNCOMMITTED, pending
+review — commit, version and merge are the maintainer's.

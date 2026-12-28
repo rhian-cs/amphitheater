@@ -36,8 +36,8 @@ beforeEach(() => {
   });
 });
 
-function fakeTrack(): MediaStreamTrack {
-  return { kind: "video" } as MediaStreamTrack;
+function fakeTrack(kind: MediaStreamTrack["kind"] = "video"): MediaStreamTrack {
+  return { kind } as MediaStreamTrack;
 }
 
 /** A minimal RTCStatsReport the stats path can parse (see streamStats.test). */
@@ -197,7 +197,7 @@ describe("ShareTile", () => {
   });
 
   it("starts unmuted at full volume — audio on by default", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -214,7 +214,7 @@ describe("ShareTile", () => {
   });
 
   it("falls back to muted when the browser refuses unmuted autoplay", async () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
     const play = vi
       .fn()
       .mockRejectedValueOnce(
@@ -253,7 +253,7 @@ describe("ShareTile", () => {
   });
 
   it("unmutes when the slider is dragged above zero — the pair is linked", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -268,7 +268,7 @@ describe("ShareTile", () => {
   });
 
   it("mutes when the slider hits zero — the button state follows", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -284,7 +284,7 @@ describe("ShareTile", () => {
   });
 
   it("unmute restores the last audible volume, not the default", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     const { container } = render(
       <ShareTile share={share} name="bold-lynx" isVisitor={false} />,
@@ -518,7 +518,7 @@ describe("ShareTile", () => {
   });
 
   it("keeps the volume slider always visible at a fixed width", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     render(<ShareTile share={share} name="bold-lynx" isVisitor={false} />);
 
@@ -531,7 +531,7 @@ describe("ShareTile", () => {
   });
 
   it("lays the controls out mute → slider → pin → fullscreen", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     render(
       <ShareTile
@@ -559,6 +559,7 @@ describe("ShareTile", () => {
       peerId: "bbbb",
       shareId: "s1",
       video: fakeTrack(),
+      audio: fakeTrack("audio"),
       readStats: () => Promise.resolve({ video: fakeStatsReport() }),
     };
 
@@ -619,6 +620,90 @@ describe("ShareTile", () => {
     }
   });
 
+  it("shows no mute button or slider on a stream without audio — a webcam", () => {
+    // A camera is video only (rule 9), so there is nothing to control.
+    const share: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+    };
+
+    render(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        onTogglePin={() => {}}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unmute" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Volume" })).toBeNull();
+
+    // The rest of the row is about the picture and stays.
+    expect(screen.getByRole("button", { name: "Pin" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fullscreen" })).toBeTruthy();
+  });
+
+  it("shows the audio pair once an audio track lands, and hides it again when the track goes", () => {
+    const silent: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+    };
+    const withSound: WatchedShare = { ...silent, audio: fakeTrack("audio") };
+
+    const { rerender } = render(
+      <ShareTile share={silent} name="bold-lynx" isVisitor={false} />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
+
+    // The sound arrives after the picture (the audio consumer lands
+    // second) — the pair arrives with it.
+    rerender(
+      <ShareTile share={withSound} name="bold-lynx" isVisitor={false} />,
+    );
+
+    expect(screen.getByRole("button", { name: "Mute" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Volume" })).toBeTruthy();
+
+    rerender(
+      <ShareTile share={silent} name="bold-lynx" isVisitor={false} />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
+    expect(screen.queryByRole("slider", { name: "Volume" })).toBeNull();
+  });
+
+  it("carries no audio pair on a silent strip tile — pin is the row", () => {
+    const share: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+    };
+
+    render(
+      <ShareTile
+        share={share}
+        name="bold-lynx"
+        isVisitor={false}
+        variant="strip"
+        onTogglePin={() => {}}
+      />,
+    );
+
+    const overlay = screen.getByRole("button", { name: "Pin" })
+      .parentElement as HTMLElement;
+    const labels = Array.from(overlay.children).map(
+      (child) => child.getAttribute("aria-label") ?? "",
+    );
+
+    // PiP is absent in jsdom, so the exact row is pin alone.
+    expect(labels).toEqual(["Pin"]);
+  });
+
   it("fullscreens the tile container", () => {
     const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
 
@@ -633,7 +718,7 @@ describe("ShareTile", () => {
   });
 
   it("honors pre-muted lifted prefs on mount and restores the remembered volume on unmute", () => {
-    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack() };
+    const share: WatchedShare = { peerId: "bbbb", shareId: "s1", video: fakeTrack(), audio: fakeTrack("audio") };
 
     const { container } = render(
       <ShareTile

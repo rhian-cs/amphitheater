@@ -40,6 +40,9 @@ function tileButtonClassName(): string {
  * tile is ~220px wide, so it keeps the essentials only — mute, pin,
  * PiP. The dropped affordances stay reachable: double-click still
  * fullscreens, and pinning restores the full row.
+ *
+ * The audio pair (mute, and the slider on the stage) rides only a
+ * stream that carries sound — see `hasAudio` below.
  */
 export function ShareTile({
   share,
@@ -80,6 +83,13 @@ export function ShareTile({
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const isStrip = variant === "strip";
+  // The audio pair — mute, and the slider on the stage — exists only
+  // where there is sound to control. Keyed on the landed audio track,
+  // never on the share's kind: nothing on the wire says "camera" (D7;
+  // WC5 declined), a webcam never carries one (rule 9), and neither
+  // does a screen picked without sound. Pin, fullscreen, PiP and stats
+  // stay — they are about the picture.
+  const hasAudio = share.audio !== undefined;
   // Strip tiles hide the stats button, so suppress polling and panel
   // while minimized — `prefs.isStatsOpen` stays remembered for when
   // the tile returns to the stage/grid.
@@ -146,25 +156,27 @@ export function ShareTile({
           holds a fixed width so the row never reflows (no layout
           shift). */}
       <div className="pointer-events-auto absolute right-2 bottom-2 flex flex-wrap items-center justify-end gap-1 rounded-lg bg-black/60 p-1 text-white opacity-100 backdrop-blur-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 sm:pointer-events-none sm:opacity-0 sm:flex-nowrap">
-        <button
-          type="button"
-          aria-label={
-            isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
-          }
-          title={
-            isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
-          }
-          onClick={onToggleMuted}
-          className={tileButtonClassName()}
-        >
-          {isMuted ? (
-            <VolumeX className="size-4" aria-hidden />
-          ) : (
-            <Volume2 className="size-4" aria-hidden />
-          )}
-        </button>
+        {hasAudio && (
+          <button
+            type="button"
+            aria-label={
+              isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
+            }
+            title={
+              isMuted ? t("room.live.watch.unmute") : t("room.live.watch.mute")
+            }
+            onClick={onToggleMuted}
+            className={tileButtonClassName()}
+          >
+            {isMuted ? (
+              <VolumeX className="size-4" aria-hidden />
+            ) : (
+              <Volume2 className="size-4" aria-hidden />
+            )}
+          </button>
+        )}
 
-        {!isStrip && (
+        {!isStrip && hasAudio && (
           <input
             type="range"
             aria-label={t("room.live.watch.volume")}
