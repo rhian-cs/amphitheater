@@ -8704,3 +8704,50 @@ clean on `docs.yml`; `docs/` reads nothing outside itself (no `../`,
 no workspace deps), so the `paths` filter is the whole build input.
 The workflow has never run on GitHub — its first run is PG2's smoke
 test from this branch. Committed on `docs-pages`, unpushed.
+
+## 2026-12-27 · DOCS-PAGES PG2: the pins catch up
+
+D7, ruled "do this too" — the five `docs.yml` pins move from their
+node20-era majors to the current ones, before the first deploy, so
+the site never deploys on a deprecated runtime. Each tag dereferenced
+to its commit (annotated tags followed), each commit verified to
+exist, each crossed major's release notes read for this workflow's
+inputs:
+
+- `actions/checkout` v4.4.0 `11d5960a…` → v7.0.1 `3d3c42e5…`. v5:
+  node24, runner ≥ v2.327.1 (hosted runners are far past it). v6:
+  persisted credentials move to a separate file — nothing here reads
+  them. v7: blocks checking out fork PRs under `pull_request_target`
+  / `workflow_run` (neither used), ESM internals.
+- `pnpm/action-setup` v4.3.0 `b906affc…` → v6.1.1 `73e46992…`. v4.4/v5:
+  node24. v6: pnpm v11 support; the v6.1.1 README opens "supports pnpm
+  v12 and earlier" and covers this exact pairing with `setup-node` —
+  the repo's exact `pnpm@12.8.1` pin is unaffected by the open
+  "range installs an old 12.x" issue. `version` still defaults from
+  `packageManager`; the comment stays true. The README also
+  advertises `pnpm/setup` (one action for pnpm + a runtime) — not
+  adopted: two actions is VitePress's recipe, and restructuring is
+  not this series' topic.
+- `actions/setup-node` v4.4.0 `49933ea5…` → v7.2.0 `8fccf151…`. v5:
+  node24 + automatic caching from `packageManager`; v6 limits that
+  auto-cache to npm — the explicit `cache: pnpm` stays, as the file
+  has it. v7: ESM, two new outputs, fixes. `node-version` and `cache`
+  unchanged.
+- `actions/upload-pages-artifact` v3.0.1 `56afc609…` → v5.0.1
+  `184611a9…`. v4: dotfiles excluded by default — the dist has none
+  (115 files, verified). v5: wraps `actions/upload-artifact` v7
+  (SHA-pinned upstream), adds `include-hidden-files` (not needed).
+- `actions/deploy-pages` v4.0.5 `d6db9016…` → v5.0.1 `368f8252…`. v5:
+  node24 only; `page_url` output identical.
+
+CONTEXT's docs row ("CI actions pinned to full commit SHAs with
+version comments — audit L5, both workflows; bump SHA + comment
+together") stays true. `release.yml`'s pins are a slice of their own
+(it builds images and binaries; a different review).
+
+**Gates**: YAML parses; five pins, zero non-SHA `uses`; each SHA
+re-resolved live from its tag after the edit; prettier clean on
+`docs.yml`. Docs typecheck and build unaffected (no source touched;
+PG1's green run stands). The real gate is the smoke run from this
+branch — build green on the four new build pins, deploy skipped.
+Committed on `docs-pages`, unpushed, on top of PG1.
