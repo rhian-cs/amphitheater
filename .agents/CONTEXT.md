@@ -382,6 +382,24 @@ share's `source` on the wire) declined. All six package.jsons at
 `.github/release-notes/v0.6.0.md`.**
 **2026-12-27: app-audio-worklet series (AW, plan at `.scratch/APP-AUDIO-WORKLET.md`; branch `app-audio-worklet`, worktree `app-audio-worklet/`, off `04d59b9`) — AW1 (the harness `testing/audioWorklet.ts` + the 36-test characterization suite `media/appAudioWorklet.test.ts`, green on the byte-identical vendored worklet) COMMITTED `d1b58aa`. AW2 (the rewrite: `public/app-audio/{ring,downmix,source,processor}.js`, the entry as glue registering `amphitheater-app-audio`, `appAudio.ts`'s name, test 33 flipped, `media/appAudioModules.test.ts` +19) implemented, COMMITTED `9144785`. AW3 (the surround downmix, AW-D1) COMMITTED `e5d0fec`; the Firefox row's records `1e9490c` (Playwright Firefox 1543 installed with approval; headless against the served build, every number matching Chromium — once the port message is allowed to land before the offline render starts; Firefox's `OfflineAudioContext` begins rendering before a just-posted message is dispatched, a harness artifact, not the worklet's). AW-D2 RULED yes (40 ms, the proportional controller) and the stale unit fixed: AW4 (`source.js`'s gate + controller, `processor.js`'s `STALE_AFTER = 10` and `targetMs`, the entry forwarding it, the harness's source type; tests 41–43 new, 30–32 flipped, 34/34b rewritten, the AW1 suite on `targetMs: 0`; five module tests for the gate and controller) implemented, UNCOMMITTED, pending review. Gates on the AW4 tree: client 691 (620 + 43 + 28), typecheck + lint green; both engines, live against the served build, identical to the frame: the gate holds exactly 1920 frames (40 ms), the controller sheds a 1 s one-shot's excess at the cap. NOT run: the 5.1/7.1 endpoint row (PipeWire stereo here — unit-level only, the checklist says so) and the manual per-app capture rows (the maintainer's). Open at the close of AW4: the cushion's limit (a 50 ms stall breaks through 16 of 21 phases — a bigger target is the only answer if that matters); the plan's −2.42 dB roll-off is really −1.49 dB (`sinc²`); version, tag and the merge to `main` (now at `c86c7a8` with OSS1–OSS3; this branch is off `04d59b9`) are the maintainer's. HISTORY 2026-12-27.**
 **2026-12-27: open-source series (OSS, plan at `.scratch/OPEN-SOURCE.md`; branch `open-source`, worktree `open-source/`, off `04d59b9`, rebased onto `main` after AW landed) — OSS1 COMMITTED `f2afb93` (the layer: the git submodule `layer/vendor/bnuuy-audio-capture` replaces the six vendored files + `ATTRIBUTION.md`; the shim moves to `layer/app/ffi/engine_ffi.{h,cpp}` as our C ABI; `build.rs` names the fix for an empty submodule). OSS2 `61161ae` (D5: our identifiers lose the private project's name — `BnuuyEngine`, `Bnuuy*Cb`, `bnuuy_engine_*`, `bnuuy_*_cb_t`, `BNUUY_ENGINE_FFI_H_`; a pure rename, verified line for line). OSS3 `c86c7a8` (the release `layer` job checks out the submodule and generates `THIRD_PARTY_NOTICES.txt` from its LICENSE + the pinned commit, into the Linux tar and beside the exe). OSS1–3 fast-forwarded onto `main` (`04d59b9 → c86c7a8`). OSS4 `9d06cf8` (D1: MIT — root `LICENSE`, `"license": "MIT"` in six manifests, README License section; `docs/audio-layer.md` drops the sign-in sentence) + addendum `5bbdc88` (the Cargo workspace: `license = "MIT"`, both crates inherit) + fix-up `376f50d` (the holder is Rhian Moraes; the exe's `LegalCopyright` follows). Also `fd249ba` — the server's `THIRD_PARTY_NOTICES.txt` regenerated after a three-month drift, with a three-legged guard (`pnpm run licenses:check`, the release `checks` job, AGENTS.md §3). OSS5 (this slice) — the rules stop encoding the old gate: AGENTS.md §5/§9 and the "Attribution & licensing situation" section below rewritten to the MIT truth; rule 5 retired. Nothing pushed; the flip (repo public, D2/D2b; first public tag; Pages URL in the README) is the maintainer's — the ordered checklist is the plan's last section.**
+**2026-12-27: docs → GitHub Pages (DOCS-PAGES, plan at
+`.scratch/DOCS-PAGES-GO-LIVE.md`; no long-lived branch) — PG1
+`20a414f` the workflow switches on: `push` to `main` filtered on
+`docs/**`, the lockfile, the workspace file and itself, plus
+`workflow_dispatch`; `cancel-in-progress: false`; deploy only from
+`main`. PG2 `a9141cd` the five pins to their current majors, each
+SHA resolved from its tag; both fast-forwarded onto `main`
+(`c2f3709 → a9141cd`). PG3 is this slice: the README's URL and this
+section's dating. Pages was enabled with Source "GitHub Actions"
+through the API (`build_type: workflow`) — which also locked the
+`github-pages` environment to `main`. Smoke run from the branch
+green; first deploy run `52192849218` green; the site is live at
+<https://rhian-cs.github.io/amphitheater/> (curl-verified: 200s,
+VitePress's 404, assets under `/amphitheater/`; the in-browser check
+waits on a Playwright browser binary). The flip above is done — repo
+public, history kept (D2), old release assets kept (D2b); what
+remains of that checklist is the first public tag and the trademark
+search, the maintainer's. HISTORY 2026-12-27.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
@@ -425,11 +443,12 @@ list below lost it). Merge and version are the maintainer's call.**
 Plan at `.scratch/CHAT.md`.
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
-queue (maintainer): trademark search; the go-public flip itself (repo,
-release assets, Pages URL — nothing license-related gates it any
-more, OSS5 2026-12-27; the ordered checklist is the last section of
-`.scratch/OPEN-SOURCE.md`); a courtesy message to the upstream author
-(D2) — nice to have, not a gate.
+queue (maintainer): trademark search; the first public release tag
+(the flip itself is done — repo public 2026-12-27, old release assets
+kept, the Pages URL in the README; nothing license-related gates it
+any more, OSS5 2026-12-27; the ordered checklist is the last section
+of `.scratch/OPEN-SOURCE.md`); a courtesy message to the upstream
+author (D2) — nice to have, not a gate.
 Publishing home
 settled for v0.1.0 — see Deployment + Attribution.
 
@@ -536,9 +555,9 @@ is HISTORY's job, not this table's.
 shell-only `DesktopBridge` half and its `window.amphiDesktop`
 typing died with the shell at DR7). |
 | `e2e/`     | `@amphi/e2e` — Playwright web e2e against the **served build** (root `test:e2e` builds shared → server → client, then boots the built server on :4318 with static serving and a throwaway database — the wipe lives in the webServer command, NOT config top level, because Playwright loads the config module in every worker). Setup bootstraps the admin via the real setup screen (display name "E2E Admin") + storageState. Tests: authed room flow (create → deep-link join → both rosters show the account name → rename → part), admin pane end-to-end (one-time password signs in → not-admin → last-admin guard), bad-link page, denied/cancelled capture paths, and the full media pipeline (synthetic canvas share → real mediasoup handshake → second page watches a live tile, late-join snapshot; the canvas must keep painting). `E2E_REUSE=1` runs the suite against an already-running server (the container recipe, below). |
-| `docs/`    | `@amphi/docs` — VitePress 1.6.4 site (dev-deps only; never in the Docker image — its install is filtered; joins root `-r typecheck`/`build`). Mermaid via `vitepress-plugin-mermaid` + mermaid's five UNDECLARED runtime deps declared in-package (strict pnpm, no hoisting) + `vite.optimizeDeps.include: ["mermaid"]` (CJS interop). `base: /amphitheater/` (future GH Pages URL); head favicon link is
+| `docs/`    | `@amphi/docs` — VitePress 1.6.4 site (dev-deps only; never in the Docker image — its install is filtered; joins root `-r typecheck`/`build`). Mermaid via `vitepress-plugin-mermaid` + mermaid's five UNDECLARED runtime deps declared in-package (strict pnpm, no hoisting) + `vite.optimizeDeps.include: ["mermaid"]` (CJS interop). `base: /amphitheater/` (the GH Pages URL); head favicon link is
 base-prefixed BY HAND (`head` entries don't get `withBase`; logo/
-hero images do); `.github/workflows/docs.yml` deploys the site to GitHub Pages (Source: GitHub Actions, set 2026-12-27) on every `main` push touching `docs/**`, the lockfile, the workspace file, or itself; a dispatch from another branch builds the artifact and never deploys. Root `pnpm docs:dev`. CI actions pinned to full commit SHAs with version comments (audit L5, both workflows; bump SHA + comment together). |
+hero images do); `.github/workflows/docs.yml` deploys the site to GitHub Pages (Source: GitHub Actions, set 2026-12-27) on every `main` push touching `docs/**`, the lockfile, the workspace file, or itself; a dispatch from another branch builds the artifact and never deploys. Live at <https://rhian-cs.github.io/amphitheater/> since 2026-12-27; the `github-pages` environment is locked to `main` — by GitHub, at enablement. Root `pnpm docs:dev`. CI actions pinned to full commit SHAs with version comments (audit L5, both workflows; bump SHA + comment together). |
 
 Brand assets: the two logo originals live in `brand/` (repo root); all
 derivatives (favicon 512, navbar white mark 128, docs logo 512 +
@@ -704,8 +723,8 @@ This section keeps the internal notes.
   falls back) and uploads the Linux tar.gz, the Windows exe BARE (no
   zip wrapper — maintainer call 2026-11-02 after the SmartScreen/zip
   flags), both sha256s and `THIRD_PARTY_NOTICES.txt` into it (the
-  assets need a GitHub sign-in only while the repo is private — a
-  GitHub fact, not a rule since OSS5) — the notice is generated at
+  assets have downloaded without a GitHub sign-in since the repo went
+  public, 2026-12-27) — the notice is generated at
   package time
   from the submodule's own LICENSE + the pinned commit, never
   hand-edited, and rides inside the Linux tar too (the bare exe's
@@ -776,12 +795,12 @@ This section keeps the internal notes.
   test-first (AW series, 2026-12-27); design informed by ventsin's
   appAudioWorklet, credited in the entry file.
 - Publishing state: Docker Hub repo `rhianmoraes/amphitheater` is
-  PUBLIC (maintainer call 2026-10-10); the GitHub repo is PRIVATE
-  until the go-public flip — repo public with history kept (D2), old
-  release assets kept (D2b); date it here when it happens. Until then
-  GitHub release downloads need a sign-in (a GitHub fact, not a rule).
-  A courtesy message to the upstream author (D2) is nice to have, not
-  a gate.
+  PUBLIC (maintainer call 2026-10-10); the GitHub repo is PUBLIC
+  since 2026-12-27 — the go-public flip, history kept (D2), old
+  release assets kept (D2b). The docs site is live at
+  <https://rhian-cs.github.io/amphitheater/> the same day (the
+  DOCS-PAGES series; `docs.yml` deploys it). A courtesy message to
+  the upstream author (D2) is nice to have, not a gate.
 - Attribution design: build-time generated license files
   (rollup-plugin-license → `dist/third-party-licenses.txt` in the Vite
   build, served by Fastify static, fetched by the About page —

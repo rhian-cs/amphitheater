@@ -44,21 +44,20 @@ docker run -d --rm --name amphitheater --network host \
 
 Open `http://127.0.0.1:3000` — the first login creates the
 administrator account. For the persistent setup — compose file,
-TLS, a real domain, remote viewers — the [docs](#documentation)
+TLS, a real domain, remote viewers — the
+[docs](https://rhian-cs.github.io/amphitheater/getting-started/docker.html)
 pick up exactly here. Working on the source instead? That's
 [below](#development).
 
 ## Documentation
 
-Full documentation lives in [`docs/`](docs/). Read it in the repo, or
-render it locally:
+The docs are at **<https://rhian-cs.github.io/amphitheater/>** — the
+same Markdown lives in [`docs/`](docs/), and renders locally:
 
 ```sh
 pnpm install
 pnpm docs:dev
 ```
-
-A hosted copy arrives with public availability.
 
 ## Development
 

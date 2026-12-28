@@ -8751,3 +8751,53 @@ re-resolved live from its tag after the edit; prettier clean on
 PG1's green run stands). The real gate is the smoke run from this
 branch — build green on the four new build pins, deploy skipped.
 Committed on `docs-pages`, unpushed, on top of PG1.
+
+## 2026-12-27 · DOCS-PAGES PG3: the README gets the URL, and the records say the repo is public
+
+PG1 (`20a414f`) and PG2 (`a9141cd`) rode `docs-pages`, smoke-run green
+from the branch, fast-forwarded onto `main` and pushed; the push run
+`52192849218` deployed — build 29 s, deploy 8 s on `deploy-pages`
+v5.0.1, zero annotations — and the site answered: `/`, `/usage.html`,
+`/getting-started/docker.html` 200; `/nope/` VitePress's 404 page;
+CSS/JS under `/amphitheater/assets/` and `/favicon.png` 200. The
+`github-pages` environment turned out to be locked to `main` already —
+GitHub does it at Pages enablement (D6 without the `PUT`). The branch
+and worktree are gone. This slice, on `main` at the maintainer's
+direction (no branch — prose only):
+
+- **`README.md`**: _Documentation_ opens with
+  <https://rhian-cs.github.io/amphitheater/> ("the same Markdown lives
+  in `docs/`, and renders locally" + the unchanged `docs:dev` block);
+  "A hosted copy arrives with public availability." goes.
+  _Quickstart_'s "the docs pick up exactly here" links the hosted "Run
+  it with Docker" page directly (compose, Caddy TLS, firewall; DuckDNS
+  beside it) — a judgment call, flagged to the maintainer; the
+  `#documentation` anchor still exists.
+- **CONTEXT.md**: a dated DOCS-PAGES series note after the OSS note
+  (the OSS note's "Nothing pushed; the flip is the maintainer's"
+  stays as the record of OSS5's day; the new note says the flip is
+  done); "Publishing state" — PRIVATE until the flip → public since
+  2026-12-27 (D2/D2b), the URL, the sign-in sentence dropped; the
+  docs row — "(future GH Pages URL)" → "(the GH Pages URL)", "Live at
+  … since 2026-12-27; the `github-pages` environment is locked to
+  `main` — by GitHub, at enablement"; the human queue — the flip item
+  → the first public release tag (the trademark search and the
+  courtesy message stay); Deployment — the assets' "sign-in only while
+  private" → "without a sign-in since the repo went public".
+- **`.scratch/OPEN-SOURCE.md`** (untracked): flip step 7 struck.
+
+**Not done**: the in-browser check (styles painted, mermaid rendered) —
+no Playwright browser binary matches the installed tooling (the MCP
+server wants chromium-1248, `playwright-cli` wants firefox-1578 or
+Google Chrome; the cache holds 1243/1543); nothing installed without
+the maintainer's say. curl covered every Pages-specific risk (paths,
+base, 404, assets); the mermaid runtime is the same build verified
+locally.
+
+**Gates**: prose only — the live-file sweep (`README.md`,
+`AGENTS.md`, `CONTEXT.md`, `docs/**/*.md`) for "PRIVATE", "sign-in",
+"hosted copy", "until the flip", "go-public day", "dispatch-only" is
+empty outside dated history; prettier clean on `README.md`; CONTEXT's
+seven pre-existing hunks are the same seven; HISTORY's 56 the same
+56; no codespan of mine crosses a line. On `main` (the maintainer's
+call — no branch), unpushed.
