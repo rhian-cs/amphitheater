@@ -24,6 +24,15 @@
 //! writes, with the symlink path; both read as "current" for the
 //! same payload, so neither rewrites the other.
 //!
+//! A packaged copy registers nothing (ST1): a Microsoft Store install
+//! is an MSIX package whose manifest declares the scheme
+//! (`windows.protocol`) — the OS registers that with the package and
+//! removes it with the package. A registry write from inside such a
+//! package lands in a per-app private hive no browser reads, and the
+//! exe's path changes at every Store update. So the packaged check
+//! comes first, before anything is read; a packaged daemon logs
+//! `Skipped` and writes nothing. The bare `.exe` behaves as before.
+//!
 //! The pure helpers are unit-tested on any host; the platform
 //! backends are what the manual rows exercise.
 
@@ -98,12 +107,33 @@ use linux::register;
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use nowhere::register;
 #[cfg(target_os = "windows")]
-use windows::register;
+use windows::{has_package_identity, register};
+
+/// The log line of a packaged start.
+const PACKAGED_REASON: &str =
+    "packaged app (MSIX) — the package manifest declares the scheme, nothing to register";
+
+/// What a start with this much package identity does before anything
+/// is read: a packaged copy is `Skipped` here and never reaches the
+/// platform backend; a bare exe proceeds. Pure, so its row runs on
+/// any host — only Windows can answer the question.
+fn packaged_skip(has_package_identity: bool) -> Option<Registration> {
+    has_package_identity.then(|| Registration::Skipped(PACKAGED_REASON.to_owned()))
+}
 
 /// The platform dispatch: the Linux `.desktop`, the Windows registry
-/// key, or nothing to do.
+/// key, or nothing to do — once the packaged check has let it through.
 pub fn ensure_registered(exe: &Path) -> Registration {
-    register(exe)
+    match packaged_skip(has_package_identity()) {
+        Some(skipped) => skipped,
+        None => register(exe),
+    }
+}
+
+/// Nowhere but Windows packages the daemon.
+#[cfg(not(target_os = "windows"))]
+fn has_package_identity() -> bool {
+    false
 }
 
 /* Windows shape ----------------------------------------------------- */
@@ -308,7 +338,10 @@ mod windows {
     use super::{PROGID_DESCRIPTION, Registration, is_same_command, windows_command, windows_icon};
     use std::path::Path;
     use std::ptr::{null, null_mut};
-    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows_sys::Win32::Foundation::{
+        ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
+    };
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyW, RegGetValueW,
         RegSetValueExW,
@@ -344,6 +377,19 @@ mod windows {
         }
 
         Registration::Written { previous }
+    }
+
+    /// Whether this process has package identity — an MSIX install,
+    /// the Microsoft Store's. The size query with a null buffer
+    /// answers it: a name to size means a package; a bare exe gets
+    /// `APPMODEL_ERROR_NO_PACKAGE`. Only the positive answer counts,
+    /// so no other error can pass for a package and silence a bare
+    /// exe's registration.
+    pub(super) fn has_package_identity() -> bool {
+        let mut len: u32 = 0;
+        let status = unsafe { GetCurrentPackageFullName(&mut len, null_mut()) };
+
+        status == ERROR_INSUFFICIENT_BUFFER
     }
 
     /// The four values, each under its own key.
@@ -551,6 +597,20 @@ mod tests {
         assert!(is_same_command(&command.to_uppercase(), &command));
         assert!(!is_same_command(r#""C:\elsewhere\app.exe" "%1""#, &command));
         assert!(!is_same_command(&format!("{command} --extra"), &command));
+    }
+
+    #[test]
+    fn a_packaged_copy_registers_nothing() {
+        // A Store (MSIX) install declares the scheme in its package
+        // manifest; the daemon's own registry write would land in a
+        // private hive and point at a path the next update deletes.
+        // The flag is injected, so this row runs on any host and
+        // touches no disk.
+        assert_eq!(
+            packaged_skip(true),
+            Some(Registration::Skipped(PACKAGED_REASON.to_owned()))
+        );
+        assert_eq!(packaged_skip(false), None);
     }
 
     #[test]

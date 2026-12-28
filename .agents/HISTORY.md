@@ -9010,3 +9010,66 @@ live start alike). Gates on the TA2 tree: server 223, client 698
 errors, browser e2e 18/18, build incl. docs green. On
 `tile-audio-controls` after `e9b863b`, committed with this record
 (2026-12-27) — version and merge are the maintainer's.
+
+## 2026-12-28 · ST1: a packaged copy registers nothing (Store series opens)
+
+Why: the Windows `.exe` gets SmartScreen's "unrecognized app" box on
+every release. For an unsigned file the reputation is per file hash
+and restarts at zero each release; Microsoft's SmartScreen
+reputation doc (updated 2026-08) says there is no mechanism to
+submit a file for review — the WDSI submission of v0.6.1 was closed
+2026-12-27 with "no positive detection, no telemetry indicators…
+no further action" (Defender never flagged it; the `mpcmdrun
+-GetFiles` cab follow-up is for a real detection only). EV
+certificates no longer bypass SmartScreen (since 2020), reputation
+does not survive a certificate renewal, SignPath Foundation is
+reputation-gated, and Azure Artifact Signing validates individuals in
+the US and Canada only. An MSIX published through the Microsoft
+Store is signed by Microsoft — the only route Microsoft documents as
+never showing the download warning — and is free. Plan
+`.scratch/STORE-MSIX.md` (ST1–ST6; D1–D6 ruled by the maintainer the
+same day; the Partner Center identity values are in the plan —
+public values). Branch `store-msix`, worktree `store-msix/`, off
+`83a3d97`.
+
+ST1 — the daemon must not register itself when packaged. A Store
+install is an MSIX package: its manifest declares `amphitheater://`
+(`uap3:Protocol … Parameters="%1"`), which the OS registers and
+removes with the package; and under `packagedClassicApp` (D4) a
+registry write from inside the package lands in a per-app private
+hive no browser reads, pointing at
+`C:\Program Files\WindowsApps\<PackageFullName>\…exe` — a path
+every Store update replaces. `layer/app/src/scheme.rs`:
+`ensure_registered` now asks `packaged_skip(has_package_identity())`
+FIRST and returns `Registration::Skipped("packaged app (MSIX) — the
+package manifest declares the scheme, nothing to register")` before
+any registry read; for a bare exe the flow is BL2's, unchanged.
+`has_package_identity` on Windows is one call —
+`GetCurrentPackageFullName` with a null buffer, the size query:
+`ERROR_INSUFFICIENT_BUFFER` means a package,
+`APPMODEL_ERROR_NO_PACKAGE` a bare exe; only the positive answer
+counts, so no other error can silence a bare exe's registration.
+Elsewhere it is `false`. windows-sys 0.60 gains the feature
+`Win32_Storage_Packaging_Appx` — one more feature on the existing
+crate, no new dependency, `Cargo.lock` untouched. The module doc
+gains the paragraph; `layer/README.md` "Launching from the browser"
+gains "A packaged copy registers nothing (ST1)" (incl. the
+package-private state dir). Records: CONTEXT's BL2 paragraph, its
+Release pipeline bullet (the exe stays UNSIGNED by design; signing
+is no longer "pending") and its status block; TASKS.md Task 7's
+code-signing line.
+
+Tests: +1 in `scheme.rs` — `a_packaged_copy_registers_nothing` pins
+the decision on any host (the flag is a parameter; no disk is
+touched): `true` → `Skipped` with the reason, `false` → `None` (the
+backend runs). Gates on the ST1 tree: `cargo fmt --check`, `cargo
+clippy --workspace --all-targets -- -D warnings`, 58 green (app 9 =
+8 + 1, core 20, integration 22, golden 7), and the box's Windows
+gate `cargo xwin clippy -p amphitheater-layer-app --all-targets
+--target x86_64-pc-windows-msvc -- -D warnings` clean — the
+`GetCurrentPackageFullName` binding compiles. NOT run: the packaged
+row itself (needs ST2's package on the VM: install, start, the log
+shows the skip; `amphitheater://` from a browser launches through
+the manifest). UNCOMMITTED on the branch, pending review. Next: ST2
+(`layer/store/`: `AppxManifest.xml` with the identity values, the
+assets, `pack.ps1`).

@@ -306,7 +306,12 @@ only; ASCII case-insensitive compare so a re-cased exe isn't a
 moved one); Linux `$XDG_DATA_HOME/applications/amphitheater-audio-layer.desktop`
 with `%u` + `MimeType` (current when the Exec program resolves to
 the same file — the installer's symlink counts — AND the MIME type
-is claimed). Self-heals on the next run after a move. Layer Cargo
+is claimed). Self-heals on the next run after a move; and since ST1 (2026-12-28)
+a packaged copy — a Microsoft Store MSIX install — registers nothing:
+`ensure_registered` asks `GetCurrentPackageFullName` before any read and
+logs `Skipped`, because the package manifest declares the scheme and a
+write from inside a package lands in a private hive (the ST paragraph in
+Status). Layer Cargo
 0.1.0 → 0.2.0; `install-linux.sh` follows (`%u`, MimeType, the
 brand icon path). BL3 (2026-12-01, client only, no wire change):
 `shared/layer.ts` mirrors `LAYER_LAUNCH_URL`; `client/src/layer/launch.ts`
@@ -448,6 +453,32 @@ a misbehaving docker job would leave the next release with binaries
 but no image (the `layer` job is a sibling), fixed by a tag re-point
 or a patch. UNCOMMITTED on the branch; merge and the order of the
 next tag are the maintainer's. HISTORY 2026-12-27.**
+**2026-12-28: Store series (ST, plan at `.scratch/STORE-MSIX.md`;
+branch `store-msix`, worktree `store-msix/`, off `83a3d97`) — the
+Windows daemon as a Microsoft Store app (MSIX), the only route
+Microsoft documents as never showing the SmartScreen download
+warning. The GitHub `.exe` stays unsigned (nothing to sign on the
+maintainer's side: WDSI closed the v0.6.1 submission 2026-12-27 with
+no detection, SmartScreen has no submission route, EV no longer
+bypasses, Azure Artifact Signing is US/Canada-only for individuals).
+The maintainer has the individual developer account and the reserved
+name; Partner Center identity `RhianMoraes.Amphitheater`,
+`CN=890776BD-8F8B-4818-A6EE-7B04896CA83D`, PFN
+`RhianMoraes.Amphitheater_wxhn21hw9gtfp`, Store ID `9MV4G5J4T66W`
+(public values). Ruled: a separate `store-msix.yml` workflow (D1),
+manual upload to Partner Center (D2), an ephemeral self-signed test
+certificate (D3), `packagedClassicApp` (D4), 0.6.2 if in time else
+0.6.3 (D5), the privacy policy as a docs page (D6). ST1
+IMPLEMENTED, UNCOMMITTED on the branch, pending review: a packaged
+copy registers nothing — `ensure_registered` asks
+`GetCurrentPackageFullName` (windows-sys feature
+`Win32_Storage_Packaging_Appx`, no new crate) before any registry
+read and logs `Skipped`; the bare `.exe` is unchanged. Gates on the
+ST1 tree: layer fmt + clippy `-D warnings` clean, 58 green (app 9 =
+8 + 1, core 20, integration 22, golden 7), `cargo xwin clippy …
+x86_64-pc-windows-msvc` clean. NOT run: the VM row (needs ST2's
+package). Next: ST2 `layer/store/` (manifest, assets, `pack.ps1`).
+HISTORY 2026-12-28.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
@@ -787,9 +818,12 @@ This section keeps the internal notes.
   the asInvoker/PerMonitorV2 manifest incl. the comctl32-v6
   dependency that re-enables a future TaskDialog (dialogs.rs). This
   is unsigned-exe hygiene — SmartScreen/AV heuristics key on
-  missing metadata; the exe remains UNSIGNED, reputation stays
-  per-hash, and Authenticode signing is a pending maintainer
-  decision. Versions move in all seven
+  missing metadata; the exe stays UNSIGNED by design (ruled
+  2026-12-28, the ST series): SmartScreen has no submission route
+  (WDSI closed the v0.6.1 submission with no detection), EV no longer
+  bypasses it, Azure Artifact Signing is US/Canada-only for individuals
+  — the Microsoft Store MSIX is the signed Windows channel instead
+  (`.scratch/STORE-MSIX.md`). Versions move in all seven
   package.jsons together; root drives `/api/health` + About.
   amd64-only for now. Prerequisites
   (maintainer, one-time): Docker Hub repo + access token, secrets

@@ -137,6 +137,21 @@ once from the new place and the entry is rewritten, logged with the
 previous command. Two copies on disk follow whichever ran last.
 The wire is unchanged (protocol still 1); Cargo 0.2.0 since BL2.
 
+**A packaged copy registers nothing (ST1).** The Microsoft Store build
+is an MSIX package: its manifest declares the `amphitheater` protocol
+(`uap3:Protocol Name="amphitheater" Parameters="%1"`), and Windows
+registers that with the package and removes it with the package. From
+inside a package the daemon's own registry write would land in a
+per-app private hive no browser reads, pointing at an exe path the
+next Store update replaces — so `ensure_registered` asks Windows for
+package identity first (`GetCurrentPackageFullName`, the size query
+with a null buffer) and a packaged daemon logs
+`scheme: registration skipped — packaged app (MSIX) …` without
+reading or writing. The bare `.exe` is unchanged. A Store install's
+state is package-private for the same reason: its allowlist and log
+live under
+`%LOCALAPPDATA%\Packages\<package family name>\LocalCache\Roaming\amphitheater-audio-layer`.
+
 ## Protocol compatibility
 
 One number governs the wire: the protocol version (the WS
