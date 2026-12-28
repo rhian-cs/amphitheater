@@ -84,12 +84,14 @@ export function ShareTile({
   const videoRef = useRef<HTMLVideoElement>(null);
   const isStrip = variant === "strip";
   // The audio pair — mute, and the slider on the stage — exists only
-  // where there is sound to control. Keyed on the landed audio track,
-  // never on the share's kind: nothing on the wire says "camera" (D7;
-  // WC5 declined), a webcam never carries one (rule 9), and neither
-  // does a screen picked without sound. Pin, fullscreen, PiP and stats
+  // where there is sound to control: an audio track on the share, or
+  // one announced and still landing (TA2), so the pair shows with the
+  // tile instead of popping in after it. Keyed on the audio, never on
+  // the share's kind: nothing on the wire says "camera" (D7; WC5
+  // declined), a webcam never carries any (rule 9), and neither does
+  // a screen picked without sound. Pin, fullscreen, PiP and stats
   // stay — they are about the picture.
-  const hasAudio = share.audio !== undefined;
+  const hasAudio = share.audio !== undefined || share.isAudioPending === true;
   // Strip tiles hide the stats button, so suppress polling and panel
   // while minimized — `prefs.isStatsOpen` stays remembered for when
   // the tile returns to the stage/grid.

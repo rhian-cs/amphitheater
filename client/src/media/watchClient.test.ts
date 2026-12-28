@@ -213,6 +213,38 @@ function makeWatcher(failConsume = false): {
   };
 }
 
+/** A watcher whose consume of `p2` (s1's audio) waits on a gate the
+ * test settles — the room socket's one-outstanding queue made visible,
+ * so the video consumer lands while the audio handshake is still out. */
+function watcherWithGatedAudio(): {
+  watcher: ReturnType<typeof createWatcher>;
+  settleAudio: (outcome: "land" | "fail") => void;
+} {
+  let settle!: (outcome: "land" | "fail") => void;
+  const gate = new Promise<"land" | "fail">((resolve) => {
+    settle = resolve;
+  });
+  const { transport } = fakeWire(kindOf);
+  const recvs: FakeRecvTransport[] = [];
+
+  return {
+    watcher: createWatcher(
+      {
+        request: async (message) => {
+          if (message.type === "consume" && message.producerId === "p2") {
+            if ((await gate) === "fail") throw "unknown-producer";
+          }
+
+          return transport.request(message);
+        },
+        send: transport.send,
+      },
+      { createDevice: () => fakeDevice(recvs) },
+    ),
+    settleAudio: settle,
+  };
+}
+
 const VIDEO = {
   peerId: "bbbb",
   shareId: "s1",
@@ -336,6 +368,53 @@ describe("createWatcher (v7: several streams from one sharer)", () => {
     expect(watcher.shares.map((share) => share.shareId)).toEqual(["s1", "s2"]);
     expect(watcher.shares[0]!.audio).toBeUndefined();
     expect(watcher.shares[1]!.audio).toBeUndefined();
+  });
+
+  it("reports a share's audio as pending from its announcement until its track lands (TA2)", async () => {
+    const { watcher, settleAudio } = watcherWithGatedAudio();
+
+    // Both producers announced at once (a welcome snapshot). Nothing
+    // has landed: no tile — a pending stream is not a share yet.
+    const watchingAudio = watcher.watch(AUDIO);
+
+    expect([...watcher.watched]).toEqual(["p2"]);
+    expect(watcher.shares).toEqual([]);
+
+    // The video consumer lands while the audio handshake is still out.
+    await watcher.watch(VIDEO);
+
+    expect(watcher.shares).toHaveLength(1);
+    expect(watcher.shares[0]!.video?.kind).toBe("video");
+    expect(watcher.shares[0]!.audio).toBeUndefined();
+    expect(watcher.shares[0]!.isAudioPending).toBe(true);
+
+    settleAudio("land");
+    await watchingAudio;
+
+    expect(watcher.shares).toHaveLength(1);
+    expect(watcher.shares[0]!.audio?.kind).toBe("audio");
+    expect(watcher.shares[0]!.isAudioPending).toBeUndefined();
+  });
+
+  it("drops the pending flag when the audio consume fails — the tile stays, the pair goes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { watcher, settleAudio } = watcherWithGatedAudio();
+
+    const watchingAudio = watcher.watch(AUDIO);
+    await watcher.watch(VIDEO);
+
+    expect(watcher.shares[0]!.isAudioPending).toBe(true);
+
+    settleAudio("fail");
+    await watchingAudio;
+
+    expect(watcher.shares).toHaveLength(1);
+    expect(watcher.shares[0]!.video?.kind).toBe("video");
+    expect(watcher.shares[0]!.audio).toBeUndefined();
+    expect(watcher.shares[0]!.isAudioPending).toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+
+    warn.mockRestore();
   });
 
   it("a tile's stats read only that stream's consumers", async () => {

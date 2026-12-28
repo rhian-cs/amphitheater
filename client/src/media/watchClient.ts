@@ -75,6 +75,12 @@ export type WatchedShare = {
   shareId: string;
   video?: MediaStreamTrack;
   audio?: MediaStreamTrack;
+  /** An audio producer for this stream is announced but its consumer
+   * hasn't landed yet (TA2) — the sound is on its way, so the tile
+   * shows the audio pair before the track arrives rather than popping
+   * it in after the picture. Absent once the track lands, and when
+   * the consume fails and the entry goes. */
+  isAudioPending?: true;
   /** The sharer's declared fps target (video shares) — the stats
    * panel's "current / target"; absent when the sharer sent none. */
   targetFps?: number;
@@ -91,9 +97,15 @@ type Entry = {
   consumer?: ConsumerLike;
 };
 
-/** The group's consumer for one kind, if its handshake landed. */
+/** The group's landed consumer for one kind, if its handshake landed.
+ * Pending entries share the group, so the kind alone is not enough. */
 function consumerOf(group: Entry[], kind: MediaKind): ConsumerLike | undefined {
-  return group.find((entry) => entry.kind === kind)?.consumer;
+  return group.find((entry) => entry.kind === kind && entry.consumer)?.consumer;
+}
+
+/** The group's audio is announced but not landing yet. */
+function audioIsPending(group: Entry[]): boolean {
+  return group.some((entry) => entry.kind === "audio" && !entry.consumer);
 }
 
 /** Reads both kinds' raw stats in one call — the tile panel's source.
@@ -225,11 +237,12 @@ export function createWatcher(
     // (v7) two shares from one sharer stay two tiles — the pair
     // (sharer, shareId) is a tile's identity, neither half alone. The
     // nested map keeps a sharer's tiles adjacent, in arrival order.
+    // Claimed-but-unlanded entries join their group (TA2): a tile still
+    // needs a landed consumer to appear, but its pending audio is
+    // reported, so the pair shows with the tile instead of after it.
     const byPeer = new Map<PeerId, Map<string, Entry[]>>();
 
     for (const entry of entries.values()) {
-      if (!entry.consumer) continue;
-
       const byShare = byPeer.get(entry.peerId) ?? new Map();
       const group = byShare.get(entry.shareId) ?? [];
       group.push(entry);
@@ -241,11 +254,14 @@ export function createWatcher(
 
     for (const [peerId, byShare] of byPeer) {
       for (const [shareId, group] of byShare) {
+        if (!group.some((entry) => entry.consumer)) continue;
+
         shares.push({
           peerId,
           shareId,
           video: consumerOf(group, "video")?.track,
           audio: consumerOf(group, "audio")?.track,
+          ...(audioIsPending(group) ? { isAudioPending: true } : {}),
           targetFps: group.find((entry) => entry.kind === "video")?.targetFps,
           readStats: readStatsOf(group),
         });
@@ -298,7 +314,10 @@ export function createWatcher(
     } catch (err) {
       // Races are normal life (share stopped mid-consume); the tile just
       // never appears. Anything else is still non-fatal for the others.
+      // Emit, because the entry may already be on the record as pending
+      // audio (TA2) — the pair has to leave with it.
       entries.delete(producer.producerId);
+      emit();
       console.warn("watch failed", err);
     }
   }

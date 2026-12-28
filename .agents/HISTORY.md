@@ -8964,5 +8964,49 @@ Gates on the TA1 tree: server 223, client 695 (692 + 3), typecheck
 green, lint the six pre-existing warnings / 0 errors, browser e2e
 18/18, build incl. docs green. NOT run: the three manual rows (the
 maintainer's, real camera + phone). Branch `tile-audio-controls`,
-worktree `tile-audio-controls/`, off `9169122`; UNCOMMITTED, pending
-review — commit, version and merge are the maintainer's.
+worktree `tile-audio-controls/`, off `9169122`; committed as `e9b863b`
+(2026-12-27) — version and merge are the maintainer's.
+
+## 2026-12-27 · TA2: the audio pair shows with the tile, never after it
+
+TA1 (`e9b863b`) keyed the viewer tile's mute/slider on the landed
+audio track, which left one cosmetic: a screen share's video consumer
+lands about one consume round-trip before its audio (`mediaRequest` is
+FIFO, one outstanding), so the pair appeared just after the picture —
+unseen at rest on desktop, a one-time shift of the right-aligned row
+below `sm`. The plan held TA2 behind a hardware verdict; the
+maintainer's "commit and continue" was taken as the go-ahead, and TA1
+had read the verdict as cosmetic only, so TA2 was worth its ten lines
+either way: a late join (both producers in the `welcome` snapshot)
+never had to show the window at all.
+
+`media/watchClient.ts`: `WatchedShare.isAudioPending?: true` — set by
+`emit()` while an audio entry for the stream exists without its
+consumer. `emit()` now groups claimed-but-unlanded entries with their
+stream (a tile still requires a landed consumer to appear — `if
+(!group.some(entry => entry.consumer)) continue`), `consumerOf` looks
+for the LANDED entry of a kind (pending ones share the group now), and
+`watch()`'s catch gained an `emit()`: the entry may already be on the
+record as pending audio, and the pair has to leave with it — the new
+failure test caught that the catch never emitted (before TA2 an
+unlanded entry contributed nothing to the snapshot, so it didn't
+matter). `ShareTile.tsx`: `hasAudio = share.audio !== undefined ||
+share.isAudioPending === true`. The floor that remains: a live start's
+audio `new-producer` frame arriving after the video consumer has
+already landed — the checklist row names it as TA2's known bound, not
+a bug. Client-only: no wire, protocol, server, or layer change.
+
+Tests: +2 in `watchClient.test.ts` (a gated wire — `watcherWithGatedAudio`,
+the one-outstanding queue made visible: pending from the announcement
+until the track lands, and nothing landed means no tile; a failed
+consume retracts the flag and the tile stays) and +1 in
+`ShareTile.test.tsx` (the pair while the sound is still landing; muting
+then holds when the track arrives — born silent, no blip). The
+optional field churned no fixture. Records: CONTEXT's client and
+watchClient rows, the CAPTURE-CHECKLIST row that now reads as the
+TA2 verification (the pair from the tile's first paint, cold join and
+live start alike). Gates on the TA2 tree: server 223, client 698
+(695 + 3), typecheck green, lint the six pre-existing warnings / 0
+errors, browser e2e 18/18, build incl. docs green. On
+`tile-audio-controls` after `e9b863b`, committed with this record
+(2026-12-27) — version and merge are the maintainer's.

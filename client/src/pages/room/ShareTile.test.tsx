@@ -677,6 +677,40 @@ describe("ShareTile", () => {
     expect(screen.queryByRole("slider", { name: "Volume" })).toBeNull();
   });
 
+  it("shows the audio pair while the sound is still landing — it never pops in after the tile", () => {
+    // The video consumer lands first; the audio producer is announced
+    // but its track hasn't arrived (TA2's `isAudioPending`).
+    const landing: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+      isAudioPending: true,
+    };
+
+    const { container, rerender } = render(
+      <ShareTile share={landing} name="bold-lynx" isVisitor={false} />,
+    );
+
+    expect(screen.getByRole("button", { name: "Mute" })).toBeTruthy();
+    expect(screen.getByRole("slider", { name: "Volume" })).toBeTruthy();
+
+    // Muting while the sound is still landing holds when it arrives —
+    // the track is born silent, no blip.
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+
+    const arrived: WatchedShare = {
+      peerId: "bbbb",
+      shareId: "s1",
+      video: fakeTrack(),
+      audio: fakeTrack("audio"),
+    };
+
+    rerender(<ShareTile share={arrived} name="bold-lynx" isVisitor={false} />);
+
+    expect(videoOf(container).muted).toBe(true);
+    expect(screen.getByRole("button", { name: "Unmute" })).toBeTruthy();
+  });
+
   it("carries no audio pair on a silent strip tile — pin is the row", () => {
     const share: WatchedShare = {
       peerId: "bbbb",
