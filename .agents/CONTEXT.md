@@ -289,8 +289,12 @@ already running → quiet exit; no install wizard; both surfaces
 get the button; none on touch-only devices; Linux self-registers
 like Windows; DefaultIcon included; layer Cargo 0.1.0 → 0.2.0
 with BL2. BL1 landed 2026-12-01: `LAYER_LAUNCH_URL` +
-`is_launch_url` (protocol.rs; ASCII case-insensitive equality,
-never parsed, never logged raw; golden `launch_url`), clap takes
+`is_launch_url` (protocol.rs; ASCII case-insensitive equality
+with the constant or with its single-trailing-slash form — the
+canonical spelling Windows hands any handler it launches, browsers
+and MSIX activation alike; found on the VM 2026-12-28, in the
+portable log back to 2026-12-01 — never parsed, never logged raw;
+golden `launch_url`), clap takes
 one optional positional `[URL]` (a launch logs `launch: started
 from the browser`, a stranger's argument logs its length only;
 either way a plain start), and `serve()` binds BEFORE the engine
@@ -468,17 +472,29 @@ name; Partner Center identity `RhianMoraes.Amphitheater`,
 (public values). Ruled: a separate `store-msix.yml` workflow (D1),
 manual upload to Partner Center (D2), an ephemeral self-signed test
 certificate (D3), `packagedClassicApp` (D4), 0.6.2 if in time else
-0.6.3 (D5), the privacy policy as a docs page (D6). ST1
-IMPLEMENTED, UNCOMMITTED on the branch, pending review: a packaged
-copy registers nothing — `ensure_registered` asks
-`GetCurrentPackageFullName` (windows-sys feature
-`Win32_Storage_Packaging_Appx`, no new crate) before any registry
-read and logs `Skipped`; the bare `.exe` is unchanged. Gates on the
-ST1 tree: layer fmt + clippy `-D warnings` clean, 58 green (app 9 =
-8 + 1, core 20, integration 22, golden 7), `cargo xwin clippy …
-x86_64-pc-windows-msvc` clean. NOT run: the VM row (needs ST2's
-package). Next: ST2 `layer/store/` (manifest, assets, `pack.ps1`).
-HISTORY 2026-12-28.**
+0.6.3 (D5), the privacy policy as a docs page (D6). ST1 COMMITTED
+`6a0eba2`: a packaged copy registers nothing — `ensure_registered`
+asks `GetCurrentPackageFullName` before any registry read and logs
+`Skipped`. ST2 IMPLEMENTED, UNCOMMITTED on the branch, pending
+review: `layer/store/` (`AppxManifest.xml` with the identity values,
+`uap3:Protocol Parameters="%1"` and `rescap3:MigrationProgIds`;
+`assets/` from `layer/tools/gen-store-assets.py`; `pack.ps1` — its
+`-Install` needs an elevated PowerShell and
+`LocalMachine\TrustedPeople`), `core/tests/store_manifest.rs` (4
+rows), the README section, and one code change the VM forced:
+`is_launch_url` accepts the launch URL with one trailing slash —
+Windows hands every handler it launches the URI's canonical form
+(`amphitheater://audio-layer/`; the portable log has shown 27-byte
+launch arguments since 2026-12-01). VM gate run 2026-12-28 over SSH
+(`.scratch/STORE-MSIX.md`, "What the VM showed"): manifest accepted
+by MakeAppx; packaged starts log the skip and write nothing; with
+both copies registered the package handles `amphitheater://`, live
+or stale classic key alike, no picker; a Store install on a machine
+with portable state uses the existing `allowlist.json`/`layer.log`;
+Settings uninstall is clean. Gates: layer fmt + clippy `-D warnings`
+clean, 62 green (app 9, core 20, integration 22, golden 7,
+store_manifest 4). Next: ST3 `.github/workflows/store-msix.yml`.
+HISTORY 2026-12-28 (two entries).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is

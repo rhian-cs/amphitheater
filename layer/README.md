@@ -103,7 +103,9 @@ mirrored in `shared/src/layer.ts`). Two things make it work:
 
 - **The daemon takes a launch.** clap accepts one optional
   positional `[URL]`: the launch URL, recognized by ASCII
-  case-insensitive equality — never parsed, never logged raw (a
+  case-insensitive equality — also with the single trailing slash of
+  the canonical form Windows hands any handler it launches — never
+  parsed, never logged raw (a
   stranger's argument logs its length only; either way a plain
   start, logged `launch: started from the browser`). `serve()`
   binds the port BEFORE the engine starts, and a port already in
@@ -189,3 +191,59 @@ No environment variables needed (verified on Fedora 44: a ~3.9 MB
 .exe with the WASAPI engine linked). The CRT is linked statically
 (`.cargo/config.toml` + `/MT` for the C++): the .exe needs no VC++
 redistributable on the machine.
+
+## The Store package (ST2)
+
+The Windows daemon also ships as a Microsoft Store app (MSIX): the
+Store signs the package at publish, the one route Microsoft documents
+as never showing SmartScreen's "unrecognized app" warning. `store/`
+holds what the package is made of:
+
+- `AppxManifest.xml` — the package identity (public values; they sit
+  in every installed copy) and the `amphitheater://` declaration with
+  `Parameters="%1"`: Windows hands the daemon the launch URL as its
+  first argument, as the bare `.exe`'s own registration does. The
+  committed `Version` is a placeholder; `pack.ps1` stamps it.
+  `rescap3:MigrationProgIds` names the bare `.exe`'s key so Windows
+  hands the association to the package at install.
+- `assets/` — the three PNGs the manifest names, generated from the
+  brand logo by `tools/gen-store-assets.py` (pure stdlib, like the
+  tray icons).
+- `pack.ps1` — packs and signs on any Windows machine with the
+  Windows SDK installed, with no Microsoft account:
+
+      cd layer\store
+      .\pack.ps1 -Exe ..\target\x86_64-pc-windows-msvc\release\amphitheater-layer-app.exe -Version v0.6.2 -Install
+
+  `MakeAppx` packs, a self-signed certificate whose subject is the
+  manifest's `Publisher` signs (`signtool`, SHA-256, no timestamp),
+  and the output lands in `store\out\`: `AmphitheaterLayer-<version>.msix`
+  and the certificate's public half, `.cer`. `-Install` (an elevated
+  PowerShell) trusts the certificate in `LocalMachine\TrustedPeople`,
+  replaces any installed copy of the package and installs the new
+  one, then prints the launch line and the uninstall command.
+
+The signature is a test signature: it installs only where that
+certificate is trusted (the per-user `TrustedPeople` store is not
+enough — `0x800B0109`). The Store replaces it at publish, so there
+is nothing to protect — the private key stays in the packing user's
+`CurrentUser\My` store with no password. The version is the release
+tag plus `.0` (`v0.6.2` → `0.6.2.0`); every Store submission must be
+higher than the last one published.
+
+What the VM showed (Windows 10 22H2, 2026-12-28): a packaged copy
+registers nothing (`scheme: registration skipped — packaged app
+(MSIX)` in the log), and once the package is installed it handles
+`amphitheater://` whether or not a portable `.exe`'s key is still
+there, live or stale. The launch URL arrives as
+`amphitheater://audio-layer/`, the canonical form Windows hands any
+handler it launches (the portable `.exe` has logged the same
+27-byte argument since 2026-12-01), which `is_launch_url` accepts. A Store install
+on a machine where the portable `.exe` ran keeps using the existing
+`allowlist.json` and `layer.log` (AppData fall-through: a file that
+already exists is opened in place, not copied into the package's
+private folder).
+
+`core/tests/store_manifest.rs` keeps the manifest honest: identity
+values, the protocol name against `LAYER_LAUNCH_URL`, the executable
+name against the app's package name, the three icon sizes.

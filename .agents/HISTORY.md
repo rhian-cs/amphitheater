@@ -9073,3 +9073,133 @@ shows the skip; `amphitheater://` from a browser launches through
 the manifest). UNCOMMITTED on the branch, pending review. Next: ST2
 (`layer/store/`: `AppxManifest.xml` with the identity values, the
 assets, `pack.ps1`).
+
+## 2026-12-28 · ST2: the Store package — and the VM answers what the docs could not
+
+ST1 is committed as `6a0eba2`. ST2 adds the package itself, on
+`store-msix`, UNCOMMITTED pending review:
+
+- `layer/store/AppxManifest.xml` — the identity values, `Version`
+  stamped at pack time (committed `0.0.0.0`), `uap3:Protocol
+  Name="amphitheater" Parameters="%1"` (Microsoft documents
+  `Parameters` as supported for packaged full-trust apps: the daemon
+  gets the launch URL as its first argument, as with the bare
+  `.exe`'s own command), and `rescap3:MigrationProgIds` naming the
+  bare `.exe`'s key `amphitheater` — Microsoft's documented route
+  from an unpackaged app to its Store build ("How to transition
+  users from your web unpackaged app to Store packaged app").
+- `layer/store/assets/` — 44, 150 and 50 px PNGs from
+  `brand/icon-512.png` via `layer/tools/gen-store-assets.py` (imports
+  the tray-icon codec; pure stdlib; byte-identical on regeneration).
+- `layer/store/pack.ps1` — one script for the VM and CI: stage,
+  stamp, `MakeAppx pack /o`, a self-signed certificate with the
+  manifest's `Publisher` as subject (reused while valid, never a
+  `.pfx`, no password), `signtool sign /fd SHA256` with no timestamp,
+  `-Install` to trust and install.
+- `layer/core/tests/store_manifest.rs` — 4 rows pinning the
+  identity, the protocol name against `LAYER_LAUNCH_URL`, the
+  executable against the app's package name, `packagedClassicApp` /
+  `mediumIL` / `runFullTrust`, and the three icon sizes (IHDR read).
+- `layer/README.md` — "The Store package (ST2)".
+
+**The VM gate (run over `ssh windows-vm`, elevated; the maintainer
+installed the Windows SDK 10.0.26100.4188 with the direct
+`winsdksetup.exe /features + /quiet /norestart /ceip off` — the VM
+has no `winget`):**
+
+- `MakeAppx` accepted the manifest first time ("Package creation
+  succeeded") — the schema questions (uap3 `Parameters` inside
+  `uap:Extension`, `rescap3:MigrationProgIds` under `uap3:Protocol`,
+  the `uap10` attributes) are closed by the real validator. Offline
+  XSD validation was tried and dropped: the SDK's XSDs import by
+  namespace only, six component schemas live only inside
+  `AppxPackaging.dll`, and the regex facets need MSXML.
+- **Trust store:** with the certificate in `CurrentUser\TrustedPeople`
+  only, `Add-AppxPackage` fails `0x800B0109` ("the root certificate
+  … must be trusted"); `LocalMachine\TrustedPeople` installs, and
+  `Get-AuthenticodeSignature` then reads `Valid`. A Root-store import
+  is refused in a non-interactive session ("UI is not allowed").
+  So `-Install` needs an elevated PowerShell — the doc's
+  `LocalMachine` store is the right one; the plan's per-user store
+  was wrong.
+- **A packaged copy registers nothing:** three launches (AUMID,
+  URL, `Invoke-CommandInDesktopPackage`), three `WARN scheme:
+  registration skipped — packaged app (MSIX)` lines, the real key
+  untouched, the private hive (`UserClasses.dat`) empty at 8 KB.
+- **Both copies:** with the portable v0.6.1 `.exe` registered and
+  on disk, `amphitheater://audio-layer` from the desktop session
+  (ShellExecute, as a browser) started **the package** — no picker,
+  no `UserChoice` written, the classic key left as it was. With the
+  classic key pointing at a deleted exe (stale): the package. With
+  the classic key deleted: the package. After uninstall: the classic
+  handler again (the portable `.exe` started). So precedence on
+  Windows 10 22H2 is the package's, and nothing needs cleaning up
+  when the Store version installs over a portable one. What
+  `MigrationProgIds` itself contributed is unobservable — the
+  package wins with or without a classic key; it stays as the
+  documented mechanism. (The SimpMusic report of an HKCU command
+  shadowing the package did not reproduce.)
+- **State:** the packaged daemon wrote its startup lines into the
+  real `%APPDATA%\amphitheater-audio-layer\layer.log` — the file
+  existed, so Windows opened it in place ("no virtualization for
+  that file occurs", the 1903+ rule) and nothing landed under
+  `LocalCache`. An upgrader's allowlist carries over untouched; the
+  plan's "starts empty" was wrong. A fresh machine gets the private
+  folder.
+- **Uninstall** (Settings, by the maintainer): no registration for
+  any user, `%LOCALAPPDATA%\Packages\<PFN>` and the
+  `ActivatableClasses\Package` record gone; only an empty
+  `UrlAssociations\amphitheater` key remains (Windows' own cache).
+  Portable key, allowlist and log intact. The maintainer confirmed
+  on the desktop: the tray icon and its menu, and a browser launch
+  without a prompt that connects.
+- `pack.ps1` was corrected by the real thing: Windows PowerShell
+  5.1's parser found two syntax errors (`"$Exe:"` read as a scoped
+  variable; a static method with a positional argument in an
+  assignment), the runtime an empty `$PSScriptRoot` in a parameter
+  default, the tool lookup an x86/x64 tie, and my own post-signing
+  check was stricter than the installer (`Get-AuthenticodeSignature`
+  wants a trusted root; `Add-AppxPackage` is the gate). Final run:
+  exit 0 end to end.
+
+**The finding that outran the series — the launch URL's trailing
+slash.** The packaged launch arrived as `amphitheater://audio-layer/`
+and the daemon logged `launch: unrecognized argument ignored (27
+bytes)`. The portable `.exe`'s own log holds the same 27-byte line
+from 2026-12-01T17:06 — its first browser test — and no `launch:
+started from the browser` line has ever been written: Windows hands
+every handler it launches (browsers, Run, MSIX activation) the URI
+in canonical form, an empty path spelled `/`. The daemon has worked
+all along — the URL is inert by the 2026-12-01 ruling — but the
+launch log line never fired. Fix: `is_launch_url` accepts the
+constant with one optional trailing slash (`strip_suffix('/')`,
+then the same ASCII case-insensitive equality — still never parsed);
+unit rows gain the two canonical spellings and three new strangers
+(`//`, `/x`, `/x/`); the golden `launch_url` is unchanged (the page
+still navigates to the bare constant); no wire change. With the
+fixed build the VM logged `INFO launch: started from the browser`
+for the first time. README and CONTEXT now say what Windows does
+instead of "the bare `.exe` gets the string verbatim".
+
+Also for ST3: `runFullTrust` is the one restricted capability every
+packaged Win32 app needs, and Partner Center asks for a
+justification on the **Submission options** page at the first
+submission (not repeated on updates) — the checklist carries the
+wording. And a tooling lesson: over SSH, a line with an em dash in
+the VM's OEM code page turned `grep` "binary" and silently dropped
+every later line — three launches' worth of evidence — until the
+console spoke UTF-8 and `grep -a` came in.
+
+The VM after: SDK installed; `C:\Users\Azure\amphi-st\` holds the
+test `.exe` + `.sha256` and `store\out\` (`AmphitheaterLayer-0.6.2.0.msix`,
+`.cer`, the stage) — all deletable; the test certificate stays in
+`CurrentUser\My` with no trust anywhere; no daemon running; the
+portable registration and state exactly as found.
+
+Gates on the ST2 tree: `cargo fmt --check` clean, `cargo clippy
+--workspace --all-targets -- -D warnings` clean, 62 green (app 9,
+core 20, integration 22, golden 7, store_manifest 4), `cargo xwin
+build --release --features engine` fine. NOT run: the CI smoke test
+(ST3), the Partner Center upload. UNCOMMITTED, pending review. Next:
+ST3 (`.github/workflows/store-msix.yml`; its smoke test imports the
+`.cer` into `LocalMachine\TrustedPeople` on the runner).

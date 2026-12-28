@@ -66,10 +66,21 @@ pub const LAYER_LAUNCH_URL: &str = "amphitheater://audio-layer";
 ///
 /// An ASCII case-insensitive equality test and nothing else: the
 /// argument is web-page-controlled input, so it is never parsed and
-/// nothing is ever extracted from it — a trailing slash, a path, a
-/// query, the bare scheme are all strangers.
+/// nothing is ever extracted from it — a path, a query, the bare
+/// scheme are all strangers.
+///
+/// One spelling is accepted besides the constant itself: with a
+/// single trailing slash. That is what Windows hands a handler it
+/// launches — browsers, the Run dialog and MSIX activation alike —
+/// in the URI's canonical form, where an empty path is written `/`
+/// (`amphitheater://audio-layer/`; the VM's log has shown 27-byte
+/// launch arguments since 2026-12-01). Linux passes the browser's
+/// string verbatim. Still equality — one character is dropped,
+/// nothing is read into.
 pub fn is_launch_url(arg: &str) -> bool {
-    arg.eq_ignore_ascii_case(LAYER_LAUNCH_URL)
+    arg.strip_suffix('/')
+        .unwrap_or(arg)
+        .eq_ignore_ascii_case(LAYER_LAUNCH_URL)
 }
 
 /// The frame codec's sanity ceiling for channels; anything above is
@@ -320,12 +331,18 @@ mod tests {
         assert!(is_launch_url(LAYER_LAUNCH_URL));
         assert!(is_launch_url("AMPHITHEATER://Audio-Layer"));
 
+        // What Windows hands any handler it launches: the URI's
+        // canonical form, an empty path written as a single slash.
+        assert!(is_launch_url("amphitheater://audio-layer/"));
+        assert!(is_launch_url("AMPHITHEATER://Audio-Layer/"));
+
         // Everything else is a stranger's argument — matched by
         // equality, never parsed, so none of these can carry
         // anything in.
         for stranger in [
-            "amphitheater://audio-layer/",
+            "amphitheater://audio-layer//",
             "amphitheater://audio-layer/x",
+            "amphitheater://audio-layer/x/",
             "amphitheater://audio-layer?origin=https://amphi.example",
             "amphitheater://",
             "https://amphi.example/",

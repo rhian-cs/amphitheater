@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Microsoft Store package for the Windows daemon.
+
+  Identity values are public: they sit in every installed copy and in
+  the Store listing. Version is stamped by pack.ps1 (the release tag
+  plus .0); the value committed here is a placeholder.
+
+  Protocol: the daemon takes its launch URL as the first argument, so
+  Parameters="%1" - the same command line the bare .exe writes under
+  HKCU\Software\Classes. MigrationProgIds names that key: when this
+  package installs on a machine where the portable .exe registered the
+  scheme, Windows hands the association to the package (Microsoft's
+  documented route from an unpackaged app to its Store build).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:rescap3="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities/3"
+  IgnorableNamespaces="uap uap3 uap10 rescap rescap3">
+
+  <Identity
+    Name="RhianMoraes.Amphitheater"
+    Publisher="CN=890776BD-8F8B-4818-A6EE-7B04896CA83D"
+    Version="0.0.0.0"
+    ProcessorArchitecture="x64"/>
+
+  <Properties>
+    <DisplayName>Amphitheater Audio Layer</DisplayName>
+    <PublisherDisplayName>Rhian Moraes</PublisherDisplayName>
+    <Description>Tray companion for a self-hosted Amphitheater server: captures this PC's audio when an allowed Amphitheater page asks.</Description>
+    <Logo>assets\Logo.png</Logo>
+  </Properties>
+
+  <Resources>
+    <Resource Language="en-us"/>
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily
+      Name="Windows.Desktop"
+      MinVersion="10.0.19041.0"
+      MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+
+  <Applications>
+    <Application
+      Id="AmphitheaterLayer"
+      Executable="amphitheater-layer-app.exe"
+      EntryPoint="Windows.FullTrustApplication"
+      uap10:RuntimeBehavior="packagedClassicApp"
+      uap10:TrustLevel="mediumIL">
+      <uap:VisualElements
+        DisplayName="Amphitheater Audio Layer"
+        Description="Captures this PC's audio for an Amphitheater page you have allowed."
+        BackgroundColor="transparent"
+        Square150x150Logo="assets\Square150x150Logo.png"
+        Square44x44Logo="assets\Square44x44Logo.png"/>
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap3:Protocol Name="amphitheater" Parameters="%1">
+            <uap:DisplayName>Amphitheater</uap:DisplayName>
+            <rescap3:MigrationProgIds>
+              <rescap3:MigrationProgId>amphitheater</rescap3:MigrationProgId>
+            </rescap3:MigrationProgIds>
+          </uap3:Protocol>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

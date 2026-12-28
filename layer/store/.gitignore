@@ -1,0 +1,2 @@
+# pack.ps1's output: the test-signed .msix, the stage, the public .cer.
+out/
