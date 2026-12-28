@@ -885,6 +885,16 @@ test("a webcam share arrives as a live tile on another page", async ({
     )
     .toBeGreaterThanOrEqual(1);
 
+  // The camera is video only, so the viewer's tile carries no audio
+  // pair — no mute, no slider — while the picture controls stay.
+  const viewerTile = viewerPage.getByRole("list", { name: "Live streams" });
+
+  await expect(
+    viewerTile.getByRole("button", { name: "Mute" }),
+  ).toHaveCount(0);
+  await expect(viewerTile.getByRole("slider")).toHaveCount(0);
+  await expect(viewerTile.getByRole("button", { name: "Pin" })).toHaveCount(1);
+
   // Stopping from the own tile removes it on both sides.
   await page.getByRole("button", { name: "Stop sharing" }).click();
   await expect(tile).toHaveCount(0, { timeout: 10_000 });

@@ -624,8 +624,8 @@ describe("RoomStatus chat shells (task 13)", () => {
 
   it("keeps JoinedRoom mounted across a reconnect blip — videos, pins, audio, and stats survive", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
     ];
 
     const { rerender } = render(
@@ -684,6 +684,7 @@ describe("RoomStatus chat shells (task 13)", () => {
       peerId: "bbbb",
       shareId: "s-survives-restart",
       video: {} as MediaStreamTrack,
+      audio: {} as MediaStreamTrack,
       readStats: () => Promise.resolve({}),
     };
 

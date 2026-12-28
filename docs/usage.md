@@ -125,7 +125,8 @@ When nobody is sharing, the room says so, and anybody can start.
   you've interacted with the page (autoplay policy — a cold
   deep-link), the tile starts muted instead and one tap unmutes; the
   tap is the interaction the browser wanted. Each tile has its own
-  volume.
+  volume. A stream without sound — a webcam always is — has no mute
+  or volume at all; there is nothing to control.
 - **Fullscreen** takes over the monitor properly.
 - **Picture-in-picture** pops a share into a floating window, where
   the browser offers the feature.

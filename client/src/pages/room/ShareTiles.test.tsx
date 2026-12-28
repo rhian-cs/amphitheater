@@ -178,9 +178,9 @@ describe("ShareTiles", () => {
 
   it("multiple pins share the stage equally, the unpinned rest wait in the strip", () => {
     const shares: WatchedShare[] = [
-      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
-      { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
+      { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+      { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+      { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
     ];
 
     render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -540,8 +540,8 @@ describe("ShareTiles", () => {
   describe("remembered per-stream audio and stats across layout moves", () => {
     it("muting one stream then pinning another keeps the muted stream silent", () => {
       const shares: WatchedShare[] = [
-        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
       ];
 
       render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -567,8 +567,8 @@ describe("ShareTiles", () => {
 
     it("preserves custom volumes across pin, strip, unmute-from-strip, and unpin", () => {
       const shares: WatchedShare[] = [
-        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
       ];
 
       render(<ShareTiles shares={shares} nameOf={nameOf} />);
@@ -632,8 +632,8 @@ describe("ShareTiles", () => {
 
     it("keeps a muted stream silent when the pinned stream stops and layout falls back to grid", () => {
       const two: WatchedShare[] = [
-        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
       ];
 
       const { rerender } = render(<ShareTiles shares={two} nameOf={nameOf} />);
@@ -657,9 +657,9 @@ describe("ShareTiles", () => {
 
     it("keeps a stream muted when promoted from strip to stage", () => {
       const three: WatchedShare[] = [
-        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack },
-        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack },
-        { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s-bbbb", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "cccc", shareId: "s-cccc", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "dddd", shareId: "s-dddd", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
       ];
 
       render(<ShareTiles shares={three} nameOf={nameOf} />);
@@ -713,8 +713,8 @@ describe("ShareTiles", () => {
 
     it("tracks audio per stream when one sharer runs two concurrent streams (v7)", () => {
       const twoOfLynx: WatchedShare[] = [
-        { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack },
-        { peerId: "bbbb", shareId: "s2", video: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s1", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
+        { peerId: "bbbb", shareId: "s2", video: {} as MediaStreamTrack, audio: {} as MediaStreamTrack },
       ];
 
       render(<ShareTiles shares={twoOfLynx} nameOf={nameOf} />);
