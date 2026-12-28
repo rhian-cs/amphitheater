@@ -50,7 +50,10 @@ export default withMermaid({
       },
       {
         text: "Extras",
-        items: [{ text: "The Audio Layer", link: "/audio-layer" }],
+        items: [
+          { text: "The Audio Layer", link: "/audio-layer" },
+          { text: "Privacy", link: "/privacy" },
+        ],
       },
     ],
 

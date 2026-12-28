@@ -484,8 +484,8 @@ Parameters="%1"`, `rescap3:MigrationProgIds`; `assets/`;
 `is_launch_url` accepts the launch URL with one trailing slash —
 Windows hands every handler it launches the URI's canonical form
 (`amphitheater://audio-layer/`; the portable log has shown 27-byte
-launch arguments since 2026-12-01). ST3 IMPLEMENTED, UNCOMMITTED on
-the branch, pending review: `.github/workflows/store-msix.yml`
+launch arguments since 2026-12-01). ST3 COMMITTED `dfc0f7e`:
+`.github/workflows/store-msix.yml`
 (`workflow_run` on `release`, green runs only, + dispatch with a tag,
 empty = the latest release; one job `msix` on `windows-latest` =
 Server 2025 with the Windows SDK 10.0.26100.0 on the image and an
@@ -509,8 +509,26 @@ green (app 9, core 20, integration 22, golden 7, store_manifest 6 =
 manifest 4 + ASCII-only + shell/pins). NOT run: the dispatch itself
 — it needs the branch pushed (the maintainer's call); the runner has
 no audio device, and the daemon's exit paths are state dir / runtime
-/ bind only, so it should stay up. Next: the dispatch against
-`v0.6.1`, then ST4. HISTORY 2026-12-28 (three entries).**
+/ bind only, so it should stay up. ST4 IMPLEMENTED, UNCOMMITTED,
+pending the maintainer's wording: `docs/privacy.md` (135 lines,
+public-safe prose, dated 2026-12-28 — the short version; the Audio
+Layer app: what it reads, the two files under
+`%APPDATA%\amphitheater-audio-layer\`, the loopback-only listener and
+where the audio goes; the server: username-only accounts with the
+synthetic `@users.amphi.internal` email, scrypt hashes, the 7-day
+renewed `better-auth.session_token` cookie with IP + user agent on
+the session row, rooms without names, 14-day traffic counts, the
+request log, media never stored; what you control; GitHub Pages; the
+Store's aggregate counts; changes + the issue tracker as contact) and
+the VitePress "Extras" sidebar entry (`Privacy` → `/privacy`). Every
+claim was read off the code first (schema.ts, auth.ts, netHistory.ts,
+allowlist.rs, main.rs, the client's storage keys; no analytics or
+external host anywhere). Gates: `pnpm --filter @amphi/docs build`
+(dead links fail it) and `typecheck` clean, prettier clean, docs lint
+unchanged. NOT run: the live URL — `rhian-cs.github.io/amphitheater/privacy`
+exists only after the merge. Next: the maintainer approves the
+wording → commit; the dispatch against `v0.6.1` (the maintainer's
+push); ST5. HISTORY 2026-12-28 (four entries).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
@@ -860,8 +878,8 @@ This section keeps the internal notes.
   amd64-only for now. Prerequisites
   (maintainer, one-time): Docker Hub repo + access token, secrets
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
-- **Store pipeline** (`.github/workflows/store-msix.yml`, ST3, on the
-  `store-msix` branch, UNCOMMITTED): `workflow_run` on `release`
+- **Store pipeline** (`.github/workflows/store-msix.yml`, ST3,
+  COMMITTED `dfc0f7e` on the `store-msix` branch, not pushed): `workflow_run` on `release`
   (green runs only) or dispatch with a tag (empty = the latest
   release); one job `msix` on `windows-latest` (Server 2025: Windows
   SDK 10.0.26100.0 on the image, the job elevated, MSIX install

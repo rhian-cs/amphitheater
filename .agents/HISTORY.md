@@ -9288,3 +9288,57 @@ state intact, `amphi-st\` scratch deleted). Next: the dispatch on
 `v0.6.1` from the `store-msix` branch (the tag predates `layer/store/`,
 which is why the workflow checks out its own ref and only downloads
 the exe from the tag), then ST4.
+
+## 2026-12-28 · ST4: the privacy policy — read off the code, not written from memory
+
+ST3 is committed as `dfc0f7e`. ST4 adds `docs/privacy.md` and its
+VitePress sidebar entry (the "Extras" group, after The Audio Layer),
+UNCOMMITTED pending the maintainer's wording:
+
+- **Why Microsoft wants it:** Store policy 10.5.1 — a product that
+  accesses personal information must keep a privacy policy, the URL
+  goes in at submission, and "Desktop Bridge and Win32 products"
+  always need one. The policy must say what is read, collected and
+  sent, how it is used, stored and secured, to whom it is disclosed,
+  the user's controls and access routes, and it must stay current.
+  The page's sections follow that list in order so a reviewer at
+  Microsoft can tick them off.
+- **Every claim was checked in the source before it was written:**
+  `server/src/db/schema.ts` + `auth.ts` — Better Auth with the
+  username plugin; the `email` column is NOT NULL but the sign-up
+  hook fills it with `syntheticEmail()` (`<handle>@users.amphi.
+  internal`), so no address is ever asked for; password = scrypt
+  (better-auth 1.7.12 `crypto/password.mjs`); the cookie is
+  `better-auth.session_token`, HTTP-only, 7 days, renewed on use;
+  the session row stores `ip_address` and `user_agent`
+  (`ipAddress: headers ? getIP(headers…)` in the adapter); rooms
+  carry no user; `netHistory.ts` `RETENTION_MS = 14 days` of bytes
+  and peer counts; Fastify's default request log (method, path,
+  status, remoteAddress) and the admin's actions with the username.
+  `client/src/storage.ts`: three localStorage keys (display name,
+  shareAudio, shareProfile). The layer: `allowlist.json` + `layer.log`
+  under `%APPDATA%\amphitheater-audio-layer\`, the loopback listener
+  on 58823, no outbound socket anywhere in `layer/` (grep for
+  reqwest/ureq/TcpStream::connect: nothing). No analytics, telemetry
+  or external host in server, client, docs (grep: only example.com
+  test URLs). The docs site is GitHub Pages with VitePress's local
+  search.
+- **The page:** a short version; the Audio Layer app (what it reads,
+  what it stores, what it sends and to whom, how to erase it); the
+  server (accounts, sessions, rooms, network history, logs, media —
+  "relayed in memory, never written down"); what you control (the
+  tray menu, the folder; the Admin pane — no self-service deletion,
+  ask the operator; the browser's prompts); the docs on GitHub Pages;
+  the Store (Microsoft's terms; the developer sees aggregate counts
+  only); changes and contact (the issue tracker). Dated 2026-12-28;
+  no task numbers, no `.scratch` paths (the public-safe prose rule).
+  One honest sentence kept: the operator of a server could record
+  what reaches it, as with any call — the stock software does not.
+
+Gates: `pnpm --filter @amphi/docs build` clean (VitePress fails on a
+dead link; the sidebar entry resolves), docs `typecheck` clean,
+`prettier --check` clean on both files, `pnpm lint` unchanged (the
+pre-existing client warnings). NOT run: the live URL — the page
+exists on GitHub Pages only after the merge to `main`. Next: the
+maintainer's wording, the commit; the dispatch against `v0.6.1`;
+ST5 `docs/audio-layer.md`.
