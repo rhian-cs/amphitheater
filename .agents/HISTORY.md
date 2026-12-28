@@ -9203,3 +9203,88 @@ build --release --features engine` fine. NOT run: the CI smoke test
 (ST3), the Partner Center upload. UNCOMMITTED, pending review. Next:
 ST3 (`.github/workflows/store-msix.yml`; its smoke test imports the
 `.cer` into `LocalMachine\TrustedPeople` on the runner).
+
+## 2026-12-28 · ST3: the Store workflow — packaged from the release, smoked on the runner
+
+ST2 is committed as `5fa214f`. ST3 adds the pipeline that turns a
+published release into the Store package and proves it on a runner,
+UNCOMMITTED pending review:
+
+- `.github/workflows/store-msix.yml` — `workflow_run` on `release`
+  (green runs only: `if: … conclusion == 'success'`) and
+  `workflow_dispatch` with a `tag` input (empty: `gh release view`'s
+  latest). One job `msix` on `windows-latest`, `shell: powershell`
+  (Windows PowerShell 5.1 — what both scripts are written and
+  VM-tested for, and the Appx cmdlets' own shell), `permissions:
+  contents: read`, a `concurrency` group per tag, 30-minute timeout.
+  It never builds: `gh release download` fetches the release's
+  Windows `.exe` + `.sha256` into `RUNNER_TEMP`, `pack.ps1 -Install`
+  verifies, stamps, packs, signs and installs, `smoke.ps1` exercises
+  the package, an `if: always()` step removes it and untrusts the
+  certificate, a summary line carries the `.msix` SHA-256 into the
+  job summary, and `actions/upload-artifact` keeps `msix-<tag>`.
+  Every `${{ }}` sits in `env:`, never inside a `run:` block.
+- `layer/store/smoke.ps1` — against the installed package (by
+  `Identity Name`; AUMID, executable and the protocol are read from
+  the *installed* manifest): stops a leftover packaged daemon; starts
+  by AUMID (`explorer.exe shell:AppsFolder\…`), waits up to 30 s,
+  three seconds more, then reads the log **from the byte offset it
+  had before the start** and asserts `starting` and `packaged app
+  (MSIX)` (the ST1 rule, now asserted on every run) while the classic
+  `HKCU\Software\Classes\amphitheater` command is as before; stops it,
+  starts it through `amphitheater://audio-layer/`, asserts
+  `launch: started from the browser`; `Remove-AppxPackage` and
+  asserts it is gone. The log is looked up under the package's
+  `LocalCache\Roaming` first and the real `%APPDATA%` second, so a
+  clean runner and a machine with portable state both work.
+- `core/tests/store_manifest.rs` +2: the three files stay ASCII
+  (PS 5.1 reads a BOM-less script as ANSI); the workflow's default
+  shell is `powershell` with no `pwsh` step, it runs on Windows, and
+  every `uses:` is pinned to a 40-hex commit (audit L5). 64 green.
+- `layer/README.md` — "The Store workflow (ST3)".
+
+**Facts looked up before writing it:** `windows-latest` is Windows
+Server 2025 (build 26100) and its image lists the Windows SDK
+10.0.26100.0 — `MakeAppx` and `signtool` are there, no install step;
+Microsoft's "MSIX features and supported platforms" Server table
+gives Server 2022 native install/uninstall and "identity for packaged
+desktop apps"; a public workflow (olympus-coder `smoke.yml`) does the
+same self-signed → `LocalMachine\TrustedPeople` → `Add-AppxPackage`
+flow on `windows-latest`, which also says the runner job is
+elevated. `actions/upload-artifact` v7.0.2 = `cf430e03…`.
+
+**The rehearsal on the VM caught what no parser could.** The
+Windows PowerShell 5.1 parser (as for `pack.ps1`) found one error
+(`"$protocol://"` read as a scoped variable — `${protocol}://`), and
+all seven `run:` blocks parse. Then the run itself, in the desktop
+session through a scheduled task with `/IT`:
+1. `PropertyNotFoundException: 'Extensions'` — the protocol extension
+   is under `<Application><Extensions>`, not `<Package>`; now an
+   XPath on local names finds it wherever it sits.
+2. The bytes read "past" the offset were November's: `Get-LogFrom`
+   computed the length but never sought. (And `ReadAllLines` on the
+   open log throws a sharing violation — it opens without
+   `FileShare.Write`; `File.Open(…, ReadWrite)` is the right read.)
+3. A daemon from an aborted run held the port, and the next start
+   took BL1's quiet exit — correct daemon behavior, but a harness
+   must start clean: a leftover packaged daemon is stopped first.
+Then green end to end: skip line in the log, key unchanged, the URL
+start logged `launch: started from the browser`, package removed.
+The harness lesson: `Write-Host` output over SSH comes back as
+serialized information records — fetch the output file instead of
+filtering the stream.
+
+Gates on the ST3 tree: `cargo fmt --check` clean, `cargo clippy
+--workspace --all-targets -- -D warnings` clean, 64 green (app 9,
+core 20, integration 22, golden 7, store_manifest 6). NOT run: the
+dispatch itself — the workflow is not on the remote (a push is the
+maintainer's), so the gate "a dispatch against an existing tag
+produces the artifact and the smoke test passes" is still open; and
+the runner has no audio device (the daemon's only exit paths are
+state dir, runtime and bind, so it should stay up — the first run
+says). The VM after: as after ST2 (package unregistered, test
+certificate in `CurrentUser\My` trusted nowhere, portable key and
+state intact, `amphi-st\` scratch deleted). Next: the dispatch on
+`v0.6.1` from the `store-msix` branch (the tag predates `layer/store/`,
+which is why the workflow checks out its own ref and only downloads
+the exe from the tag), then ST4.

@@ -1,0 +1,158 @@
+# The Microsoft Store package for the Windows daemon. Runs after the
+# release workflow finishes green (workflow_run) or on dispatch with a
+# tag (default: the latest release). It never builds: it packages the
+# Windows .exe the release already published, so the Store copy and the
+# GitHub copy are the same bytes.
+#
+#   download the release .exe + .sha256  ->  layer/store/pack.ps1
+#   (stage, MakeAppx, a throwaway self-signed test signature, install
+#   on the runner)  ->  layer/store/smoke.ps1 (start, read the log,
+#   start through amphitheater://, remove)  ->  the .msix and .cer as
+#   an artifact.
+#
+# The maintainer uploads the .msix in Partner Center by hand; the Store
+# re-signs it, so the test certificate protects nothing and no secret
+# is involved here. Actions are pinned to full commit SHAs (audit L5);
+# the version comment after each SHA is the readable form.
+name: store-msix
+
+on:
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to package (v0.6.2). Empty means the latest release.
+        type: string
+        default: ""
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: store-msix-${{ inputs.tag || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # Windows PowerShell 5.1 - what pack.ps1 and smoke.ps1 are written
+    # and tested for, and the Appx cmdlets' own shell.
+    shell: powershell
+
+jobs:
+  msix:
+    # A release that did not finish green has nothing to package.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # Server 2025: the Windows SDK (10.0.26100.0) is on the image, the
+    # job runs elevated (pack.ps1 -Install needs that), and MSIX
+    # install and removal are supported.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # No ref given: on workflow_run this is the default branch's head,
+      # on a dispatch the dispatched branch - today's packaging recipe,
+      # applied to the released exe.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Which release
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          $tag = $env:INPUT_TAG
+          if (-not $tag) { $tag = $env:RUN_TAG }
+          if (-not $tag) {
+              $tag = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+              if ($LASTEXITCODE -ne 0) { throw "no latest release to package ($LASTEXITCODE)" }
+          }
+          # The Store version is four numbers: a pre-release tag cannot be packaged.
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "not a release tag (v0.6.2): '$tag'" }
+          "tag=$tag" | Out-File $env:GITHUB_OUTPUT -Append -Encoding ascii
+          Write-Host "packaging $tag"
+
+      - name: Download the released Windows exe
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'release'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --dir $dir --pattern 'amphitheater-layer-*-x86_64-windows.exe' --pattern 'amphitheater-layer-*-x86_64-windows.exe.sha256'
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed ($LASTEXITCODE)" }
+          $exe = Get-ChildItem $dir -Filter '*.exe' | Select-Object -First 1
+          if (-not $exe) { throw "release $env:RELEASE_TAG has no Windows exe" }
+          if (-not (Test-Path "$($exe.FullName).sha256")) { throw "release $env:RELEASE_TAG has no .sha256 beside its Windows exe" }
+          "exe=$($exe.FullName)" | Out-File $env:GITHUB_OUTPUT -Append -Encoding ascii
+          Get-ChildItem $dir | ForEach-Object { Write-Host "$($_.Name)  $($_.Length) bytes" }
+
+      # pack.ps1 verifies the .sha256, stamps the version from the tag,
+      # packs, signs with a certificate it creates for the runner's
+      # user, and (-Install) trusts it in LocalMachine\TrustedPeople and
+      # installs the package.
+      - name: Pack, sign, install
+        env:
+          EXE: ${{ steps.download.outputs.exe }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: layer/store/pack.ps1 -Exe $env:EXE -Version $env:RELEASE_TAG -Install
+
+      - name: Identity
+        id: identity
+        run: |
+          $name = ([xml](Get-Content layer/store/AppxManifest.xml -Raw)).Package.Identity.Name
+          "name=$name" | Out-File $env:GITHUB_OUTPUT -Append -Encoding ascii
+          Write-Host "identity: $name"
+
+      - name: Smoke test the installed package
+        env:
+          NAME: ${{ steps.identity.outputs.name }}
+        run: layer/store/smoke.ps1 -Name $env:NAME
+
+      # The runner is thrown away, but an uninstall that works is part
+      # of what a run shows; and a failed smoke test must not leave a
+      # half-installed package behind as the only evidence.
+      - name: Remove the package and the test certificate's trust
+        if: always()
+        env:
+          NAME: ${{ steps.identity.outputs.name }}
+        run: |
+          if ($env:NAME) {
+              Get-AppxPackage -Name $env:NAME | Remove-AppxPackage -ErrorAction SilentlyContinue
+          }
+          Get-ChildItem layer/store/out -Filter '*.cer' -ErrorAction SilentlyContinue | ForEach-Object {
+              $thumbprint = (New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 $_.FullName).Thumbprint
+              Remove-Item "Cert:\LocalMachine\TrustedPeople\$thumbprint" -ErrorAction SilentlyContinue
+              Remove-Item "Cert:\CurrentUser\My\$thumbprint" -ErrorAction SilentlyContinue
+              Write-Host "untrusted: $thumbprint"
+          }
+
+      - name: Summary
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          $msix = Get-ChildItem layer/store/out -Filter '*.msix' | Select-Object -First 1
+          $hash = (Get-FileHash $msix.FullName -Algorithm SHA256).Hash.ToLower()
+          $lines = @(
+              "# Store package $env:RELEASE_TAG",
+              '',
+              '| File | SHA256 | Size |',
+              '| --- | --- | --- |',
+              ('| {0} | `{1}` | {2:N1} MB |' -f $msix.Name, $hash, ($msix.Length / 1MB)),
+              '',
+              'Upload the .msix on the submission''s Packages page in Partner Center; the Store re-signs it. The .cer only matters for installing this exact build somewhere else.'
+          )
+          $text = ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+          [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text, (New-Object System.Text.UTF8Encoding $false))
+
+      - name: Keep the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msix-${{ steps.tag.outputs.tag }}
+          path: |
+            layer/store/out/*.msix
+            layer/store/out/*.cer
+          if-no-files-found: error

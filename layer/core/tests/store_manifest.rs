@@ -5,7 +5,10 @@
 //! manifest nobody notices drifting: a scheme spelled one way in code
 //! and another in the package is a browser launch that silently opens
 //! nothing. Pure std — the file is ours and small, so a scan beats an
-//! XML dependency.
+//! XML dependency. The same file holds the packaging scripts and the
+//! workflow to the two rules a test can check: Windows PowerShell
+//! 5.1 reads a BOM-less script as ANSI, so they stay ASCII; and the
+//! workflow runs them under the shell they were tested on.
 
 use amphitheater_layer_core::LAYER_LAUNCH_URL;
 
@@ -161,4 +164,73 @@ fn icons_exist_at_their_declared_sizes() {
         (150, 150)
     );
     assert_eq!(png_size(&text("Logo")), (50, 50));
+}
+
+/// A file's bytes, relative to `store/`.
+fn bytes_at(path: &str) -> Vec<u8> {
+    let full = format!("{STORE_DIR}/{path}");
+    std::fs::read(&full).unwrap_or_else(|err| panic!("read {full}: {err}"))
+}
+
+#[test]
+fn windows_powershell_files_stay_ascii() {
+    // Windows PowerShell 5.1 reads a script without a BOM as the
+    // machine's ANSI code page, and a workflow `run` block becomes a
+    // script of that kind: one em dash in a message and the shell sees
+    // bytes nobody wrote. pack.ps1 was written under this rule;
+    // smoke.ps1 and the workflow are held to it.
+    for file in [
+        "pack.ps1",
+        "smoke.ps1",
+        "../../.github/workflows/store-msix.yml",
+    ] {
+        let bytes = bytes_at(file);
+        let offender = bytes.iter().position(|byte| !byte.is_ascii());
+        assert!(
+            offender.is_none(),
+            "{file} must stay ASCII-only for Windows PowerShell 5.1; first non-ASCII byte at {offender:?}"
+        );
+    }
+}
+
+#[test]
+fn the_workflow_runs_the_shell_the_scripts_were_tested_on() {
+    // Both scripts were written and run under Windows PowerShell 5.1 —
+    // the Appx cmdlets' own shell; under pwsh 7 they would be
+    // unvalidated. And an MSIX job only makes sense on Windows.
+    let workflow = String::from_utf8(bytes_at("../../.github/workflows/store-msix.yml"))
+        .expect("ASCII: the test above holds it to that");
+    assert!(
+        workflow.contains("shell: powershell"),
+        "the job's default shell must be Windows PowerShell 5.1"
+    );
+    assert!(
+        !workflow.contains("shell: pwsh"),
+        "no step may switch to pwsh"
+    );
+    assert!(workflow.contains("runs-on: windows-"));
+
+    // Audit L5: a mutable tag (v4, ...) can be repointed upstream; a
+    // commit SHA makes that a visible diff. The other workflows hold
+    // to the same rule by hand.
+    let mut pinned = 0;
+    for line in workflow.lines() {
+        let Some(at) = line.find("uses:") else {
+            continue;
+        };
+        let action = line[at + "uses:".len()..].trim_start();
+        let Some((_, pin)) = action.split_once('@') else {
+            panic!("{action} is not pinned to a commit");
+        };
+        let pin = pin.split_whitespace().next().unwrap_or_default();
+        assert!(
+            pin.len() == 40 && pin.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{action} pins to {pin}, not a full commit SHA"
+        );
+        pinned += 1;
+    }
+    assert!(
+        pinned >= 2,
+        "the checkout and the upload, at least: {pinned} pinned uses"
+    );
 }

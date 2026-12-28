@@ -475,26 +475,42 @@ certificate (D3), `packagedClassicApp` (D4), 0.6.2 if in time else
 0.6.3 (D5), the privacy policy as a docs page (D6). ST1 COMMITTED
 `6a0eba2`: a packaged copy registers nothing — `ensure_registered`
 asks `GetCurrentPackageFullName` before any registry read and logs
-`Skipped`. ST2 IMPLEMENTED, UNCOMMITTED on the branch, pending
-review: `layer/store/` (`AppxManifest.xml` with the identity values,
-`uap3:Protocol Parameters="%1"` and `rescap3:MigrationProgIds`;
-`assets/` from `layer/tools/gen-store-assets.py`; `pack.ps1` — its
-`-Install` needs an elevated PowerShell and
-`LocalMachine\TrustedPeople`), `core/tests/store_manifest.rs` (4
-rows), the README section, and one code change the VM forced:
+`Skipped`. ST2 COMMITTED `5fa214f`: `layer/store/`
+(`AppxManifest.xml` with the identity values, `uap3:Protocol
+Parameters="%1"`, `rescap3:MigrationProgIds`; `assets/`;
+`pack.ps1` — `-Install` needs an elevated PowerShell and
+`LocalMachine\TrustedPeople`), `layer/tools/gen-store-assets.py`,
+`core/tests/store_manifest.rs`, and one code change the VM forced:
 `is_launch_url` accepts the launch URL with one trailing slash —
 Windows hands every handler it launches the URI's canonical form
 (`amphitheater://audio-layer/`; the portable log has shown 27-byte
-launch arguments since 2026-12-01). VM gate run 2026-12-28 over SSH
-(`.scratch/STORE-MSIX.md`, "What the VM showed"): manifest accepted
-by MakeAppx; packaged starts log the skip and write nothing; with
-both copies registered the package handles `amphitheater://`, live
-or stale classic key alike, no picker; a Store install on a machine
-with portable state uses the existing `allowlist.json`/`layer.log`;
-Settings uninstall is clean. Gates: layer fmt + clippy `-D warnings`
-clean, 62 green (app 9, core 20, integration 22, golden 7,
-store_manifest 4). Next: ST3 `.github/workflows/store-msix.yml`.
-HISTORY 2026-12-28 (two entries).**
+launch arguments since 2026-12-01). ST3 IMPLEMENTED, UNCOMMITTED on
+the branch, pending review: `.github/workflows/store-msix.yml`
+(`workflow_run` on `release`, green runs only, + dispatch with a tag,
+empty = the latest release; one job `msix` on `windows-latest` =
+Server 2025 with the Windows SDK 10.0.26100.0 on the image and an
+elevated job; downloads the release's `.exe` + `.sha256`, never
+builds; `pack.ps1 -Install`, `smoke.ps1 -Name <Identity Name read
+from the manifest>`, untrust + remove with `if: always()`, a job
+summary with the `.msix` SHA-256, artifact `msix-<tag>`; shell
+`powershell` = 5.1, the scripts' shell; checkout v7.0.1 and
+upload-artifact v7.0.2 `cf430e03…` pinned) and
+`layer/store/smoke.ps1` (stops a leftover packaged daemon; starts the
+installed copy by AUMID, alive 3 s, the log since the byte offset
+says `packaged app (MSIX)` and the classic key is unchanged; starts
+it through `amphitheater://audio-layer/` → `launch: started from
+the browser`; `Remove-AppxPackage`; the protocol extension is under
+`<Application><Extensions>` — found by XPath on local names). VM
+evidence 2026-12-28 (`.scratch/STORE-MSIX.md`, "What the VM showed"):
+ST2's rows all green, and the smoke passed end to end from the
+desktop session (a scheduled task with `/IT`; session 0 cannot
+activate an app). Gates: layer fmt + clippy `-D warnings` clean, 64
+green (app 9, core 20, integration 22, golden 7, store_manifest 6 =
+manifest 4 + ASCII-only + shell/pins). NOT run: the dispatch itself
+— it needs the branch pushed (the maintainer's call); the runner has
+no audio device, and the daemon's exit paths are state dir / runtime
+/ bind only, so it should stay up. Next: the dispatch against
+`v0.6.1`, then ST4. HISTORY 2026-12-28 (three entries).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
@@ -844,6 +860,24 @@ This section keeps the internal notes.
   amd64-only for now. Prerequisites
   (maintainer, one-time): Docker Hub repo + access token, secrets
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
+- **Store pipeline** (`.github/workflows/store-msix.yml`, ST3, on the
+  `store-msix` branch, UNCOMMITTED): `workflow_run` on `release`
+  (green runs only) or dispatch with a tag (empty = the latest
+  release); one job `msix` on `windows-latest` (Server 2025: Windows
+  SDK 10.0.26100.0 on the image, the job elevated, MSIX install
+  supported); shell `powershell` = Windows PowerShell 5.1, the
+  scripts' shell. Downloads the release's Windows `.exe` + `.sha256`
+  (`gh release download`; it never builds), `pack.ps1 -Install`,
+  `smoke.ps1 -Name <Identity Name, read from the manifest>` (start by
+  AUMID → alive 3 s → the log since the offset says
+  `packaged app (MSIX)`, classic key unchanged; start through
+  `amphitheater://audio-layer/` → `launch: started from the browser`;
+  `Remove-AppxPackage`), then untrust + remove under `if: always()`,
+  a job summary with the `.msix` SHA-256, and the artifact
+  `msix-<tag>` (`.msix` + `.cer`). Checkout v7.0.1 and
+  upload-artifact v7.0.2 pinned by SHA; `core/tests/store_manifest.rs`
+  holds the three files to ASCII, the shell, and the pins. The
+  Partner Center upload after it is manual (D2).
 - **Container verification (reusable recipe)**: run the image with host
   networking on the e2e port (`PORT=4318`, narrow RTC range,
   `AMPHI_MEDIA_ANNOUNCED_IPS=127.0.0.1`, throwaway secret) and

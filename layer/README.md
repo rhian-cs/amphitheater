@@ -247,3 +247,41 @@ private folder).
 `core/tests/store_manifest.rs` keeps the manifest honest: identity
 values, the protocol name against `LAYER_LAUNCH_URL`, the executable
 name against the app's package name, the three icon sizes.
+
+## The Store workflow (ST3)
+
+`.github/workflows/store-msix.yml` packages a **published** release for
+the Store; it never builds. It runs after the `release` workflow
+finishes green (`workflow_run`) or on dispatch with a tag (empty: the
+latest release), on `windows-latest` — Server 2025, the Windows SDK on
+the image, the job elevated. One job, `msix`:
+
+- `gh release download` fetches the release's Windows `.exe` and its
+  `.sha256`; `pack.ps1 -Install` verifies the checksum, stamps the
+  version from the tag, packs, signs with a certificate it creates for
+  the runner's user, and installs the package.
+- `smoke.ps1` exercises the installed copy from the runner's desktop
+  session: starts it by its AUMID, waits three seconds, and asserts
+  the log written since says `packaged app (MSIX)` — the copy
+  registered nothing — with the classic `HKCU` key as it was; starts
+  it through `amphitheater://audio-layer/` and asserts
+  `launch: started from the browser`; then removes it and asserts the
+  registration is gone. The log is read from the byte offset it had
+  before each start, so a machine with portable state (the real
+  `%APPDATA%` log) and a clean one (the package's private copy) both
+  work. A packaged daemon left over from an aborted run is stopped
+  first: it would make the next start the quiet "port in use" exit.
+- The `.msix` and `.cer` are uploaded as `msix-<tag>`, with the
+  package's SHA-256 in the job summary. The upload to Partner Center
+  is manual; the Store re-signs the package.
+
+Both scripts and the workflow are ASCII-only: Windows PowerShell 5.1
+— the job's shell, and the Appx cmdlets' own — reads a script without
+a BOM as the machine's ANSI code page. `core/tests/store_manifest.rs`
+holds them to that, and to the pinned actions.
+
+To try a package on a Windows machine: `pack.ps1 -Install`, then
+`smoke.ps1 -Name RhianMoraes.Amphitheater` from a desktop session (it
+removes the package at the end; `-Keep` leaves it installed). Over
+SSH the session has no shell to activate the app — run the smoke
+through a scheduled task created with `/IT` instead.
