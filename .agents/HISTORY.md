@@ -8846,3 +8846,62 @@ is byte-identical to `376f50d`'s. Prepared on `main` in
 `main-worktree` (where the 0.5.1 and 0.6.0 release commits were made
 — the reflog says so). Tag `v0.6.1` + push at the maintainer's
 explicit request (2026-12-27).
+
+## 2026-12-27 · release-pins: release.yml's five actions leave Node 20
+
+The v0.6.1 release run (`52196850183`) was green with a warning on
+every job: "Node.js 20 is deprecated. The following actions target
+Node.js 20 but are being forced to run on Node.js 24" — `checks`
+(checkout v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0),
+`docker` (checkout, docker/login-action v3.7.0,
+docker/build-push-action v6.19.2), `layer` (checkout). Five distinct
+actions, not three — the per-job lists are all in `gh run view`; my
+first read saw only its tail. GitHub's timeline, from their
+changelog: Node 20 EOL April 2026; runners defaulted to Node 24 on
+2026-06-16; Node 20 removed from the runners on 2026-09-23. Past
+that date a `node20`-declared action is simply launched on Node 24 —
+the run proves it for all five — so nothing is broken; the slice is
+for the untested combination (the old versions never ran on Node 24
+for their authors; the majors where the fixes land are the new
+ones), for the frozen old versions, and for the signal-to-noise of a
+warning on every release.
+
+PG2 (`a9141cd`) had left release.yml as "a slice of its own": its
+gate was the smoke run from the branch, and release.yml triggers only
+on `v*` tags — no way to run it without cutting a release, and it
+builds the image people pull. This is that slice: branch
+`release-pins`, worktree `release-pins/`, off `9c1af9d`, created per
+the folder recipe (worktree, `.scratch` link, submodule at the same
+`d39b7e7` pin). Seven `uses:` lines, SHA and version comment moved
+together: actions/checkout v4.4.0 → v7.0.1 ×3,
+pnpm/action-setup v4.3.0 → v6.1.1, actions/setup-node v4.4.0 →
+v7.2.0 — the three identical, SHA for SHA, to docs.yml's pins, so
+PG2's review of their majors stands (same inputs: `cache: pnpm`,
+`packageManager`, no `pull_request_target`); docker/login-action
+v3.7.0 → v4.8.0 (`8aa5831`), docker/build-push-action v6.19.2 →
+v7.4.0 (`c3c9e26`) — each SHA resolved live from its tag. The two
+docker majors read for this job: v4.0.0 is Node 24 + ESM + deps (the
+v4.x minors add the Docker Hub OIDC flow and ECR tweaks; username +
+password is untouched); v7.0.0 is Node 24 + ESM + deps, minus the
+deprecated `DOCKER_BUILD_NO_SUMMARY` and
+`DOCKER_BUILD_EXPORT_RETENTION_DAYS` envs and the legacy export-build
+summary — none used here (`context: .`, `push: true`, `tags:`);
+v7.1–v7.4 are git-context queries, an error helper, a
+metadata-injection guard, deps. `dtolnay/rust-toolchain` left as is:
+composite, no Node; its `# v1` is a branch that has moved on since
+the pin (tip `d915a31`), a separate call.
+
+Gates on the slice tree, PG2's: YAML parses (jobs checks, docker,
+layer; trigger `push`); 8 `uses:`, zero non-SHA, every one with a
+version comment; each of the five re-resolved from its tag after the
+edit and `runs.using: node24` at the pinned commit (read from
+action.yml there); prettier clean on release.yml; CONTEXT's six and
+HISTORY's 51 pre-existing hunks the same; `actionlint` is not
+installed and was not installed — no source touched, so the 0.6.1
+gates stand. The real gate is the next tag: a misbehaving docker job
+would leave that release with binaries but no image (the `layer` job
+is a sibling, not a dependent), and a re-run uses the workflow at the
+tagged commit — the fix would be a tag re-point (v0.4.0's precedent)
+or a patch. UNCOMMITTED on the branch at the maintainer's request
+(2026-12-27); commit, merge and when it meets a tag are the
+maintainer's.

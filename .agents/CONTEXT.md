@@ -417,6 +417,37 @@ waits on a Playwright browser binary). The flip above is done — repo
 public, history kept (D2), old release assets kept (D2b); what
 remains of that checklist is the first public tag and the trademark
 search, the maintainer's. HISTORY 2026-12-27.**
+**2026-12-27: release-pins (branch `release-pins`, worktree
+`release-pins/`, off `9c1af9d`; no plan doc — one slice) — the five
+JavaScript actions in `.github/workflows/release.yml` move to their
+node24 majors, each SHA resolved live from its tag: actions/checkout
+v4.4.0 → v7.0.1 (×3; the SHA docs.yml already runs), pnpm/action-setup
+v4.3.0 → v6.1.1, actions/setup-node v4.4.0 → v7.2.0 (both also
+docs.yml's), docker/login-action v3.7.0 → v4.8.0, docker/build-push-
+action v6.19.2 → v7.4.0. Why now: GitHub removed Node 20 from the
+runners on 2026-09-23; a `node20` action is launched on Node 24 with
+a warning on every run — the v0.6.1 release run carried it on all
+three jobs (checks: three actions; docker: checkout + both docker
+ones; layer: checkout) and stayed green. The crossed majors read
+against this workflow's inputs: checkout v6's persisted-credentials
+file is read by nothing here (`gh` takes `github.token` by env), the
+v5/v6/v7 `allow-unsafe-pr-checkout` guard is `pull_request`-only;
+login v4's Docker Hub OIDC is a new opt-in flow, username + password
+unchanged; build-push v7 drops two `DOCKER_BUILD_*` envs and the
+legacy export-build summary, none used (`context: .`, `push: true`,
+`tags:` only). `dtolnay/rust-toolchain` untouched: a composite action
+(no Node runtime), pinned to a since-passed commit of the moving `v1`
+branch (tip now `d915a31`) — advancing it is a separate call; the
+toolchain itself is pinned exactly (`1.98.1`). Gates: YAML parses; 8
+`uses:`, all full-SHA with version comments; each of the five
+re-resolved from its tag after the edit and `runs.using: node24` at
+the pinned commit; prettier clean on release.yml; no source touched,
+so the 0.6.1 gates stand. The real gate is the next tag —
+release.yml has no dispatch trigger and builds the image people pull;
+a misbehaving docker job would leave the next release with binaries
+but no image (the `layer` job is a sibling), fixed by a tag re-point
+or a patch. UNCOMMITTED on the branch; merge and the order of the
+next tag are the maintainer's. HISTORY 2026-12-27.**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
