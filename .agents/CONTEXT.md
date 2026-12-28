@@ -193,14 +193,14 @@ job's Windows asset is the bare versioned exe + sha256 (zip
 dropped after the SmartScreen/Chrome flags). No protocol,
 client, or server change. All packages at 0.3.3 (layer Cargo
 its own 0.1.0).**
-Gate counts at last full run (v0.6.0 release tree, 2026-12-26):
-server 223, client 620 (560 at v0.5.1; +60 for the webcam series —
-`cameraCapture`/`useCameraPreview` WC1, the pipeline tests WC2, the
-dialog tests WC3, and test copy churn), typecheck + lint green (six
-pre-existing warnings, 0 errors), client + server build green;
-browser e2e 18/18 (re-run on this tree, after `afdbe48` made the
-no-camera path machine-independent); layer untouched (57 green at
-`010812a`).
+Gate counts at last full run (v0.6.1 release tree, 2026-12-27):
+server 223, client 692 (620 at v0.6.0; +72 for the app-audio worklet
+series — the 43-test characterization suite AW1 and the 28 module
+tests AW2–AW4 — and +1 for the Settings probe guard), typecheck +
+lint green (six pre-existing warnings, 0 errors), client + server +
+docs build green; browser e2e 18/18 (re-run on this tree); layer
+fmt/clippy `-D warnings` clean, 57 green (re-run on this tree — the
+layer moved under OSS1–OSS4 since v0.6.0).
 **2026-12-26, webcam series WC4 tree (branch `webcam`):** server 223,
 client 620 (560 + 15 WC1 + 5 WC2 + 15 WC3 dialog tests + 25 of test
 copy churn), typecheck + lint green (six pre-existing warnings, 0
@@ -380,6 +380,23 @@ a tab opened on 0.5.1 keeps working across the upgrade. WC5 (the
 share's `source` on the wire) declined. All six package.jsons at
 0.6.0; layer Cargo its own 0.2.0. Notes at
 `.github/release-notes/v0.6.0.md`.**
+**v0.6.1 released 2026-12-27 — the first public release: everything
+since v0.6.0, none of it on the wire. Per-app audio steadied (the AW
+series: the worklet ours, a 40 ms playout cushion under a drift
+controller, the ITU-R BS.775 surround downmix), the Settings probe
+race closed (`5f6902e`), MIT and the public repo (the OSS series),
+and the docs site on Pages (DOCS-PAGES). Nothing under `server/` or
+`shared/` changed but the `license` field and the regenerated
+`THIRD_PARTY_NOTICES.txt`; no wire or protocol change (still v7;
+layer protocol still 1) — a tab opened on 0.6.0 keeps working
+across the upgrade. The bump moves a generated file: the server's
+notices list `@amphi/shared@<version>`, so `pnpm run licenses` ran in
+the release commit (one line — `licenses:check` would otherwise fail
+the release `checks` job). All six package.jsons at 0.6.1; layer
+Cargo its own 0.2.0 (the 0.6.1 daemon binaries are v0.6.0's engine,
+built from the submodule, with the notice beside them). Notes at
+`.github/release-notes/v0.6.1.md` — flip checklist step 6: they
+name MIT and the MIT engine, and OSS3's notice rides along.**
 **2026-12-27: app-audio-worklet series (AW, plan at `.scratch/APP-AUDIO-WORKLET.md`; branch `app-audio-worklet`, worktree `app-audio-worklet/`, off `04d59b9`) — AW1 (the harness `testing/audioWorklet.ts` + the 36-test characterization suite `media/appAudioWorklet.test.ts`, green on the byte-identical vendored worklet) COMMITTED `d1b58aa`. AW2 (the rewrite: `public/app-audio/{ring,downmix,source,processor}.js`, the entry as glue registering `amphitheater-app-audio`, `appAudio.ts`'s name, test 33 flipped, `media/appAudioModules.test.ts` +19) implemented, COMMITTED `9144785`. AW3 (the surround downmix, AW-D1) COMMITTED `e5d0fec`; the Firefox row's records `1e9490c` (Playwright Firefox 1543 installed with approval; headless against the served build, every number matching Chromium — once the port message is allowed to land before the offline render starts; Firefox's `OfflineAudioContext` begins rendering before a just-posted message is dispatched, a harness artifact, not the worklet's). AW-D2 RULED yes (40 ms, the proportional controller) and the stale unit fixed: AW4 (`source.js`'s gate + controller, `processor.js`'s `STALE_AFTER = 10` and `targetMs`, the entry forwarding it, the harness's source type; tests 41–43 new, 30–32 flipped, 34/34b rewritten, the AW1 suite on `targetMs: 0`; five module tests for the gate and controller) implemented, UNCOMMITTED, pending review. Gates on the AW4 tree: client 691 (620 + 43 + 28), typecheck + lint green; both engines, live against the served build, identical to the frame: the gate holds exactly 1920 frames (40 ms), the controller sheds a 1 s one-shot's excess at the cap. NOT run: the 5.1/7.1 endpoint row (PipeWire stereo here — unit-level only, the checklist says so) and the manual per-app capture rows (the maintainer's). Open at the close of AW4: the cushion's limit (a 50 ms stall breaks through 16 of 21 phases — a bigger target is the only answer if that matters); the plan's −2.42 dB roll-off is really −1.49 dB (`sinc²`); version, tag and the merge to `main` (now at `c86c7a8` with OSS1–OSS3; this branch is off `04d59b9`) are the maintainer's. HISTORY 2026-12-27.**
 **2026-12-27: open-source series (OSS, plan at `.scratch/OPEN-SOURCE.md`; branch `open-source`, worktree `open-source/`, off `04d59b9`, rebased onto `main` after AW landed) — OSS1 COMMITTED `f2afb93` (the layer: the git submodule `layer/vendor/bnuuy-audio-capture` replaces the six vendored files + `ATTRIBUTION.md`; the shim moves to `layer/app/ffi/engine_ffi.{h,cpp}` as our C ABI; `build.rs` names the fix for an empty submodule). OSS2 `61161ae` (D5: our identifiers lose the private project's name — `BnuuyEngine`, `Bnuuy*Cb`, `bnuuy_engine_*`, `bnuuy_*_cb_t`, `BNUUY_ENGINE_FFI_H_`; a pure rename, verified line for line). OSS3 `c86c7a8` (the release `layer` job checks out the submodule and generates `THIRD_PARTY_NOTICES.txt` from its LICENSE + the pinned commit, into the Linux tar and beside the exe). OSS1–3 fast-forwarded onto `main` (`04d59b9 → c86c7a8`). OSS4 `9d06cf8` (D1: MIT — root `LICENSE`, `"license": "MIT"` in six manifests, README License section; `docs/audio-layer.md` drops the sign-in sentence) + addendum `5bbdc88` (the Cargo workspace: `license = "MIT"`, both crates inherit) + fix-up `376f50d` (the holder is Rhian Moraes; the exe's `LegalCopyright` follows). Also `fd249ba` — the server's `THIRD_PARTY_NOTICES.txt` regenerated after a three-month drift, with a three-legged guard (`pnpm run licenses:check`, the release `checks` job, AGENTS.md §3). OSS5 (this slice) — the rules stop encoding the old gate: AGENTS.md §5/§9 and the "Attribution & licensing situation" section below rewritten to the MIT truth; rule 5 retired. Nothing pushed; the flip (repo public, D2/D2b; first public tag; Pages URL in the README) is the maintainer's — the ordered checklist is the plan's last section.**
 **2026-12-27: docs → GitHub Pages (DOCS-PAGES, plan at
@@ -443,12 +460,11 @@ list below lost it). Merge and version are the maintainer's call.**
 Plan at `.scratch/CHAT.md`.
 Outstanding manual capture rows:
 `.scratch/CAPTURE-CHECKLIST.md` (new: taskbar brand-icon check). Human
-queue (maintainer): trademark search; the first public release tag
-(the flip itself is done — repo public 2026-12-27, old release assets
-kept, the Pages URL in the README; nothing license-related gates it
-any more, OSS5 2026-12-27; the ordered checklist is the last section
-of `.scratch/OPEN-SOURCE.md`); a courtesy message to the upstream
-author (D2) — nice to have, not a gate.
+queue (maintainer): trademark search; a courtesy message to the
+upstream author (D2) — nice to have, not a gate. The first public
+release tag is v0.6.1 (2026-12-27 — the flip checklist's step 6; the
+flip itself is done: repo public, old release assets kept, the Pages
+URL in the README; nothing license-related gates any more, OSS5).
 Publishing home
 settled for v0.1.0 — see Deployment + Attribution.
 

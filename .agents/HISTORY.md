@@ -8801,3 +8801,48 @@ empty outside dated history; prettier clean on `README.md`; CONTEXT's
 seven pre-existing hunks are the same seven; HISTORY's 56 the same
 56; no codespan of mine crosses a line. On `main` (the maintainer's
 call — no branch), unpushed.
+
+## 2026-12-27 · v0.6.1 released: steady per-app audio, and the first public release
+
+A maintenance release — everything since the v0.6.0 tag (`04d59b9`),
+none of it on the wire — and the first release from the public
+repository (the OPEN-SOURCE flip checklist's step 6: the curated
+notes name MIT and the MIT engine, and OSS3's notice rides along).
+It carries the app-audio worklet series (AW1 `d1b58aa`, AW2
+`9144785`, AW3 `e5d0fec`, the Firefox row `1e9490c`, AW4 `fa880cd`;
+on `main` as `c864eb3`), the Settings probe race (`5f6902e`), the
+open-source series (OSS1 `f2afb93`, OSS2 `61161ae`, OSS3 `c86c7a8`,
+OSS4 `9d06cf8` + addendum `5bbdc88` + the notices guard `fd249ba` +
+fix-up `376f50d`, OSS5 `c2f3709`) and the docs site (DOCS-PAGES PG1
+`20a414f`, PG2 `a9141cd`, PG3 `b2df40d`). User-facing: per-app audio
+holds a 40 ms playout cushion under a drift controller, 5.1/7.1
+sources mix their centre and surrounds at −3 dB into both buses, and
+the Audio Layer card's probe cannot overwrite a fresher answer.
+Nothing under `server/` or `shared/` changed but the `license` field
+and the regenerated notices; `PROTOCOL_VERSION` still 7, layer
+protocol still 1.
+
+All six package.jsons bumped 0.6.0 → 0.6.1 together (root, server,
+client, shared, e2e, docs; lockfile untouched); layer Cargo stays its
+own 0.2.0. Curated notes at `.github/release-notes/v0.6.1.md` (wins
+over `--generate-notes`). **One trap, found before it bit:** the
+server's generated `THIRD_PARTY_NOTICES.txt` lists
+`@amphi/shared@<version>` (line 69), so the bump alone would have
+left it stale — and `licenses:check` is the release `checks` job's
+first gate. `pnpm run licenses` ran as part of the release slice:
+one line changed (`0.6.0` → `0.6.1`), byte-identical across two
+runs. Server health reads `pkg.version` → `0.6.1`.
+
+Gates measured on the release tree before tagging: server 223/223,
+client 692/692 (64 files; 620 + 43 + 28 + 1), typecheck PASS, lint
+PASS (six pre-existing warnings, 0 errors), client + server + docs
+build green, browser e2e 18/18 (24.7 s). The layer moved under
+OSS1–OSS4 since v0.6.0, so its release-job steps were re-run on this
+tree: `cargo fmt --check` clean, `cargo clippy --workspace
+--all-targets -- -D warnings` clean, `cargo test` 57/57 (8 + 20 +
+22 + 7), and both release builds with the real engine green — Linux
+(7.4 s) and the Windows cross via cargo-xwin (6.4 s); the layer tree
+is byte-identical to `376f50d`'s. Prepared on `main` in
+`main-worktree` (where the 0.5.1 and 0.6.0 release commits were made
+— the reflog says so). Tag `v0.6.1` + push at the maintainer's
+explicit request (2026-12-27).
