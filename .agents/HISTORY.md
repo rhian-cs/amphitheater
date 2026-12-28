@@ -9342,3 +9342,59 @@ pre-existing client warnings). NOT run: the live URL — the page
 exists on GitHub Pages only after the merge to `main`. Next: the
 maintainer's wording, the commit; the dispatch against `v0.6.1`;
 ST5 `docs/audio-layer.md`.
+
+## 2026-12-28 · ST5: the Audio Layer page goes Store-first, and the release notes
+
+ST4 is committed as `932aaf9`. ST5 is the docs the public reads,
+UNCOMMITTED pending review:
+
+- `docs/audio-layer.md` — "Getting it" now has a **Windows** heading
+  with two routes in order: the Microsoft Store (recommended: signed
+  by Microsoft, no "unrecognized app" box, kept up to date, nothing
+  to put anywhere, uninstall from Settings takes the registration)
+  and the portable `.exe` (the manual route: the asset name, the
+  checksum, SmartScreen's "More info → Run anyway", why the warning
+  exists and cannot be bought away, keep it at one path); then
+  **Linux** with the former build text. The Store link is the Store
+  ID URL, `https://apps.microsoft.com/detail/9MV4G5J4T66W` — known
+  since the identity arrived, deterministic before the listing exists
+  (ST6 verifies it resolves instead of filling it in; the plan said
+  "link filled in at ST6", this needs no second edit). "Starting it
+  from the browser" opens with what both routes share — the OS must
+  know the daemon opens `amphitheater://` — then two bullets: a
+  Store install declares it in its package (nothing in the registry,
+  nothing in `regedit`, dropped with the uninstall); the `.exe` and
+  the Linux build self-register (the existing text, re-homed: user
+  only, keep one path, the undo). A new paragraph, **Coming from the
+  portable `.exe`**: the Store copy picks up the allowlist and log
+  already there, handles `amphitheater://` from then on, the `.exe`'s
+  key can stay and takes over again only after a Store uninstall —
+  every sentence is a VM row from the ST2 gate. The reverse order
+  (Store first, `.exe` later) was left out: not observed, not
+  written. "Privacy notes" ends with a link to the policy.
+- `.github/release-notes/v0.6.2.md` — the curated notes win at
+  release time. Headline: the Windows Audio Layer comes to the Store
+  (worded so it is true before AND after certification: "the listing
+  goes live once certification is done"). Then TA1/TA2 as users see
+  them ("no dead controls on a stream without sound"; the pair with
+  the tile from its first paint) and the privacy policy. Server:
+  client-only, protocol still v7, no migration. Daemon: same engine,
+  same wire (still 1) — an installed 0.6.1 daemon works as-is; the
+  browser-start log line fixed (Windows hands the handler the URL
+  with a trailing slash; the daemon logged "unrecognized argument
+  ignored" — ignored, so the start itself was never broken); the
+  Store package is built from this very `.exe`. The file's NAME rides
+  on D5: `v0.6.2.md` if the series merges in time, else rename.
+- Not touched, on purpose: `docs/audio-layer.md`'s pre-existing
+  `*emphasis*` style — prettier would flip it to `_emphasis_` in six
+  places that predate this slice; the file was never prettier-clean
+  and the docs are not under a prettier gate (the notes file is
+  clean). Spotted for ST6: the README feature list says "Per-app
+  audio (Linux)" although the Windows daemon has shipped since 0.6.x.
+
+Gates: `pnpm --filter @amphi/docs build` clean (the `/privacy` link
+resolves in the built page — two hrefs, sidebar and bullet — and the
+Store URL renders), `prettier --check` clean on the notes file. NOT
+run: the Store URL (the listing does not exist yet). Next: review →
+commit; the dispatch against `v0.6.1` (the maintainer's push); the
+merge; the submission; ST6 after publication.

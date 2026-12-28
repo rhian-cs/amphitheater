@@ -58,12 +58,33 @@ removal), open logs, quit.
 
 ## Getting it
 
-Ready-made binaries live on [the project's GitHub
-Releases](https://github.com/rhian-cs/amphitheater/releases): a Linux
-tar and a Windows program (`.exe`), each with a checksum. On Windows,
-keep the `.exe` somewhere permanent and run it from there — see below.
+### Windows
 
-From a source checkout, build and install on Linux:
+**From the Microsoft Store** — the recommended route:
+[Amphitheater Audio Layer](https://apps.microsoft.com/detail/9MV4G5J4T66W).
+Install it like any app. Store packages are signed by Microsoft, so
+Windows never shows the "unrecognized app" warning the bare `.exe`
+gets, and the Store keeps it up to date. There is nothing to put
+anywhere: the tray icon appears when it runs, and **Allowed sites →
+Add site…** works exactly as described above. To remove it,
+uninstall it from Settings → Apps — that takes its `amphitheater://`
+registration with it (see below).
+
+**The portable `.exe`** — the manual route, from [the project's
+GitHub Releases](https://github.com/rhian-cs/amphitheater/releases):
+`amphitheater-layer-<version>-x86_64-windows.exe`, with a checksum
+beside it. It is not signed, so the first run shows Windows
+SmartScreen's "unrecognized app" box — click **More info → Run
+anyway**. (The warning is about reputation, which an independent
+developer cannot buy for a bare `.exe`; the Store route above is the
+way around it.) Keep the `.exe` somewhere permanent and run it from
+there — one file, no installer, and the launch link below follows
+wherever it last ran.
+
+### Linux
+
+A ready-made tar is on the releases page too, with a checksum. From
+a source checkout, build and install:
 
 ```sh
 cd layer
@@ -92,23 +113,34 @@ Chrome, Edge and Firefox can remember that choice for the site (the
 `localhost`), after which the click just works. The button never
 appears on a phone or tablet: there is no daemon there to start.
 
-What makes it work, plainly: the daemon registers itself with the
-operating system for the `amphitheater://` address scheme — on every
-start, but writing only when the entry is missing or out of date.
-That registration is an *association*, like a file type: it tells
-the OS "this program opens `amphitheater://` links", nothing more.
-It is written for your user only (no administrator password), it
-does **not** make the daemon start with your computer, and the
-launch address carries no site and no instruction — the daemon
-simply starts, or, if it is already running, quietly exits. Allowed
+What makes it work, plainly: the operating system needs to know that
+the daemon opens `amphitheater://` links.
+
+- **A Store install** declares that in its package: Windows registers
+  the association when the app is installed and drops it when the app
+  is uninstalled. Nothing is written to the registry, and there is
+  nothing in `regedit` to undo.
+- **The portable `.exe` and the Linux build** register themselves
+  with the operating system for the `amphitheater://` address scheme —
+  on every start, but writing only when the entry is missing or out
+  of date.
+
+Either way, the registration is an *association*, like a file type:
+it tells the OS "this program opens `amphitheater://` links", nothing
+more. The launch address carries no site and no instruction — the
+daemon simply starts, or, if it is already running, quietly exits —
+and it does **not** make the daemon start with your computer. Allowed
 sites are still added by hand from the tray, exactly as before.
+
+For the self-registered copies:
 
 - Windows: `HKEY_CURRENT_USER\Software\Classes\amphitheater`
 - Linux: `~/.local/share/applications/amphitheater-audio-layer.desktop`
 
 Keep the program at one path. The registration follows the program
 when you move it — run it once from the new place and the OS entry
-is updated — so two copies on disk follow whichever ran last.
+is updated — so two copies on disk follow whichever ran last. It is
+written for your user only (no administrator password).
 
 If the browser's prompt never appears, or nothing connects after
 it: the daemon hasn't been run on this computer yet (run it once
@@ -120,6 +152,14 @@ To undo it: quit the daemon and delete the entry above — the key
 in `regedit` on Windows; the file on Linux, then
 `update-desktop-database ~/.local/share/applications`. Quitting
 alone leaves it in place — harmless, and the next start rewrites it.
+
+**Coming from the portable `.exe`.** Install the Store copy and you
+needn't run the `.exe` again. The Store copy picks up the allowlist
+and log you already have — the sites you allowed stay allowed — and
+from then on Windows hands `amphitheater://` links to it, whichever
+copy was registered first. The `.exe`'s registration can stay where it
+is; it is harmless, and it takes over again only if the Store copy is
+uninstalled.
 
 ## Compatibility
 
@@ -147,3 +187,6 @@ number it offers.
   session is reaped within seconds and the connection closed.
 - The daemon's own streams never appear in the app list, and the
   microphone is never offered, by design.
+- What the daemon keeps on your computer, and what an Amphitheater
+  server keeps about its users, is written down in plain words on the
+  [Privacy](/privacy) page.

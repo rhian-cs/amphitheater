@@ -520,15 +520,40 @@ renewed `better-auth.session_token` cookie with IP + user agent on
 the session row, rooms without names, 14-day traffic counts, the
 request log, media never stored; what you control; GitHub Pages; the
 Store's aggregate counts; changes + the issue tracker as contact) and
-the VitePress "Extras" sidebar entry (`Privacy` → `/privacy`). Every
+the VitePress "Extras" sidebar entry (`Privacy` → `/privacy`), COMMITTED
+`932aaf9`. Every
 claim was read off the code first (schema.ts, auth.ts, netHistory.ts,
 allowlist.rs, main.rs, the client's storage keys; no analytics or
 external host anywhere). Gates: `pnpm --filter @amphi/docs build`
 (dead links fail it) and `typecheck` clean, prettier clean, docs lint
 unchanged. NOT run: the live URL — `rhian-cs.github.io/amphitheater/privacy`
-exists only after the merge. Next: the maintainer approves the
-wording → commit; the dispatch against `v0.6.1` (the maintainer's
-push); ST5. HISTORY 2026-12-28 (four entries).**
+exists only after the merge. ST5 IMPLEMENTED, UNCOMMITTED, pending
+review: `docs/audio-layer.md` ("Getting it" → Windows: the Store
+first — `https://apps.microsoft.com/detail/9MV4G5J4T66W`, the Store
+ID URL, deterministic before publication; ST6 verifies it resolves —
+then the portable `.exe` with "More info → Run anyway", its own
+heading for Linux; "Starting it from the browser" split in two: a
+Store install declares the association in its package, nothing in
+`regedit`, gone with the uninstall; the `.exe`/Linux self-register;
+then **Coming from the portable `.exe`**: the Store copy picks up
+the existing allowlist and log, handles `amphitheater://` from then
+on, the `.exe`'s key can stay and takes over again after a Store
+uninstall — all VM-proven 2026-12-28; a Privacy link in "Privacy
+notes") and `.github/release-notes/v0.6.2.md` (the Store headline,
+TA1/TA2's "no dead controls on a stream without sound", the privacy
+page; Server: client-only, protocol still v7; daemon: same wire
+(still 1), the browser-start log line fixed, the Store package built
+from this very exe; the file NAME rides on D5 — rename to v0.6.3.md
+if the release slips). Gates: docs build clean (the `/privacy` link
+resolves; the Store URL renders), prettier clean on the notes; the
+page keeps its pre-existing `*emphasis*` style (audio-layer.md was
+never prettier-clean; reformatting it is out of scope). Spotted, not
+fixed: README's feature list still says "Per-app audio (Linux)" —
+the Windows daemon has shipped since 0.6.x; ST6 (the Store link in
+the README) is the place. Next: review → commit; the dispatch
+against `v0.6.1` (the maintainer's push); the merge; the Store
+submission (ST6 after publication). HISTORY 2026-12-28 (five
+entries).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
