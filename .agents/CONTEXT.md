@@ -552,8 +552,33 @@ fixed: README's feature list still says "Per-app audio (Linux)" —
 the Windows daemon has shipped since 0.6.x; ST6 (the Store link in
 the README) is the place. Next: review → commit; the dispatch
 against `v0.6.1` (the maintainer's push); the merge; the Store
-submission (ST6 after publication). HISTORY 2026-12-28 (five
-entries).**
+submission (ST6 after publication). **PUSHED 2026-12-28:**
+`store-msix` = `428ab1d` on the remote; `main` still `83a3d97`.
+The dispatch did not follow the push and could not: GitHub
+triggers `workflow_dispatch` and `workflow_run` only for a workflow
+file on the DEFAULT branch (its events reference says so for both;
+`gh workflow list` shows only `docs` and `release`), so ST3's gate
+needs the merge to `main` first — checklist step 6 corrected. Order
+from here: merge → dispatch against `v0.6.1` → tag `v0.6.2` →
+release → `workflow_run` → the artifact → Partner Center. MERGED to
+`main` 2026-12-29 (fast-forward, `428ab1d`; the docs deploy ran,
+`…/amphitheater/privacy` is live — 200 with and without `.html`; the
+Store URL answers 410 until publication). **0.7.0 CUT 2026-12-29** —
+the maintainer's call: a minor bump (0.7.0) in place of D5's 0.6.2,
+to carry the tile-audio-controls too (on main since `83a3d97`). Six
+`package.json`s 0.6.1 → 0.7.0 (root, server, client, shared, e2e,
+docs), layer stays 0.2.0, the curated notes renamed `v0.7.0.md`
+(retitled, image tag 0.7.0), `THIRD_PARTY_NOTICES.txt` one line
+(`@amphi/shared@0.7.0`, byte-identical across two runs). Gates on the
+release tree: typecheck PASS, lint 6 pre-existing warnings / 0
+errors, client 698/698, server 223/223, client + server + docs build
+green, browser e2e 18/18; layer fmt + clippy `-D warnings` clean, 64
+green, Linux engine build + Windows cross build green. The Store
+workflow's first real run is this release's `workflow_run` (the
+dispatch gate was superseded by the release — checklist step 6).
+Next: the tag push → release → `msix-v0.7.0` → Partner Center
+(checklist 7–12) → ST6. `main-worktree` is one pull behind (the
+maintainer's). HISTORY 2026-12-29 (the release entry).**
 Task 10 (host mode) is PARKED — built slices live on the
 `auto-hosted` branch.**
 **2026-11-03 (same day, after DR): app-audio picker is
