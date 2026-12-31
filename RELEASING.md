@@ -77,8 +77,8 @@ Watch: `gh run list --workflow release.yml --limit 1`, then
   after three `log:` lines — `the daemon is up`,
   `registered nothing (the packaged rule)` (the manifest declares the
   scheme) and `the launch URL went through the manifest`.
-- The Store run's summary carries the `.msix` SHA-256 — the hash to
-  check after download.
+- The Store run's summary carries the `.msix` SHA-256 — the same hash
+  the artifact holds as `<name>.msix.sha256` beside the package.
 
 If the Store run fails, the release itself is already final: fix
 forward on `main`, merge, then dispatch `store-msix.yml` with the tag.
@@ -86,14 +86,13 @@ Nothing else repeats.
 
 ## 3. The Microsoft Store — by hand
 
-1. Download the package — the artifact `msix-vX.Y.Z` of the Store run:
-
-   ```sh
-   gh run download <store-run-id> -n msix-vX.Y.Z -D ~/Downloads/amphitheater-msix-vX.Y.Z
-   ```
-
-   That gives `AmphitheaterLayer-X.Y.Z.0.msix` (and the `.cer`). Check
-   the `.msix` against the run summary with `sha256sum`.
+1. Fetch the package: `pnpm run store:fetch -- vX.Y.Z`. It finds the
+   green Store run whose artifact is `msix-vX.Y.Z`, downloads it to
+   `~/Downloads/amphitheater-msix-vX.Y.Z/` and checks the package — the
+   tag's version plus the Store's fourth part, `AmphitheaterLayer-X.Y.Z.0.msix`
+   — against the sidecar; a mismatch or a missing sidecar stops it before
+   anything reaches Partner Center.
+   The `.cer` beside it is the test certificate; leave it.
 
 2. Partner Center → the app → **Start submission** → _Packages_:
    upload the `.msix` — only the `.msix`. The `.cer` is the test

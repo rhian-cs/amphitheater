@@ -234,3 +234,34 @@ fn the_workflow_runs_the_shell_the_scripts_were_tested_on() {
         "the checkout and the upload, at least: {pinned} pinned uses"
     );
 }
+
+#[test]
+fn the_artifact_carries_the_msix_checksum() {
+    // The release's .exe has a .sha256 beside it; so does the Store
+    // package, in the same shape (hash, two spaces, name, LF) so that
+    // scripts/store-fetch.mjs can check the download before the
+    // maintainer uploads it. Written with WriteAllText in ASCII: PS 5.1's
+    // Out-File would emit UTF-16, which no checksum reader expects.
+    let workflow = String::from_utf8(bytes_at("../../.github/workflows/store-msix.yml"))
+        .expect("ASCII: the test above holds it to that");
+    assert!(
+        workflow.contains("+ '.sha256'"),
+        "a sidecar is written beside the .msix"
+    );
+    assert!(
+        workflow.contains("$hash + '  ' + $msix.Name + [char]10"),
+        "the sidecar is sha256sum's shape with an LF"
+    );
+    assert!(
+        workflow.contains("System.Text.Encoding]::ASCII"),
+        "the sidecar is written as plain ASCII, not UTF-16"
+    );
+    let upload = workflow
+        .split("uses: actions/upload-artifact@")
+        .nth(1)
+        .expect("the artifact upload step");
+    assert!(
+        upload.contains("layer/store/out/*.sha256"),
+        "the sidecar ships in the artifact"
+    );
+}

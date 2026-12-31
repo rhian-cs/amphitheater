@@ -311,7 +311,10 @@ This section keeps the internal notes.
   `amphitheater://audio-layer/` → `launch: started from the browser`;
   `Remove-AppxPackage`), then untrust + remove under `if: always()`, a
   job summary with the `.msix` SHA-256, and the artifact `msix-<tag>`
-  (`.msix` + `.cer`). Actions pinned by SHA;
+  (`.msix`, its `.sha256` sidecar in the release's own shape, `.cer`).
+  `pnpm run store:fetch -- <tag>` (`scripts/store-fetch.mjs`) finds the
+  green run by the artifact's name, downloads it and checks the digest.
+  Actions pinned by SHA;
   `core/tests/store_manifest.rs` holds the three files to ASCII, the
   shell, and the pins. The Partner Center upload after it is manual.
   GitHub fires `workflow_run` and `workflow_dispatch` only for a

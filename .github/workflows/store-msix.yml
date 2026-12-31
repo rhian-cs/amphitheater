@@ -7,8 +7,9 @@
 #   download the release .exe + .sha256  ->  layer/store/pack.ps1
 #   (stage, MakeAppx, a throwaway self-signed test signature, install
 #   on the runner)  ->  layer/store/smoke.ps1 (start, read the log,
-#   start through amphitheater://, remove)  ->  the .msix and .cer as
-#   an artifact.
+#   start through amphitheater://, remove)  ->  the .msix, its .sha256 and
+#   the .cer as an artifact (scripts/store-fetch.mjs downloads it and
+#   checks the hash before the manual upload).
 #
 # The maintainer uploads the .msix in Partner Center by hand; the Store
 # re-signs it, so the test certificate protects nothing and no secret
@@ -136,12 +137,23 @@ jobs:
         run: |
           $msix = Get-ChildItem layer/store/out -Filter '*.msix' | Select-Object -First 1
           $hash = (Get-FileHash $msix.FullName -Algorithm SHA256).Hash.ToLower()
+          # The same sidecar shape as the release's .exe.sha256 (sha256sum:
+          # hash, two spaces, file name, LF) - store-fetch.mjs checks it after
+          # the download. ASCII, no BOM: PowerShell 5.1's Out-File would
+          # write UTF-16.
+          [System.IO.File]::WriteAllText(
+              $msix.FullName + '.sha256',
+              $hash + '  ' + $msix.Name + [char]10,
+              (New-Object System.Text.Encoding]::ASCII)
+          )
           $lines = @(
               "# Store package $env:RELEASE_TAG",
               '',
               '| File | SHA256 | Size |',
               '| --- | --- | --- |',
               ('| {0} | `{1}` | {2:N1} MB |' -f $msix.Name, $hash, ($msix.Length / 1MB)),
+              '',
+              'The same hash is in the artifact as <name>.msix.sha256; `pnpm run store:fetch -- <tag>` downloads the package and checks it.',
               '',
               'Upload the .msix on the submission''s Packages page in Partner Center; the Store re-signs it. The .cer only matters for installing this exact build somewhere else.'
           )
@@ -154,5 +166,6 @@ jobs:
           name: msix-${{ steps.tag.outputs.tag }}
           path: |
             layer/store/out/*.msix
+            layer/store/out/*.sha256
             layer/store/out/*.cer
           if-no-files-found: error
