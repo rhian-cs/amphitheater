@@ -307,9 +307,8 @@ This section keeps the internal notes.
   `core/tests/store_manifest.rs` holds the three files to ASCII, the
   shell, and the pins. The Partner Center upload after it is manual.
   GitHub fires `workflow_run` and `workflow_dispatch` only for a
-  workflow file on the default branch, so this job runs from `main`
-  and a release's own `workflow_run` is its first real run. The listing
-  is live — Amphitheater Audio Layer,
+  workflow file on the default branch, so this job runs from `main`.
+  The listing is live — Amphitheater Audio Layer,
   <https://apps.microsoft.com/detail/9MV4G5J4T66W>; `docs/audio-layer.md`
   "Getting it" is the user-facing route. A Store install is a packaged
   MSIX (`packagedClassicApp`): the `amphitheater://` association lives

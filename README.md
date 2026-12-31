@@ -25,9 +25,9 @@ in this app, anywhere — a webcam is video, nothing more.
   uptime, memory, and CPU, plus per-room network history with a graph
   ("did my provider's traffic alert come from a watch party?"), at a
   glance
-- **Per-app audio (Linux)** — with the optional Audio Layer tray
-  daemon, a share can carry one app's sound instead of the whole
-  desktop's
+- **Per-app audio (Windows and Linux)** — with the optional Audio
+  Layer tray daemon (on Windows, from the Microsoft Store), a share
+  can carry one app's sound instead of the whole desktop's
 - **One Docker image** (published at
   `rhianmoraes/amphitheater`) behind any TLS proxy; SQLite, no
   external services
