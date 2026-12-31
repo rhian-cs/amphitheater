@@ -6,18 +6,57 @@ anything.
 ## 1. CONTEXT.md is the source of truth
 
 **Read [`.agents/CONTEXT.md`](.agents/CONTEXT.md) first**, every session,
-before writing code. If code and CONTEXT.md disagree, stop and ask
-which one is wrong. When a decision is made or a slice ships, append a
-dated entry to [`.agents/HISTORY.md`](.agents/HISTORY.md) in the same
-change — and update CONTEXT.md whenever it changes current reality.
-Design rationale lives in the predecessor project's notes (outside this
-repo); the slice-by-slice build plan lives in `.scratch/TASKS.md`
-(uncommitted — if missing, ask the maintainer).
+before writing code. If code and CONTEXT.md disagree, stop and ask which
+one is wrong. **Update it after every change that changes the application**,
+so it still describes the app as it is now.
 
-**HISTORY.md is consult-on-demand, not session reading.** It grows
-forever, so never load it wholesale: grep it for a keyword, task number,
-or date and read only the matching section
-(`grep -n "Task 2b" .agents/HISTORY.md`).
+**Present tense only — never history.** No dates, commit hashes, branch
+names, task or plan codes, plan or checklist file names, work statuses
+("landed", "shipped", "pending"), or test counts. A change's story — what
+was done, why, its review rounds, its gate counts — goes in its commit
+message; the past is the git log (`git log -S`, `git blame`). Rewrite or
+delete old entries freely: when a task is done, the files it changed are the
+ones the task needed, plus CONTEXT.md only if the application changed.
+Design rationale older than this repo lives in the predecessor project's
+notes (outside this repo).
+
+## Workflow
+
+1. The user asks for a plan. Know where the work will live first — which
+   worktree and branch. If the user has not said, ask; never assume it is
+   `main-worktree`. Draft the plan in `.scratch/<TOPIC>.md`; ask what is
+   unclear.
+2. The user answers; update the plan. Repeat until they ask for execution.
+3. **The plan file is the only memory that survives a compaction.**
+   Everything execution needs lives in it, never only in chat: decisions,
+   the map of work (steps, files, what "done" means for each), any exact
+   wording or diff shown for review, paths, commands and gotchas, the
+   commit discipline, the verification. When you show something in chat
+   that execution will need, put it in the plan in the same turn.
+4. Execute in review-sized slices (rule 2), one commit per slice on the
+   user's word. At every slice boundary — and before ending any turn with
+   work in flight — update the plan's **Where things stand** (done, next,
+   what the next slice needs) and apply the compaction test: could an agent
+   that knows nothing but this file, AGENTS.md and the repo continue
+   correctly? Record a new decision or exception when it arises. Finished
+   investigation notes are dropped — the commit holds the result; never
+   journal every step.
+5. The user may stop and compact at any moment. On resume, read the plan
+   file the summary names before anything else; if none is named, ask.
+
+## `.scratch/`
+
+Ephemeral working space, shared across worktrees through a symlink
+(`.scratch -> ../.scratch`), git-ignored, never committed. Plans and
+working notes go there — never the worktree root. Nothing in it is project
+documentation or a record of any kind: CONTEXT.md and this file never
+reference its contents, and everything in it is stale unless you created it
+in the current session or the user pointed you to it.
+
+**Update only the plan file you are working on.** Never edit another plan or
+an older doc there to "keep it current" — that is record-keeping, not work.
+A plan lives for the conversation that executes it and is never updated
+after, unless the user asks.
 
 ## 2. Review-sized slices — the working agreement
 
@@ -66,9 +105,9 @@ rules below apply to any contribution regardless.
 ## 4. Ask, don't assume
 
 If something is unspecified, ask the maintainer. If proceeding anyway is
-genuinely low-risk, take the simplest option, note it in CONTEXT.md under
-Decisions, and flag it in the summary. Treating your own recommendation
-as a shared commitment is the classic failure — ask.
+genuinely low-risk, take the simplest option, state it in CONTEXT.md where
+the change is described, and flag it in the summary. Treating your own
+recommendation as a shared commitment is the classic failure — ask.
 
 ## 5. Third-party code (the capture-engine submodule)
 
@@ -118,12 +157,11 @@ as a shared commitment is the classic failure — ask.
 - **Microphone audio: never.** The only audio this app ever carries is
   screen audio (tab/system) captured as part of a screen share. Never
   call `getUserMedia` for audio — the webcam's call is `audio: false`,
-  video only (WC1, ruled 2026-12-26) — and keep mic paths in the
-  capture engine unwired.
+  video only — and keep mic paths in the capture engine unwired.
 - No p2p mesh, no recording/TURN, no multi-server
   — CONTEXT.md's non-goals list is binding, no matter how tempting.
-  (Chat left this list on 2026-11-30: the maintainer moved Task 13, the
-  ephemeral room text chat, into scope — see CONTEXT.md.)
+  (Chat is the one exception: the ephemeral room text chat is in scope
+  — see CONTEXT.md.)
 
 ## 10. Code style
 
