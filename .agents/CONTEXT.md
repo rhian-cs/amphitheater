@@ -286,7 +286,9 @@ This section keeps the internal notes.
     Microsoft Store MSIX is the signed Windows channel instead.
 
   Versions move in all six `package.json`s together; root drives
-  `/api/health` + About. amd64-only. Prerequisites (maintainer,
+  `/api/health` + About. amd64-only. The flow from tag to Store is
+  `RELEASING.md` at the root, and `core/tests/releasing.rs` holds it to
+  the workflows and scripts it names. Prerequisites (maintainer,
   one-time): Docker Hub repo + access token, secrets
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
 

@@ -80,7 +80,8 @@ The e2e suite and the docs site live in the same workspace —
 `pnpm test:e2e` and `pnpm docs:dev` respectively. The Audio Layer's
 capture engines are a git submodule: a fresh clone starts without
 them, and only the layer's real-engine build needs them
-(`layer/README.md`).
+(`layer/README.md`). Releases — tag, GitHub Release, Microsoft Store —
+follow [`RELEASING.md`](RELEASING.md).
 
 ## License
 
