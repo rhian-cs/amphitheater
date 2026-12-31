@@ -1,18 +1,16 @@
 /**
  * Characterization suite for `client/public/app-audio-worklet.js`, the
- * per-app audio processor (AW1, plan at
- * `.scratch/APP-AUDIO-WORKLET.md`).
+ * per-app audio processor.
  *
  * These tests pin the worklet's observable behavior: the ring, the
- * channel map, the cap and the sweep, as AW1 measured them on the
- * vendored file and AW2/AW3 kept them. Since AW4 the playout target and
- * the drift controller exist, and a controller that sheds any excess
- * fill would resample every one-shot message here — so this suite runs
- * with the target OFF (`targetMs: 0`, the AW2/AW3 behavior) and the
- * target is pinned with its default by the tests that construct their
- * own processor: 3, 34, 34b, 41–44. When a test fails, the test is wrong
- * — or it has found a defect, which is pinned here with a comment and
- * fixed by a later slice, never by editing the file.
+ * channel map, the cap and the sweep. The playout target and the drift
+ * controller exist, and a controller that sheds any excess fill would
+ * resample every one-shot message here — so this suite runs with the
+ * target OFF (`targetMs: 0`), and the target is pinned with its default
+ * by the tests that construct their own processor (the cadence and
+ * playout-target describes). When a test fails, the test is wrong — or
+ * it has found a defect, which is pinned here with a comment and fixed
+ * by a later slice, never by editing the file in this one.
  *
  * Every test loads a fresh module (fresh globals, clock at 0) through
  * the harness in `testing/audioWorklet.ts`.
@@ -42,8 +40,8 @@ afterEach(() => {
 });
 
 /** The node options the real feeder passes (appAudio.ts), with the
- *  playout target off — see the header. The cadence and AW4 tests build
- *  their own processor with the default. */
+ *  playout target off — see the header. The cadence and playout-target
+ *  tests build their own processor with the default. */
 const NODE_OPTIONS = { processorOptions: { channels: 2, targetMs: 0 } };
 
 /** The feeder's options as they really are: the processor's defaults. */

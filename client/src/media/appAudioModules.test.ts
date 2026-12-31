@@ -1,19 +1,15 @@
 /**
  * Unit tests for the app-audio worklet's modules — `client/public/app-audio/`.
  *
- * AW1's characterization suite (`appAudioWorklet.test.ts`) pins the
+ * The characterization suite (`appAudioWorklet.test.ts`) pins the
  * processor through its public interface; these reach into the pieces
  * directly. The modules are pure (no worklet globals): the context rate
  * and the clock are parameters, so vitest imports them as they are.
  *
- * Two rows here are deliberately the AW2 state of things AW3 changes:
- * the channel map, the stale sweep's unit (fixed in AW4: 10 s), and
- * AW4's playout target (the gate) and drift controller. The ring, step,
- * clamp and sweep tests run with the target off (`targetMs: 0`) — the
- * AW2/AW3 behavior — so they pin one thing each; the gate and the
- * controller have their own tests with the default. (The channel map
- * was FL/FR only in AW2;
- * 10,000 of them). Each names the slice that flips it.
+ * The ring, step, clamp and sweep tests run with the target off
+ * (`targetMs: 0`) so they pin one thing each; the gate and the
+ * controller have their own tests with the default. The downmix table is
+ * pinned by channel count, stereo and mono included.
  */
 
 import { describe, expect, it } from "vitest";
