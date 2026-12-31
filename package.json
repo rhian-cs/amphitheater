@@ -13,13 +13,14 @@
     "docs:dev": "pnpm --filter @amphi/docs dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm --filter @amphi/shared build && pnpm -r typecheck",
-    "test": "pnpm --filter @amphi/shared build && pnpm -r test",
+    "test": "pnpm --filter @amphi/shared build && pnpm -r test && node --test scripts/release-bump.test.mjs",
     "test:e2e": "pnpm --filter @amphi/shared build && pnpm --filter @amphi/server build && pnpm --filter @amphi/client build && pnpm --filter @amphi/e2e e2e",
     "lint": "oxlint .",
     "format": "prettier --write .",
     "install:layer:linux": "cd layer && cargo build --release -p amphitheater-layer-app --features engine && sh install/install-linux.sh",
     "licenses": "generate-license-file --input server/package.json --output server/THIRD_PARTY_NOTICES.txt --overwrite",
-    "licenses:check": "pnpm run licenses && git diff --exit-code server/THIRD_PARTY_NOTICES.txt"
+    "licenses:check": "pnpm run licenses && git diff --exit-code server/THIRD_PARTY_NOTICES.txt",
+    "release:bump": "node scripts/release-bump.mjs"
   },
   "devDependencies": {
     "generate-license-file": "^4.2.5",

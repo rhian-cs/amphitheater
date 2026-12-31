@@ -5,8 +5,8 @@
 //! moved workflow would turn the one list the maintainer reads per
 //! release into a trap. So every workflow path and every `pnpm <script>`
 //! it mentions is checked against the tree here, and the one invariant
-//! it states about versions — the six `package.json`s move together —
-//! is asserted on the tree as well.
+//! it states about versions — the six `package.json`s and the layer's
+//! `Cargo.toml` carry one number — is asserted on the tree as well.
 
 use std::fs;
 
@@ -14,13 +14,17 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const RUNBOOK: &str = include_str!("../../../RELEASING.md");
 const ROOT_PACKAGE_JSON: &str = include_str!("../../../package.json");
 
-const SIX: [&str; 6] = [
+/// The files `pnpm run release:bump` moves; the layer's `Cargo.toml`
+/// is read for its `[workspace.package]` version, the rest for their
+/// own `"version"`.
+const BUMPED: [&str; 7] = [
     "package.json",
     "server/package.json",
     "client/package.json",
     "shared/package.json",
     "e2e/package.json",
     "docs/package.json",
+    "layer/Cargo.toml",
 ];
 
 /// The first word of `text`, as a command line sees it.
@@ -87,7 +91,24 @@ fn own_version(package_json: &str) -> &str {
     let at = package_json
         .find("\"version\"")
         .expect("a package.json carries a version");
-    let rest = &package_json[at + "\"version\"".len()..];
+    quoted_after(package_json, at + "\"version\"".len())
+}
+
+/// The `[workspace.package]` version of a Cargo workspace.
+fn workspace_version(cargo_toml: &str) -> &str {
+    let table = cargo_toml
+        .find("[workspace.package]")
+        .expect("a workspace manifest has a [workspace.package] table");
+    let version = cargo_toml[table..]
+        .find("version")
+        .expect("the table carries a version")
+        + table;
+    quoted_after(cargo_toml, version + "version".len())
+}
+
+/// The first quoted string after `from`.
+fn quoted_after(text: &str, from: usize) -> &str {
+    let rest = &text[from..];
     let open = rest.find('"').expect("the version is a string") + 1;
     let close = rest[open..].find('"').expect("the version closes") + open;
     &rest[open..close]
@@ -122,16 +143,20 @@ fn every_pnpm_script_the_runbook_calls_exists() {
 }
 
 #[test]
-fn the_six_package_jsons_carry_one_version() {
-    let root = fs::read_to_string(format!("{ROOT}/{}", SIX[0])).expect("readable");
-    let first = own_version(&root);
-    for path in &SIX[1..] {
+fn the_versions_the_bump_moves_carry_one_number() {
+    let first_file = fs::read_to_string(format!("{ROOT}/{}", BUMPED[0])).expect("readable");
+    let first = own_version(&first_file);
+    for path in &BUMPED[1..] {
         let text = fs::read_to_string(format!("{ROOT}/{path}")).expect("readable");
+        let found = if path.ends_with(".toml") {
+            workspace_version(&text)
+        } else {
+            own_version(&text)
+        };
         assert_eq!(
-            own_version(&text),
-            first,
-            "{path} and {} disagree — the six move together",
-            SIX[0]
+            found, first,
+            "{path} and {} disagree — release:bump moves them together, and refuses to start",
+            BUMPED[0]
         );
     }
 }

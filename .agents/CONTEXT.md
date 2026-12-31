@@ -285,12 +285,18 @@ This section keeps the internal notes.
     and Azure Artifact Signing is US/Canada-only for individuals — the
     Microsoft Store MSIX is the signed Windows channel instead.
 
-  Versions move in all six `package.json`s together; root drives
-  `/api/health` + About. amd64-only. The flow from tag to Store is
-  `RELEASING.md` at the root, and `core/tests/releasing.rs` holds it to
-  the workflows and scripts it names. Prerequisites (maintainer,
-  one-time): Docker Hub repo + access token, secrets
-  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
+  Versions move together — the six `package.json`s and the layer's
+  `Cargo.toml`, so the daemon reports the product version (the Store
+  package is `X.Y.Z.0` of it; the wire protocol has its own number) —
+  through `pnpm run release:bump -- X.Y.Z` (`scripts/release-bump.mjs`),
+  which refuses before writing when the versions in the tree disagree,
+  the release notes for X.Y.Z are missing, X.Y.Z is not above the
+  current one, or the tree is dirty; then regenerates the notices and
+  the lock's workspace entries. Root drives `/api/health` + About.
+  amd64-only. The flow from tag to Store is `RELEASING.md` at the root,
+  and `core/tests/releasing.rs` holds it to the workflows and scripts it
+  names. Prerequisites (maintainer, one-time): Docker Hub repo + access
+  token, secrets `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`.
 
 - **Store pipeline** (`.github/workflows/store-msix.yml`): `workflow_run`
   on `release` (green runs only) or dispatch with a tag (empty = the

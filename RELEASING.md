@@ -19,13 +19,17 @@ The only phase with judgement in it; the rest is watching.
    name the protocol numbers when they move; one line for the Audio
    Layer and one for the Store ("the Store package is built from this
    very `.exe` and goes live after certification"). Commit it.
-3. **Bump.** The same new version in all six `package.json` files — the
-   root (it drives `/api/health` and the About box), `server/`,
-   `client/`, `shared/`, `e2e/`, `docs/` — then `pnpm run licenses`,
-   which rewrites `server/THIRD_PARTY_NOTICES.txt` (it names
-   `@amphi/shared@<version>`). `pnpm run licenses:check` must be clean.
-   The version must be higher than the Store's published package: a
-   version the Store already published cannot be uploaded again.
+3. **Bump**: `pnpm run release:bump -- X.Y.Z`. It writes the version
+   into the six `package.json` files (the root's drives `/api/health`
+   and the About box) and the Audio Layer's `Cargo.toml` — the daemon
+   reports the product version, so the Store package (`X.Y.Z.0`) and
+   the daemon's log agree — then regenerates
+   `server/THIRD_PARTY_NOTICES.txt` (it names `@amphi/shared@<version>`)
+   and `Cargo.lock`'s two workspace entries. It refuses, before writing
+   a byte, when the versions in the tree disagree, when
+   `.github/release-notes/vX.Y.Z.md` is missing, when X.Y.Z is not
+   above the current version (the Store takes no version twice), or
+   when the tree is dirty — and it prints the gates it did not run.
 4. **Gates, on the release tree, before the tag** — a tag whose release
    run fails is a tag burned:
    - `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`,

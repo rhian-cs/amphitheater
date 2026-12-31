@@ -137,7 +137,9 @@ nothing by itself — no autostart, service or scheduled task (the
 v0.3.3 removal stands). It follows the exe when it moves: run it
 once from the new place and the entry is rewritten, logged with the
 previous command. Two copies on disk follow whichever ran last.
-The wire is unchanged (protocol still 1); Cargo 0.2.0 since BL2.
+The daemon's version is the product's — the same `X.Y.Z` as the
+release, so the Store package (`X.Y.Z.0`) and the log's first line agree;
+the wire protocol keeps its own number (1).
 
 **A packaged copy registers nothing (ST1).** The Microsoft Store build
 is an MSIX package: its manifest declares the `amphitheater` protocol
